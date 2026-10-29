@@ -1,0 +1,295 @@
+"use strict";
+const { app, BrowserWindow } = require("electron"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
+const { installTestLifecycle, safeWrite } = require("./electron-test-lifecycle.cjs");
+const { SAMPLE_DETAILS } = require("../backend/scripts/complete-sample-medicine-details");
+installTestLifecycle(app); app.disableHardwareAcceleration();
+const output = path.join(__dirname, "../out/inventory-layout-qa"); fs.mkdirSync(output, { recursive: true });
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false, width: 1600, height: 1000, webPreferences: {
+    sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true, partition: "inventory-offline-" + process.pid
+  } });
+  win.webContents.session.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(file|data):/.test(details.url) }));
+  win.webContents.on("console-message", event => { if (event.level === "error") safeWrite(2, "Inventory QA renderer: " + event.message + "\n"); });
+  const evaluate = (fn, value) => win.webContents.executeJavaScript("(" + fn.toString() + ")(" + JSON.stringify(value) + ")");
+  try {
+    await win.loadFile(path.join(__dirname, "../src/index.html"));
+    await win.webContents.insertCSS("*,*::before,*::after{transition:none!important;animation:none!important}");
+    await evaluate(samples => {
+      document.querySelector("#introSplash")?.remove(); stopRealtimeSync(); scheduleRealtimePoll = () => {};
+      renewSecureDesktopSession = async () => {}; loadFirebaseData = async () => false;
+      ensureFirebaseSession = async () => true;
+      window.__samples = samples; window.__saves = 0; window.__notices = [];
+      saveLocalData = () => { window.__saves++; return true; }; firebaseSyncPaused = () => true;
+      markFormDraftCommitted = () => {}; toast = (...args) => window.__notices.push(args);
+      window.__prepareInventory = (role = "admin") => {
+        if (state.inventoryStockAction) cancelInventoryStockAction({ force: true }); closeModal(); Object.assign(state, { screen: "app", page: "inventory", role, filter: "all", subview: "list", search: "", selectedId: null,
+          formDirty: false, charts: [], chartMap: {}, pendingRemoteData: null, syncGeneration: 1,
+          firebase: { uid: "synthetic-" + role, idToken: "synthetic-token", expiresAt: Date.now() + 3600000 } });
+        Object.assign(data, { inventory: structuredClone(window.__samples), patients: [], queue: [], services: [], appointments: [], medicalRecords: [], staff: [],
+          schedules: [], transactions: [], auditLogs: [], notifications: [], profile: { name: "Synthetic Staff" }, adminProfile: { name: "Synthetic Admin" } });
+        window.__stockServer = structuredClone(data.inventory); window.__stockReceipts = new Map(); window.__stockCalls = []; window.__stockFailure = false;
+        render();
+      };
+      AlphaFirebase.updateInventoryStock = async (_token, id, input) => {
+        window.__stockCalls.push({ id, ...input });
+        if (window.__stockFailure) throw Error("Synthetic stock save failure");
+        if (window.__stockPause) await new Promise(resolve => { window.__stockResume = resolve; });
+        const item = window.__stockServer.find(row => row.id === id);
+        if (window.__stockReceipts.has(input.requestId)) return { ...window.__stockReceipts.get(input.requestId), item: { ...item } };
+        const change = input.mode === "add" ? input.quantity : -input.quantity;
+        if (item.stock + change < 0) throw Error("Not enough stock");
+        item.stock += change;
+        const result = { ok: true, item: { ...item }, transaction: { id: "transaction_" + input.requestId, requestId: input.requestId, medicineId: id, medicine: item.name, quantity: change, type: input.mode === "add" ? "restock" : "removed" } };
+        window.__stockReceipts.set(input.requestId, result); return result;
+      };
+      window.__prepareInventory();
+    }, Object.values(SAMPLE_DETAILS));
+    const checks = await evaluate(async () => {
+      let count = 0;
+      const check = (value, message) => { if (!value) throw Error(message); count++; };
+      const settle = () => new Promise(resolve => setTimeout(resolve, 75));
+      const open = async () => { if (!document.querySelector(".inventory-detail-modal")) document.querySelector("[data-inventory-view]").click(); await settle(); };
+      await settle();
+      check(document.querySelectorAll(".inventory-table tbody tr").length === 5 && data.inventory.every(item => item.stock > 0), "Five sample stock rows render");
+      check(document.querySelectorAll('.metrics-grid .queue-stat').length === 4 && !document.querySelector('#pageContent').textContent.includes('Total Value'), "Total Value card is removed without changing stock counts");
+      check(!document.querySelector('[data-inventory-calculator]') && openInventoryCalculator() === false, "Calculator is absent and cannot open from the inventory list");
+      check(document.querySelectorAll(".inventory-table th").length === 11 && document.querySelector(".inventory-table th").textContent === "Medicine ID" && document.querySelector(".inventory-id-cell").textContent === data.inventory[0].id, "Medicine ID has a compact column and uses the saved identifier");
+      check([...document.querySelectorAll(".inventory-location-name")].every((node, index) => node.textContent === data.inventory[index].location && node.title === data.inventory[index].location), "Each location shows its saved value");
+      check(!document.querySelector("[data-transactions]") && !document.querySelector(".inventory-section-head").textContent.includes("Transactions"), "Transactions text and button background are both removed");
+      check([...document.querySelectorAll(".inventory-actions-cell")].every(cell => cell.querySelectorAll("button").length === 1 && cell.textContent.trim() === "Manage" && !cell.querySelector("i,svg")), "Each row has one icon-free Manage");
+      check(!document.querySelector(".inventory-medicine-name i, .inventory-medicine-name svg, [data-inventory-add] i, [data-transactions] i"), "Requested medicine and toolbar icons are absent");
+      const before = JSON.stringify(data.inventory); await open();
+      check(!!document.querySelector(".inventory-detail-modal") && document.querySelectorAll(".inventory-dialog-actions button").length === 3 && !document.querySelector("[data-inventory-delete]"), "Admin controls remain in Manage without Delete");
+      check(!/Stock and pricing|Selling price|Cost/.test(document.querySelector(".inventory-detail-modal").textContent) && document.querySelector(".inventory-detail-modal").textContent.includes("Storage Location"), "Manage shows storage but not prices");
+      document.querySelector(".inventory-detail-modal [data-stock][data-mode=add]").click(); await settle();
+      const originalManage = document.querySelector(".inventory-detail-modal");
+      check(document.querySelector("#inventoryStockTitle").textContent === "Add Stock" && originalManage.querySelector(".inventory-stock-layer") && !document.querySelector("#stockRemarks"), "Add Stock stays inside Manage without Remarks");
+      document.querySelector("[data-inventory-stock-cancel]").click(); check(JSON.stringify(data.inventory) === before && window.__saves === 0 && document.querySelector(".inventory-detail-modal") === originalManage && !document.querySelector(".inventory-stock-layer"), "X returns to the same Manage without changing stock");
+      await open(); document.querySelector(".inventory-detail-modal [data-mode=add]").click(); await settle();
+      document.querySelector("#stockQty").value = "5";
+      await handleConfirm("stock", data.inventory[0].id + "|add");
+      check(data.inventory[0].stock === 105 && data.transactions[0].quantity === 5 && window.__saves === 1, "Add Stock retains its action contract");
+      await open(); document.querySelector(".inventory-detail-modal [data-mode=remove]").click(); await settle();
+      for (const quantity of ["-1", "0", "1.5", "99999"]) {
+        document.querySelector("#stockQty").value = quantity; await handleConfirm("stock", data.inventory[0].id + "|remove");
+        check(data.inventory[0].stock === 105 && window.__saves === 1, "Invalid stock quantity never saves: " + quantity);
+      }
+      document.querySelector("#stockQty").value = "3";
+      await handleConfirm("stock", data.inventory[0].id + "|remove");
+      check(data.inventory[0].stock === 102 && data.transactions[0].quantity === -3, "Remove Stock keeps its action contract");
+      const manageAfterRemoval = document.querySelector(".inventory-detail-modal");
+      manageAfterRemoval.querySelector('[data-mode="add"]').click(); await settle(); document.querySelector("#stockQty").value = "4";
+      window.__stockFailure = true; await submitInventoryStockAction();
+      const retryId = state.inventoryStockAction.requestId;
+      check(data.inventory[0].stock === 102 && document.querySelector("#stockQty").value === "4" && document.querySelector(".queue-action-error").textContent.includes("Synthetic stock save failure") && document.querySelector(".inventory-detail-modal") === manageAfterRemoval, "Failed stock save keeps the exact quantity inside the original Manage and never changes the displayed balance");
+      window.__stockFailure = false; await submitInventoryStockAction();
+      check(data.inventory[0].stock === 106 && window.__stockCalls.at(-1).requestId === retryId && !document.querySelector(".inventory-stock-layer") && document.querySelector(".inventory-detail-modal") === manageAfterRemoval, "Retry uses the same request and returns to updated Manage");
+      manageAfterRemoval.querySelector('[data-mode="remove"]').click(); await settle(); document.querySelector("#stockQty").value = "2";
+      window.__stockPause = true; const saving = submitInventoryStockAction(); await settle();
+      const pendingCalls = window.__stockCalls.length;
+      check(await submitInventoryStockAction() === false && window.__stockCalls.length === pendingCalls && [...document.querySelectorAll(".inventory-stock-layer button")].every(button => button.disabled), "Repeated clicks and X cannot interrupt or duplicate a pending stock change");
+      window.__stockPause = false; window.__stockResume(); await saving;
+      check(data.inventory[0].stock === 104 && document.querySelector(".inventory-detail-modal") === manageAfterRemoval, "Pending save completes once inside Manage");
+      manageAfterRemoval.querySelector('[data-mode="add"]').click(); await settle();
+      document.querySelector("#stockQty").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      check(!document.querySelector(".inventory-stock-layer") && document.querySelector(".inventory-detail-modal") === manageAfterRemoval, "Escape closes only the stock form, not Manage");
+      manageAfterRemoval.querySelector('[data-mode="add"]').click(); await settle(); document.querySelector(".inventory-stock-layer").click();
+      check(!document.querySelector(".inventory-stock-layer") && document.querySelector(".inventory-detail-modal") === manageAfterRemoval, "The inner backdrop returns to Manage");
+      await open(); document.querySelector("[data-inventory-edit]").click(); await settle();
+      check(!document.querySelector(".inventory-detail-modal") && !!document.querySelector("#inventoryForm"), "Edit leaves Manage and opens medicine form");
+      check(!document.querySelector('[data-inventory-calculator]') && openInventoryCalculator() === false, "Edit Medicine does not expose the add-only calculator");
+      check(!document.querySelector("#pageContent").textContent.includes("Stock status is calculated automatically"), "Removed explanatory copy stays absent");
+      check(document.querySelector("#medicineSupplier").value === "Sample supplier (not real stock)", "Sample supplier retained when editing");
+      document.querySelector("[data-back-list]").click(); await settle(); await open();
+      await handleConfirm("deleteInventory", data.inventory[0].id);
+      check(!document.querySelector("[data-inventory-delete]") && data.inventory.length === 5, "Delete is absent and stale delete commands cannot remove medicine");
+      closeModal();
+      window.__prepareInventory("staff"); await settle(); check(!document.querySelector("[data-inventory-add]"), "Staff cannot add medicine metadata"); await open();
+      check(document.querySelectorAll(".inventory-dialog-actions button").length === 2 && !!document.querySelector('[data-mode="remove"]') && !!document.querySelector('[data-mode="add"]') && !document.querySelector("[data-inventory-edit], [data-inventory-delete]"), "Staff has Add/Remove Stock but cannot edit medicine metadata or delete");
+      document.querySelector('[data-mode="remove"]').click(); await settle(); document.querySelector("#stockQty").value = "2";
+      await handleConfirm("stock", data.inventory[0].id + "|remove"); check(data.inventory[0].stock === 98 && !!document.querySelector(".inventory-detail-modal") && !document.querySelector(".inventory-stock-layer"), "Staff removal returns to updated Manage");
+      data.inventory[0].stock = 0; closeModal(); render(); await open(); check(document.querySelector('[data-mode="remove"]').disabled, "Out-of-stock removal is disabled"); closeModal();
+      window.__prepareInventory(); await settle();
+      const snapshot = JSON.stringify(data.inventory);
+      for (const item of data.inventory) {
+        document.querySelector(`[data-inventory-view="${item.id}"]`).click(); await settle();
+        document.querySelector("[data-inventory-edit]").click(); await settle();
+        const form = document.querySelector("#inventoryForm");
+        check(form.querySelector(".inventory-sample-note")?.textContent.includes("fictional sample values"), "Sample price and expiry notice stays visible for " + item.id);
+        check(form.checkValidity() && [...form.querySelectorAll("input,select")].every(control => control.value !== ""), "Every saved field is filled for " + item.id);
+        check(form.elements.stock.value === String(item.stock) && !form.elements.cost && !form.elements.price && form.elements.expiry.value === "2027-12-31" && form.elements.location.value === item.location, "Sample form keeps stock, expiry and storage without price controls for " + item.id);
+        document.querySelector("[data-back-list]").click(); await settle();
+      }
+      check(JSON.stringify(data.inventory) === snapshot && data.inventory.length === 5, "Opening all five completed forms creates no duplicates or writes");
+      await open(); document.querySelector("[data-inventory-edit]").click(); await settle();
+      const previousPrices = { cost: data.inventory[0].cost, price: data.inventory[0].price };
+      document.querySelector("#medicineLocation").value = "Synthetic Cabinet B";
+      document.querySelector("#inventoryForm").requestSubmit(); await settle();
+      check(data.inventory[0].location === "Synthetic Cabinet B" && data.inventory[0].cost === previousPrices.cost && data.inventory[0].price === previousPrices.price, "Saving storage preserves hidden legacy prices without NaN or resets");
+      check(document.querySelector(".inventory-location-name").textContent === "Synthetic Cabinet B", "Saved storage appears immediately in the table");
+      window.__prepareInventory(); await settle();
+      const calculator = () => document.querySelector(".inventory-calculator");
+      const result = () => calculator().querySelector("[data-calculator-result]").textContent;
+      const keys = (...values) => { for (const value of values) for (const key of /^[0-9.]+$/.test(value) ? value : [value]) calculator().querySelector(`[data-calculator-key="${key}"]`).click(); };
+      const keyboard = (key, shiftKey = false) => calculator().querySelector("[data-calculator-drag]").dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+      const originalInventory = JSON.stringify(data.inventory), saves = window.__saves;
+      const openCalculator = () => { const button = document.querySelector("[data-inventory-calculator]"); button.focus(); button.click(); };
+      document.querySelector('[data-inventory-add]').click(); await settle();
+      check(document.querySelector('.inventory-section-head h2').textContent === 'Medicine' && document.querySelector('label[for="medicineName"]').textContent === 'Medicine Name', "Only the Add Medicine form heading changes to Medicine");
+      openCalculator(); await settle();
+      check(!!calculator() && calculator().getAttribute("aria-modal") === "false", "Calculator opens as a non-blocking floating window");
+      check(document.querySelectorAll(".inventory-page-actions > button").length === 1 && !!document.querySelector('#inventoryForm'), "Calculator appears only inside the add form");
+      keys("0.1", "+", "0.2", "="); check(result() === "0.3", "Real calculator buttons keep decimal prices exact");
+      keys("clear"); for (const key of ["2", "5", "*", "3", "Enter"]) keyboard(key);
+      check(result() === "75", "Keyboard numbers, multiplication and Enter work");
+      keys("clear", "200", "-", "10", "%", "="); check(result() === "180", "Discount percentages work");
+      keys("clear", "5", "/", "0", "="); check(result() === "Cannot divide by zero", "Zero division shows readable error");
+      keys("7"); check(result() === "7", "Typing a digit recovers from an error");
+      const originalPanel = calculator(); render(); await settle();
+      check(calculator() === originalPanel && result() === "7", "Background render preserves calculator result and window");
+      const calculatorBeforeMove = calculator().getBoundingClientRect();
+      keyboard("ArrowLeft"); keyboard("ArrowDown", true);
+      let moved = calculator().getBoundingClientRect();
+      check(moved.left === calculatorBeforeMove.left - 10 && moved.top === calculatorBeforeMove.top + 40, "Arrow keys move the window; Shift makes larger steps");
+      for (let index = 0; index < 50; index++) keyboard("ArrowRight", true);
+      check(calculator().getBoundingClientRect().right <= innerWidth - 7, "Keyboard navigation cannot move the calculator off-screen");
+      calculator().querySelector("[data-calculator-reset]").click();
+      const centred = calculator().getBoundingClientRect();
+      check(Math.abs(centred.left + centred.width / 2 - innerWidth / 2) < 1 && Math.abs(centred.top + centred.height / 2 - innerHeight / 2) < 1, "Reset position centres the calculator");
+      calculator().querySelector("[data-calculator-minimise]").click();
+      check(calculator().querySelector("[data-calculator-body]").hidden && calculator().getBoundingClientRect().height < calculatorBeforeMove.height, "Minimise keeps only the movable header");
+      openCalculator(); check(!calculator().querySelector("[data-calculator-body]").hidden && result() === "7" && document.querySelectorAll(".inventory-calculator").length === 1, "Calculator button restores the same window without duplicates");
+      check(!!document.querySelector("#inventoryForm") && !!document.querySelector("[data-inventory-calculator]") && calculator() === originalPanel, "Calculator remains available while editing the new-medicine draft");
+      document.querySelector("#medicineName").focus();
+      document.querySelector("#medicineName").dispatchEvent(new KeyboardEvent("keydown", { key: "8", bubbles: true, cancelable: true }));
+      check(result() === "7", "Typing in medicine fields does not enter calculator numbers");
+      showModal({ title: 'Synthetic confirmation', body: 'Synthetic content', footer: '<button type="button" data-close-modal>Close</button>' }); await settle();
+      check(calculator().inert, "A confirmation retains focus while the calculator is suspended underneath");
+      closeModal(); await settle(); check(!calculator().inert && result() === "7", "Closing a confirmation restores calculator availability on the add form");
+      openCalculator(); keyboard("Escape"); check(!calculator() && document.activeElement.matches("[data-inventory-calculator]"), "Escape closes and restores button focus");
+      openCalculator(); document.querySelector('[data-back-list]').click(); await settle();
+      check(!calculator() && !document.querySelector('[data-inventory-calculator]'), "Back immediately closes calculator and removes its entry point");
+      document.querySelector('[data-inventory-view]').click(); await settle(); check(!calculator(), "Calculator does not follow the admin into Manage"); closeModal();
+      document.querySelector('[data-inventory-add]').click(); await settle(); openCalculator();
+      document.querySelector('#inventoryForm [data-back-list]').click(); await settle(); check(!calculator(), "Cancel also closes calculator");
+      check(JSON.stringify(data.inventory) === originalInventory && window.__saves === saves, "Calculator never modifies stock, prices or saved inventory");
+      window.__prepareInventory("staff"); await settle();
+      check(!document.querySelector('[data-inventory-calculator], [data-inventory-add]') && openInventoryCalculator() === false, "Staff cannot open the admin-only add-form calculator");
+      window.__prepareInventory(); document.querySelector('[data-inventory-add]').click(); openCalculator();
+      state.page = "patients"; render(); await settle(); check(!calculator(), "Leaving inventory closes calculator");
+      window.__prepareInventory(); document.querySelector('[data-inventory-add]').click(); openCalculator(); state.firebase.uid = "different-account"; AlphaInventoryCalculator.sync();
+      check(!calculator(), "Account changes clear and close calculator");
+      window.__prepareInventory(); document.querySelector('[data-inventory-add]').click(); openCalculator();
+      const addForm = document.querySelector('#inventoryForm');
+      addForm.elements.name.value = 'Synthetic calculator save test'; addForm.elements.generic.value = 'Synthetic generic'; addForm.elements.expiry.value = '2030-12-31';
+      check(addForm.checkValidity(), "New medicine can keep optional supplier and location blank");
+      addForm.requestSubmit(); await settle();
+      check(!calculator() && !document.querySelector('#inventoryForm') && data.inventory.some(item => item.name === 'Synthetic calculator save test'), "Saving the new medicine closes calculator and returns to inventory");
+      const newMedicine = data.inventory.find(item => item.name === "Synthetic calculator save test");
+      check(!Object.hasOwn(newMedicine, "cost") && !Object.hasOwn(newMedicine, "price"), "New medicine saves without inventing prices or writing invalid numbers");
+      check([...document.querySelectorAll(".inventory-location-name")].some(node => node.textContent === "Not recorded"), "Blank storage remains allowed and displays truthfully");
+      window.__prepareInventory();
+      return count;
+    });
+    assert.ok(checks >= 20);
+    const dragStart = await evaluate(() => {
+      document.querySelector('[data-inventory-add]').click();
+      document.querySelector("[data-inventory-calculator]").click();
+      const handle = document.querySelector("[data-calculator-drag]").getBoundingClientRect(), box = document.querySelector(".inventory-calculator").getBoundingClientRect();
+      return { x: Math.round(handle.left + handle.width / 2), y: Math.round(handle.top + handle.height / 2), left: box.left, top: box.top };
+    });
+    win.webContents.sendInputEvent({ type: "mouseMove", x: dragStart.x, y: dragStart.y });
+    win.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, x: dragStart.x, y: dragStart.y });
+    win.webContents.sendInputEvent({ type: "mouseMove", x: dragStart.x - 120, y: dragStart.y + 70 });
+    win.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, x: dragStart.x - 120, y: dragStart.y + 70 });
+    const dragged = await evaluate(() => { const box = document.querySelector(".inventory-calculator").getBoundingClientRect(); return { left: box.left, top: box.top }; });
+    assert.equal(dragged.left, dragStart.left - 120, "Real pointer dragging moves calculator horizontally");
+    assert.equal(dragged.top, dragStart.top + 70, "Real pointer dragging moves calculator vertically");
+    await evaluate(() => AlphaInventoryCalculator.close());
+    for (const width of [1600, 1280, 1042, 960, 390]) for (const theme of ["light", "dark"]) {
+      win.setContentSize(width, 1000);
+      const geometry = await evaluate(async ({ theme }) => {
+        window.__prepareInventory(); document.documentElement.dataset.theme = theme; await document.fonts.ready; await new Promise(resolve => setTimeout(resolve, 100));
+        const area = document.querySelector(".inventory-table-card .table-scroll"), box = area.getBoundingClientRect();
+        const contained = box.left >= 0 && box.right <= innerWidth + 1 && getComputedStyle(area).overflowX === "auto";
+        const initialButton = document.querySelector("[data-inventory-view]").getBoundingClientRect();
+        const visibleBeforeScroll = initialButton.left >= box.left && initialButton.right <= box.right + 1;
+        area.scrollLeft = area.scrollWidth;
+        const manage = document.querySelector("[data-inventory-view]"), button = manage.getBoundingClientRect();
+        const actionFits = button.left >= box.left && button.right <= box.right + 1 && manage.scrollWidth <= manage.clientWidth;
+        const toolbarFits = [...document.querySelectorAll(".inventory-page-actions button")].every(node => { const b = node.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 1; });
+        const headsFit = [...document.querySelectorAll(".inventory-table th")].every(node => node.scrollWidth <= node.clientWidth + 1);
+        const noHorizontalScroll = area.scrollWidth <= area.clientWidth + 1 && area.scrollLeft === 0 && document.documentElement.scrollWidth <= innerWidth + 1;
+        const statusFits = [...document.querySelectorAll(".inventory-status-cell .badge")].every(node => { const b = node.getBoundingClientRect(); return b.left >= box.left && b.right <= box.right + 1 && node.scrollWidth <= node.clientWidth + 1; });
+        const rowsEven = new Set([...document.querySelectorAll(".inventory-table tbody tr")].map(row=>Math.round(row.getBoundingClientRect().height))).size === 1;
+        const headerColorsEven = new Set([...document.querySelectorAll('.inventory-table th')].map(node => getComputedStyle(node).backgroundColor)).size === 1;
+        const supplierFits = [...document.querySelectorAll('.inventory-supplier-name')].every((node, index) => { const r = node.getBoundingClientRect(), c = node.closest('td').getBoundingClientRect(); return node.title === (data.inventory[index].supplier || 'Not recorded') && r.left >= c.left && r.right <= c.right + 1 && r.bottom <= c.bottom + 1 && (getComputedStyle(document.querySelector('.inventory-table')).display !== 'table' || Math.abs(r.top + r.height / 2 - c.top - c.height / 2) < 1); });
+        const locationFits = [...document.querySelectorAll(".inventory-location-name")].every((node, index) => { const r = node.getBoundingClientRect(), c = node.closest("td").getBoundingClientRect(); return node.title === (data.inventory[index].location || "Not recorded") && r.left >= c.left && r.right <= c.right + 1 && r.bottom <= c.bottom + 1; });
+        return { contained, actionFits, toolbarFits, visibleBeforeScroll, headsFit, rowsEven, noHorizontalScroll, statusFits, headerColorsEven, supplierFits, locationFits };
+      }, { theme });
+      assert.deepEqual(geometry, { contained: true, actionFits: true, toolbarFits: true, visibleBeforeScroll: true, headsFit: true, rowsEven: true, noHorizontalScroll: true, statusFits: true, headerColorsEven: true, supplierFits: true, locationFits: true }, `inventory table ${width}/${theme}`);
+      await new Promise(resolve=>setTimeout(resolve,120));
+      fs.writeFileSync(path.join(output, `inventory-${width}-${theme}.png`), (await win.webContents.capturePage()).toPNG());
+      const modalFits = await evaluate(async () => {
+        document.querySelector("[data-inventory-view]").click(); await new Promise(resolve => setTimeout(resolve, 100));
+        const modal = document.querySelector(".inventory-detail-modal"), box = modal.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth + 1 && modal.scrollWidth <= modal.clientWidth && [...modal.querySelectorAll(".modal-footer button")].every(node => {
+          const b = node.getBoundingClientRect(); return b.left >= box.left && b.right <= box.right + 1 && node.scrollWidth <= node.clientWidth;
+        });
+      });
+      assert.equal(modalFits, true, `inventory dialog ${width}/${theme}`);
+      fs.writeFileSync(path.join(output, `inventory-manage-${width}-${theme}.png`), (await win.webContents.capturePage()).toPNG());
+      const stockFits = await evaluate(async () => {
+        const modal = document.querySelector(".inventory-detail-modal");
+        modal.querySelector('[data-mode="add"]').click();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const popup = modal.querySelector(".inventory-stock-confirmation"), rect = popup.getBoundingClientRect(), parent = modal.getBoundingClientRect();
+        const contained = rect.left >= parent.left && rect.right <= parent.right && rect.top >= parent.top && rect.bottom <= parent.bottom && popup.scrollWidth <= popup.clientWidth && [...popup.querySelectorAll("button,input")].every(node => {
+          const box = node.getBoundingClientRect(); return box.left >= rect.left && box.right <= rect.right && box.bottom <= rect.bottom;
+        });
+        if (!contained || popup.querySelector("#stockRemarks")) return false;
+        return true;
+      });
+      assert.equal(stockFits, true, `nested stock form fits Manage ${width}/${theme}`);
+      fs.writeFileSync(path.join(output, `inventory-stock-${width}-${theme}.png`), (await win.webContents.capturePage()).toPNG());
+      assert.equal(await evaluate(() => { const modal = document.querySelector(".inventory-detail-modal"); modal.querySelector("[data-inventory-stock-cancel]").click(); return document.querySelector(".inventory-detail-modal") === modal && !modal.querySelector(".inventory-stock-layer"); }), true, "Nested X returns to the same responsive Manage");
+      const formFits = await evaluate(async () => {
+        const blocks = [...document.querySelectorAll(".inventory-detail-grid .info-block")];
+        const evenDetails = blocks.length === 3 && (getComputedStyle(document.querySelector(".inventory-detail-grid")).gridTemplateColumns.split(" ").length === 1 || Math.abs(blocks[0].getBoundingClientRect().height - blocks[1].getBoundingClientRect().height) < 1);
+        closeModal(); document.querySelector("[data-inventory-add]").click();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const form = document.querySelector("#inventoryForm"), controls = [...form.querySelectorAll("input,select")];
+        const first = controls[0].getBoundingClientRect(), box = form.getBoundingClientRect();
+        return evenDetails && controls.length === 9 && !form.elements.cost && !form.elements.price && controls.every(control => {
+          const rect = control.getBoundingClientRect();
+          return Math.abs(rect.width - first.width) < 1 && rect.height === 60 && rect.left >= box.left && rect.right <= box.right + 1 && control.labels.length === 1 && control.labels[0].scrollWidth <= control.labels[0].clientWidth + 1;
+        }) && form.scrollWidth <= form.clientWidth;
+      });
+      assert.equal(formFits, true, `medicine fields align evenly without prices ${width}/${theme}`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      fs.writeFileSync(path.join(output, `inventory-form-${width}-${theme}.png`), (await win.webContents.capturePage()).toPNG());
+      const calculatorFits = await evaluate(async () => {
+        document.querySelector("[data-inventory-calculator]").click();
+        const box = document.querySelector(".inventory-calculator"), rect = box.getBoundingClientRect();
+        const controls = [...box.querySelectorAll("button")];
+        const heading = document.querySelector('.inventory-section-head').getBoundingClientRect(), trigger = document.querySelector("[data-inventory-calculator]").getBoundingClientRect();
+        const aligned = !!document.querySelector('#inventoryForm') && trigger.left >= heading.left && trigger.right <= heading.right;
+        const fits = rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && box.scrollWidth <= box.clientWidth && controls.every(button => { const b = button.getBoundingClientRect(); return b.left >= rect.left && b.right <= rect.right && b.bottom <= rect.bottom; });
+        const centred = Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 1 && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) < 1;
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return fits && aligned && centred;
+      });
+      assert.equal(calculatorFits, true, `movable calculator fits ${width}/${theme}`);
+      fs.writeFileSync(path.join(output, `inventory-calculator-${width}-${theme}.png`), (await win.webContents.capturePage()).toPNG());
+    }
+    win.setContentSize(320, 320);
+    const compactFits = await evaluate(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const calculator = document.querySelector(".inventory-calculator"), box = calculator.getBoundingClientRect(), body = calculator.querySelector("[data-calculator-body]");
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && body.scrollHeight <= body.clientHeight + 1;
+    });
+    assert.equal(compactFits, true, "Compact calculator fits a 320px square without internal scrolling");
+    safeWrite(1, `PASS: ${checks} real inventory/calculator workflow checks, real pointer dragging, table/Manage/calculator layouts at 1600/1280/1042/960/390px in light/dark themes, and a 320px compact calculator. All external requests blocked; no live clinic writes.\n`);
+    win.destroy(); app.exit(0);
+  } catch (error) { safeWrite(2, error.stack + "\n"); win.destroy(); app.exit(1); }
+});

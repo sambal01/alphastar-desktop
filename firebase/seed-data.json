@@ -1,0 +1,213 @@
+{
+  "users": {
+    "admin-demo-uid": {
+      "role": "admin",
+      "displayName": "Alpha Star Administrator",
+      "email": "admin@alphastar.ph",
+      "linkedId": "ADM-001",
+      "status": "active",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    },
+    "staff-demo-uid": {
+      "role": "staff",
+      "displayName": "Angela Dela Cruz",
+      "email": "staff@alphastar.ph",
+      "linkedId": "STF-001",
+      "status": "active",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    },
+    "patient-demo-uid": {
+      "role": "patient",
+      "displayName": "Maria Santos",
+      "email": "maria.santos@example.com",
+      "linkedId": "PAT-1001",
+      "status": "active",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "staff": {
+    "STF-001": {
+      "userId": "staff-demo-uid",
+      "name": "Angela Dela Cruz",
+      "email": "staff@alphastar.ph",
+      "contact": "0917-555-0101",
+      "role": "Nurse",
+      "schedule": "Morning • 7AM–3PM",
+      "status": "active",
+      "photoURL": "",
+      "timeInAt": null,
+      "timeOutAt": null,
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "patients": {
+    "PAT-1001": {
+      "userId": "patient-demo-uid",
+      "patientNo": "PAT-1001",
+      "name": "Maria Santos",
+      "age": 34,
+      "sex": "Female",
+      "birthdate": "1992-04-15",
+      "contact": "0917-555-0123",
+      "email": "maria.santos@example.com",
+      "address": "Montalban, Rizal",
+      "bloodType": "O+",
+      "allergies": ["Penicillin"],
+      "conditions": ["Asthma"],
+      "lastVisitAt": "2026-07-01T02:30:00.000Z",
+      "status": "active",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z",
+      "consultations": {
+        "CON-0001": {
+          "doctor": "Dr. Reyes",
+          "date": "2026-07-01",
+          "complaint": "Follow-up checkup",
+          "diagnosis": "Stable condition",
+          "notes": "Continue prescribed medication.",
+          "createdBy": "STF-001",
+          "createdAt": "2026-07-01T02:30:00.000Z"
+        }
+      },
+      "prescriptions": {
+        "RX-0001": {
+          "medicine": "Salbutamol",
+          "dosage": "1 tablet",
+          "frequency": "Every 8 hours as needed",
+          "duration": "5 days",
+          "createdBy": "STF-001",
+          "createdAt": "2026-07-01T02:35:00.000Z"
+        }
+      },
+      "labResults": {
+        "LAB-0001": {
+          "test": "CBC",
+          "result": "Normal",
+          "fileURL": "",
+          "createdBy": "STF-001",
+          "createdAt": "2026-07-01T03:00:00.000Z"
+        }
+      }
+    }
+  },
+  "appointments": {
+    "APT-0001": {
+      "ref": "BK-20260702-001",
+      "patientId": "PAT-1001",
+      "patientUserId": "patient-demo-uid",
+      "patientName": "Maria Santos",
+      "contact": "0917-555-0123",
+      "email": "maria.santos@example.com",
+      "doctor": "Dr. Reyes",
+      "date": "2026-07-03",
+      "time": "09:30",
+      "reason": "Follow-up consultation",
+      "status": "pending",
+      "decisionReason": "",
+      "source": "mobile",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "queue": {
+    "QUE-0001": {
+      "queueNo": "A-014",
+      "appointmentId": "APT-0001",
+      "patientId": "PAT-1001",
+      "patientName": "Maria Santos",
+      "doctor": "Dr. Reyes",
+      "priority": "regular",
+      "status": "waiting",
+      "checkInAt": "2026-07-02T08:15:00.000Z",
+      "calledAt": null,
+      "completedAt": null,
+      "createdAt": "2026-07-02T08:15:00.000Z",
+      "updatedAt": "2026-07-02T08:15:00.000Z"
+    }
+  },
+  "schedules": {
+    "SCH-0001": {
+      "doctor": "Dr. Reyes",
+      "specialty": "General Medicine",
+      "date": "2026-07-03",
+      "start": "08:00",
+      "end": "12:00",
+      "room": "Clinic Room 1",
+      "slots": 16,
+      "booked": 4,
+      "status": "available",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "inventory": {
+    "MED-001": {
+      "name": "Paracetamol 500mg",
+      "generic": "Paracetamol",
+      "category": "Analgesic",
+      "stock": 120,
+      "unit": "Tablets",
+      "reorder": 30,
+      "cost": 2.5,
+      "price": 5,
+      "supplier": "MedSource PH",
+      "expiry": "2027-01-15",
+      "location": "Cabinet A1",
+      "status": "in_stock",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "stockTransactions": {
+    "TXN-0001": {
+      "medicineId": "MED-001",
+      "medicineName": "Paracetamol 500mg",
+      "type": "add",
+      "quantity": 120,
+      "beforeStock": 0,
+      "afterStock": 120,
+      "performedBy": "STF-001",
+      "remarks": "Initial stock",
+      "createdAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "settings": {
+    "clinicAvailability": {
+      "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      "opening": "08:00",
+      "closing": "17:00",
+      "slotsPerHour": 4,
+      "unavailableDates": [],
+      "updatedAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "notifications": {
+    "NOTIF-0001": {
+      "role": "admin",
+      "userId": "",
+      "type": "appointment",
+      "title": "Pending appointment",
+      "message": "Maria Santos requested a follow-up consultation.",
+      "read": false,
+      "refCollection": "appointments",
+      "refId": "APT-0001",
+      "createdAt": "2026-07-02T09:00:00.000Z"
+    }
+  },
+  "auditLogs": {
+    "AUD-0001": {
+      "actorId": "admin-demo-uid",
+      "actorName": "Alpha Star Administrator",
+      "actorRole": "admin",
+      "action": "seed_database",
+      "targetCollection": "settings",
+      "targetId": "clinicAvailability",
+      "summary": "Created initial Alpha Star Clinic database records.",
+      "createdAt": "2026-07-02T09:00:00.000Z"
+    }
+  }
+}

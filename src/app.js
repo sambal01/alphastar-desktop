@@ -1,0 +1,12706 @@
+const app = document.querySelector("#app");
+const modalRoot = document.querySelector("#modalRoot");
+const toastRegion = document.querySelector("#toastRegion");
+const introSplash = document.querySelector("#introSplash");
+
+function removeIntroSplash() {
+  if (!introSplash) return;
+  const remove = () => introSplash.remove();
+  introSplash.addEventListener("animationend", (event) => {
+    if (event.target === introSplash && event.animationName === "intro-splash") {
+      remove();
+    }
+  });
+  setTimeout(remove, 3200);
+}
+
+removeIntroSplash();
+
+const todayISO = new Date().toISOString().slice(0, 10);
+const fmtDate = (
+  value,
+  options = { month: "short", day: "numeric", year: "numeric" },
+) => {
+  // Newly registered patients may not have a visit/consultation date yet.
+  // Intl.format throws for an invalid Date and aborts the whole page render.
+  if (!value) return "Not recorded";
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return "Not recorded";
+  return new Intl.DateTimeFormat("en-PH", options).format(date);
+};
+const fmtDateTime = (value) => {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return esc(value);
+  return new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "medium",
+    hour12: true,
+    timeStyle: "short",
+  }).format(date);
+};
+const formatClockTime = (value = "") => {
+  const rawValue = String(value || "").trim();
+  const match = rawValue.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+
+  if (!match) {
+    const date = new Date(rawValue);
+    return Number.isNaN(date.getTime())
+      ? rawValue
+      : date.toLocaleTimeString("en-PH", {
+          hour: "numeric",
+          hour12: true,
+          minute: "2-digit",
+        });
+  }
+
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const meridiem = match[3]?.toUpperCase();
+
+  if (meridiem === "PM" && hour < 12) hour += 12;
+  if (meridiem === "AM" && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return rawValue;
+
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString("en-PH", {
+    hour: "numeric",
+    hour12: true,
+    minute: "2-digit",
+  });
+};
+const compactDateLabel = (value = new Date()) => {
+  const now = value;
+  const date = now.toLocaleDateString("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const weekday = now.toLocaleDateString("en-PH", { weekday: "long" });
+  return `${date} - ${weekday}`;
+};
+const initials = (name = "") =>
+  name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+const money = (value) =>
+  new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(
+    value,
+  );
+const uid = (prefix) => `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+const cap = (value = "") =>
+  value.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const esc = (value = "") =>
+  String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+
+const defaults = {
+  queue: [
+    {
+      id: "q1",
+      queueNo: "A-014",
+      patientName: "Maria Santos",
+      appointmentId: "APT-2607",
+      doctor: "Dr. Reyes",
+      checkInTime: "08:36 AM",
+      status: "in_consultation",
+    },
+    {
+      id: "q2",
+      queueNo: "A-015",
+      patientName: "Joshua Mendoza",
+      appointmentId: "APT-2611",
+      doctor: "Dr. Lim",
+      checkInTime: "08:43 AM",
+      status: "called",
+    },
+    {
+      id: "q3",
+      queueNo: "A-016",
+      patientName: "Angelica Cruz",
+      appointmentId: "APT-2614",
+      doctor: "Dr. Reyes",
+      checkInTime: "08:51 AM",
+      status: "waiting",
+    },
+    {
+      id: "q4",
+      queueNo: "A-017",
+      patientName: "Ramon Garcia",
+      appointmentId: "Walk-in",
+      doctor: "Dr. Velasco",
+      checkInTime: "09:02 AM",
+      status: "waiting",
+    },
+    {
+      id: "q5",
+      queueNo: "A-018",
+      patientName: "Lea Villanueva",
+      appointmentId: "APT-2618",
+      doctor: "Dr. Lim",
+      checkInTime: "09:08 AM",
+      status: "waiting",
+    },
+    {
+      id: "q6",
+      queueNo: "A-012",
+      patientName: "Noel Bautista",
+      appointmentId: "APT-2599",
+      doctor: "Dr. Lim",
+      checkInTime: "08:14 AM",
+      status: "completed",
+    },
+    {
+      id: "q7",
+      queueNo: "A-013",
+      patientName: "Grace Flores",
+      appointmentId: "Walk-in",
+      doctor: "Dr. Velasco",
+      checkInTime: "08:22 AM",
+      status: "skipped",
+    },
+  ],
+  staff: [
+    {
+      id: "STF-001",
+      name: "Angela Dela Cruz",
+      role: "Nurse",
+      email: "angela@alphastar.ph",
+      contact: "0917 555 0132",
+      schedule: "Morning • 7AM–3PM",
+      status: "active",
+    },
+    {
+      id: "STF-002",
+      name: "Marco Villareal",
+      role: "Receptionist",
+      email: "marco@alphastar.ph",
+      contact: "0918 204 7821",
+      schedule: "Morning • 7AM–3PM",
+      status: "active",
+    },
+    {
+      id: "STF-003",
+      name: "Rina Castillo",
+      role: "Medical Assistant",
+      email: "rina@alphastar.ph",
+      contact: "0920 844 1028",
+      schedule: "Afternoon • 3PM–11PM",
+      status: "active",
+    },
+    {
+      id: "STF-004",
+      name: "Samuel Ong",
+      role: "Lab Technician",
+      email: "samuel@alphastar.ph",
+      contact: "0917 330 9902",
+      schedule: "Morning • 7AM–3PM",
+      status: "inactive",
+    },
+    {
+      id: "STF-005",
+      name: "Liza Navarro",
+      role: "Nurse",
+      email: "liza@alphastar.ph",
+      contact: "0998 710 1120",
+      schedule: "Night • 11PM–7AM",
+      status: "active",
+    },
+  ],
+  appointments: [
+    {
+      id: "a1",
+      ref: "APT-2618",
+      patientName: "Lea Villanueva",
+      bookingSource: "mobile",
+      bookedAt: new Date().toISOString(),
+      email: "lea@example.com",
+      phone: "0917 111 2618",
+      doctor: "Dr. Patricia Lim",
+      date: todayISO,
+      time: "10:30 AM",
+      reason: "Follow-up consultation",
+      status: "approved",
+    },
+    {
+      id: "a2",
+      ref: "APT-2617",
+      patientName: "Felix Ramos",
+      bookingSource: "website",
+      bookedAt: new Date().toISOString(),
+      email: "felix@example.com",
+      phone: "0917 111 2617",
+      doctor: "Dr. Miguel Reyes",
+      date: todayISO,
+      time: "11:00 AM",
+      reason: "Persistent headache",
+      status: "pending",
+    },
+    {
+      id: "a3",
+      ref: "APT-2616",
+      patientName: "Dina Aguilar",
+      bookingSource: "desktop",
+      bookedAt: new Date().toISOString(),
+      email: "dina@example.com",
+      phone: "0917 111 2616",
+      doctor: "Dr. Ana Velasco",
+      date: todayISO,
+      time: "01:30 PM",
+      reason: "Annual check-up",
+      status: "confirmed",
+    },
+    {
+      id: "a4",
+      ref: "APT-2615",
+      patientName: "Paolo Sy",
+      bookingSource: "website",
+      bookedAt: new Date().toISOString(),
+      email: "paolo@example.com",
+      phone: "0917 111 2615",
+      doctor: "Dr. Patricia Lim",
+      date: todayISO,
+      time: "02:00 PM",
+      reason: "Laboratory review",
+      status: "pending",
+    },
+    {
+      id: "a5",
+      ref: "APT-2614",
+      patientName: "Angelica Cruz",
+      bookingSource: "mobile",
+      bookedAt: new Date().toISOString(),
+      email: "angelica@example.com",
+      phone: "0917 111 2614",
+      doctor: "Dr. Miguel Reyes",
+      date: todayISO,
+      time: "09:00 AM",
+      reason: "Fever and cough",
+      status: "completed",
+    },
+    {
+      id: "a6",
+      ref: "APT-2609",
+      patientName: "Hannah Yu",
+      bookingSource: "walk_in",
+      bookedAt: "2026-07-01T08:00:00.000Z",
+      email: "hannah@example.com",
+      phone: "0917 111 2609",
+      doctor: "Dr. Ana Velasco",
+      date: "2026-07-03",
+      time: "09:30 AM",
+      reason: "Dermatology consultation",
+      status: "rejected",
+    },
+  ],
+  inventory: [
+    {
+      id: "MED-001",
+      name: "Paracetamol",
+      generic: "Acetaminophen",
+      category: "Analgesic",
+      stock: 342,
+      unit: "Tablets",
+      reorder: 100,
+      cost: 2.5,
+      price: 4,
+      supplier: "MedSource PH",
+      expiry: "2027-08-18",
+      location: "Shelf A1",
+    },
+    {
+      id: "MED-002",
+      name: "Amoxicillin",
+      generic: "Amoxicillin Trihydrate",
+      category: "Antibiotic",
+      stock: 48,
+      unit: "Capsules",
+      reorder: 60,
+      cost: 6.5,
+      price: 11,
+      supplier: "Generika Supply",
+      expiry: "2026-12-20",
+      location: "Shelf B2",
+    },
+    {
+      id: "MED-003",
+      name: "Cetirizine",
+      generic: "Cetirizine HCl",
+      category: "Antihistamine",
+      stock: 175,
+      unit: "Tablets",
+      reorder: 50,
+      cost: 3,
+      price: 6,
+      supplier: "MedSource PH",
+      expiry: "2027-03-15",
+      location: "Shelf A3",
+    },
+    {
+      id: "MED-004",
+      name: "Salbutamol",
+      generic: "Albuterol",
+      category: "Bronchodilator",
+      stock: 12,
+      unit: "Ampoules",
+      reorder: 25,
+      cost: 18,
+      price: 30,
+      supplier: "Lifecare Medical",
+      expiry: "2026-09-12",
+      location: "Cabinet C1",
+    },
+    {
+      id: "MED-005",
+      name: "Metformin",
+      generic: "Metformin HCl",
+      category: "Antidiabetic",
+      stock: 0,
+      unit: "Tablets",
+      reorder: 40,
+      cost: 4.5,
+      price: 8,
+      supplier: "Generika Supply",
+      expiry: "2027-01-05",
+      location: "Shelf B4",
+    },
+    {
+      id: "MED-006",
+      name: "Losartan",
+      generic: "Losartan Potassium",
+      category: "Antihypertensive",
+      stock: 89,
+      unit: "Tablets",
+      reorder: 45,
+      cost: 7,
+      price: 12,
+      supplier: "Lifecare Medical",
+      expiry: "2027-04-28",
+      location: "Shelf B1",
+    },
+    {
+      id: "MED-007",
+      name: "Omeprazole",
+      generic: "Omeprazole",
+      category: "Antacid",
+      stock: 24,
+      unit: "Capsules",
+      reorder: 30,
+      cost: 5,
+      price: 9,
+      supplier: "MedSource PH",
+      expiry: "2026-10-10",
+      location: "Shelf A4",
+    },
+  ],
+  transactions: [
+    {
+      id: "TXN-4901",
+      medicine: "Paracetamol",
+      type: "restock",
+      quantity: 200,
+      date: "Jul 2, 2026 • 08:12 AM",
+      by: "Administrator",
+      remarks: "Monthly delivery",
+    },
+    {
+      id: "TXN-4898",
+      medicine: "Amoxicillin",
+      type: "dispensed",
+      quantity: -12,
+      date: "Jul 1, 2026 • 03:28 PM",
+      by: "Angela Dela Cruz",
+      remarks: "Prescription RX-2034",
+    },
+    {
+      id: "TXN-4891",
+      medicine: "Salbutamol",
+      type: "dispensed",
+      quantity: -5,
+      date: "Jul 1, 2026 • 11:09 AM",
+      by: "Angela Dela Cruz",
+      remarks: "Prescription RX-2028",
+    },
+  ],
+  patients: [
+    {
+      id: "PAT-1001",
+      name: "Maria Santos",
+      birthdate: "1988-04-12",
+      age: 38,
+      sex: "Female",
+      blood: "O+",
+      contact: "0917 400 2811",
+      email: "maria.santos@email.com",
+      address: "Brgy. San Roque, Quezon City",
+      allergies: "Penicillin",
+      conditions: "Hypertension",
+      history: "Hypertension diagnosed in 2022. Regular monitoring advised.",
+      last: "2026-06-18",
+      status: "active",
+    },
+    {
+      id: "PAT-1002",
+      name: "Joshua Mendoza",
+      birthdate: "1994-08-09",
+      age: 31,
+      sex: "Male",
+      blood: "A+",
+      contact: "0918 552 0182",
+      email: "joshua.m@email.com",
+      address: "Marikina City",
+      allergies: "None reported",
+      conditions: "Asthma",
+      history: "Mild intermittent asthma since childhood.",
+      last: "2026-05-26",
+      status: "active",
+    },
+    {
+      id: "PAT-1003",
+      name: "Angelica Cruz",
+      birthdate: "2001-12-21",
+      age: 24,
+      sex: "Female",
+      blood: "B+",
+      contact: "0920 112 9031",
+      email: "angelica.c@email.com",
+      address: "Pasig City",
+      allergies: "Ibuprofen",
+      conditions: "None",
+      history: "No significant medical history.",
+      last: "2026-07-02",
+      status: "active",
+    },
+    {
+      id: "PAT-1004",
+      name: "Ramon Garcia",
+      birthdate: "1977-02-03",
+      age: 49,
+      sex: "Male",
+      blood: "AB+",
+      contact: "0998 782 0030",
+      email: "ramon.g@email.com",
+      address: "Cainta, Rizal",
+      allergies: "None reported",
+      conditions: "Type 2 Diabetes",
+      history: "Type 2 diabetes managed with metformin and diet.",
+      last: "2026-04-11",
+      status: "active",
+    },
+    {
+      id: "PAT-1005",
+      name: "Grace Flores",
+      birthdate: "1965-11-17",
+      age: 60,
+      sex: "Female",
+      blood: "O-",
+      contact: "0917 810 4502",
+      email: "grace.f@email.com",
+      address: "Antipolo City",
+      allergies: "Sulfa drugs",
+      conditions: "Arthritis",
+      history: "Osteoarthritis affecting both knees.",
+      last: "2026-03-08",
+      status: "inactive",
+    },
+  ],
+  schedules: [
+    {
+      doctor: "Dr. Miguel Reyes",
+      specialty: "Internal Medicine",
+      date: todayISO,
+      start: "8:00 AM",
+      end: "3:00 PM",
+      room: "Room 201",
+      booked: 9,
+      slots: 12,
+      status: "available",
+    },
+    {
+      doctor: "Dr. Patricia Lim",
+      specialty: "Family Medicine",
+      date: todayISO,
+      start: "9:00 AM",
+      end: "5:00 PM",
+      room: "Room 203",
+      booked: 10,
+      slots: 14,
+      status: "in_consultation",
+    },
+    {
+      doctor: "Dr. Ana Velasco",
+      specialty: "Dermatology",
+      date: todayISO,
+      start: "8:30 AM",
+      end: "1:00 PM",
+      room: "Room 205",
+      booked: 6,
+      slots: 8,
+      status: "available",
+    },
+    {
+      doctor: "Dr. Carlos Tan",
+      specialty: "Pediatrics",
+      date: "2026-07-03",
+      start: "10:00 AM",
+      end: "4:00 PM",
+      room: "Room 204",
+      booked: 5,
+      slots: 10,
+      status: "unavailable",
+    },
+  ],
+};
+
+const DATA_KEY_BASE = "alphastar-data-v2-clean";
+const APP_SESSION_KEY = "alpha-session";
+const APP_ROLE_KEY = "alpha-role";
+const APP_PAGE_KEY = "alpha-current-page";
+const APP_FILTER_KEY = "alpha-current-filter";
+const THEME_KEY = "alpha-ui-theme";
+const FIREBASE_SESSION_KEY = "alpha-firebase-session";
+const REMEMBERED_LOGIN_KEY = "alpha-remembered-login";
+const DESKTOP_DEVICE_ID_KEY = "alpha-desktop-device-id";
+const DESKTOP_ACTIVITY_KEY_BASE = "alpha-desktop-activity-v1";
+const REMOTE_SAVE_DELAY_MS = 1200;
+const FORM_DRAFTS_KEY_BASE = "alpha-form-drafts-v1";
+const MEDICAL_RECORDS_VIEW_KEY_BASE = "alpha-medical-records-view-v1";
+const NOTIFICATION_READ_KEY_BASE = "alpha-notification-read-v1";
+const NOTIFICATION_DELETED_KEY_BASE = "alpha-notification-deleted-v1";
+const STORED_NOTIFICATION_LIMIT = 1000;
+const FORM_DRAFT_SAVE_DELAY_MS = 180;
+const FORM_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const PROFILE_AUTO_SAVE_DELAY_MS = 900;
+const PROFILE_PHOTO_MAX_SOURCE_BYTES = 8 * 1024 * 1024;
+const PROFILE_PHOTO_MAX_DATA_URL_LENGTH = 175_000;
+const PROFILE_PHOTO_MAX_DIMENSION = 256;
+const DRAFT_FORM_IDS = new Set([
+  "staffForm",
+  "patientForm",
+  "inventoryForm",
+  "profileForm",
+  "availabilityForm",
+  "scheduleForm",
+]);
+const REALTIME_SYNC_FAST_MS = 30000;
+const REALTIME_SYNC_NORMAL_MS = 45000;
+const REALTIME_SYNC_HIDDEN_MS = 90000;
+const REALTIME_SYNC_EVENT_MS = 120;
+const REALTIME_SYNC_BUSY_RETRY_MS = 700;
+const FIREBASE_QUOTA_PAUSE_MS = 15 * 60 * 1000;
+const OTP_SENDER_EMAIL = "alphastar.laboratory1@gmail.com";
+const OTP_DURATION_SECONDS = 10 * 60;
+const OTP_RESEND_SECONDS = 60;
+const cleanDefaults = {
+  queue: [],
+  medicalRecords: [],
+  staff: [],
+  appointments: [],
+  inventory: [],
+  transactions: [],
+  auditLogs: [],
+  patients: [],
+  patientLinkArchive: [],
+  schedules: [],
+  profile: {
+    name: "",
+    email: "",
+    contact: "",
+    address: "",
+    photo: "",
+  },
+  adminProfile: {
+    name: "",
+    email: "",
+    contact: "",
+    address: "",
+    photo: "",
+  },
+  availability: {
+    days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    opening: "07:00",
+    closing: "18:00",
+    slots: 5,
+    unavailable: [],
+  },
+  notifications: [],
+};
+
+// Canonical accounts always come from Firebase; never display sample staff.
+cleanDefaults.profile.accountId = "ID pending";
+cleanDefaults.profile.accountRole = "staff";
+cleanDefaults.adminProfile.accountId = "ID pending";
+cleanDefaults.adminProfile.accountRole = "admin";
+
+let activeAccountUid = "";
+
+function accountStorageKey(baseKey) {
+  return `${baseKey}:${activeAccountUid || "anonymous"}`;
+}
+
+const initialStoredFirebaseSession = readInitialDesktopAccountSession();
+activeAccountUid = String(
+  initialStoredFirebaseSession?.uid ||
+    window.AlphaFirebase?.resolveSessionUid?.(initialStoredFirebaseSession) ||
+    "",
+);
+
+function storedValue(key) {
+  return sessionStorage.getItem(key) || localStorage.getItem(key);
+}
+
+function normalizeDesktopRole(role) {
+  return String(role || "").toLowerCase() === "admin" ? "admin" : "staff";
+}
+
+function setStoredValue(key, value) {
+  sessionStorage.setItem(key, value);
+  localStorage.setItem(key, value);
+}
+
+function setAuthenticationValue(key, value, remember = false) {
+  sessionStorage.setItem(key, value);
+  if (remember) {
+    localStorage.setItem(key, value);
+  } else {
+    localStorage.removeItem(key);
+  }
+}
+
+function createLocalDesktopId() {
+  const randomId =
+    window.crypto?.randomUUID?.() ||
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+  return `desktop-${randomId.replace(/[^A-Za-z0-9_-]/g, "")}`;
+}
+
+function getDesktopDeviceId() {
+  const stored = String(localStorage.getItem(DESKTOP_DEVICE_ID_KEY) || "");
+  if (/^[A-Za-z0-9_-]{16,180}$/.test(stored)) return stored;
+  const deviceId = createLocalDesktopId();
+  localStorage.setItem(DESKTOP_DEVICE_ID_KEY, deviceId);
+  return deviceId;
+}
+
+function currentDesktopSession() {
+  return {
+    deviceId: getDesktopDeviceId(),
+    sessionId: state.firebase?.desktopSessionId || "",
+  };
+}
+
+function removeStoredValue(key) {
+  sessionStorage.removeItem(key);
+  localStorage.removeItem(key);
+}
+
+function readStoredJson(key) {
+  try {
+    return JSON.parse(storedValue(key) || "null");
+  } catch {
+    removeStoredValue(key);
+    return null;
+  }
+}
+
+function readInitialDesktopAccountSession() {
+  const existing = readStoredJson(FIREBASE_SESSION_KEY);
+  const bridge = window.desktopBridge;
+  if (!bridge?.readPinAccount || !bridge?.savePinAccount) return existing;
+  try {
+    // F5 keeps this window's session; a new window must enter its PIN again.
+    if (existing && sessionStorage.getItem(FIREBASE_SESSION_KEY)) {
+      if (bridge.savePinAccount(existing)?.ok !== true) throw new Error("Protected storage unavailable.");
+      localStorage.removeItem(FIREBASE_SESSION_KEY);
+      return existing;
+    }
+    const stored = bridge.readPinAccount();
+    if (stored?.ok !== true) throw new Error("Protected storage unavailable.");
+    let account = stored.account;
+    // Migrate an older remembered account into encrypted storage, never restore it unlocked.
+    if (!account && existing) {
+      if (bridge.savePinAccount(existing)?.ok !== true) throw new Error("Protected storage unavailable.");
+      const migrated = bridge.readPinAccount();
+      if (migrated?.ok !== true) throw new Error("Protected storage unavailable.");
+      account = migrated.account;
+    }
+    removeStoredValue(FIREBASE_SESSION_KEY);
+    clearAppSession();
+    if (!account) return null;
+    sessionStorage.setItem(FIREBASE_SESSION_KEY, JSON.stringify(account));
+    sessionStorage.setItem(APP_ROLE_KEY, account.role);
+    return account;
+  } catch {
+    // Never fall back to persistent plaintext tokens or an unlocked clinical screen.
+    removeStoredValue(FIREBASE_SESSION_KEY); clearAppSession();
+    console.warn("Saved sign-in unavailable; password sign-in is required.");
+    return null;
+  }
+}
+
+function readRememberedLogin(mode, store = readStoredJson(REMEMBERED_LOGIN_KEY)) {
+  const entry = store?.version === 2 ? store[normalizeDesktopRole(mode)] : null;
+  const enabled = entry?.enabled === true;
+  return { enabled, email: enabled && typeof entry.email === "string" ? normalizeEmail(entry.email) : "" };
+}
+
+function writeRememberedLoginPreference(email, enabled, mode) {
+  const role = normalizeDesktopRole(mode), stored = readStoredJson(REMEMBERED_LOGIN_KEY);
+  const next = { version: 2, lastMode: role };
+  for (const name of ["staff", "admin"]) {
+    const preference = readRememberedLogin(name, stored);
+    if (preference.enabled) next[name] = preference;
+  }
+  if (enabled) next[role] = { enabled: true, email: normalizeEmail(email) };
+  else delete next[role];
+  localStorage.setItem(REMEMBERED_LOGIN_KEY, JSON.stringify(next));
+  sessionStorage.removeItem(REMEMBERED_LOGIN_KEY);
+}
+
+function initialRememberedLogin(session, rememberSession, fallbackRole = "") {
+  const store = readStoredJson(REMEMBERED_LOGIN_KEY);
+  const mode = normalizeDesktopRole(fallbackRole || session?.role || store?.lastMode || "staff");
+  let preference = readRememberedLogin(mode, store);
+  if (!preference.enabled && rememberSession && ["admin", "staff"].includes(session?.role) && session.role === mode) {
+    preference = { enabled: true, email: normalizeEmail(session.email) };
+    try { writeRememberedLoginPreference(preference.email, true, mode); }
+    catch (error) { console.warn("Remembered login could not be saved.", error); }
+  }
+  return { mode, ...preference };
+}
+
+function saveRememberedLogin(email = "", enabled = state.rememberMe, mode = state.loginMode) {
+  const role = normalizeDesktopRole(mode);
+  if (role === state.loginMode) {
+    state.rememberMe = Boolean(enabled);
+    state.rememberedLoginEmail = enabled ? normalizeEmail(email) : "";
+  }
+  try {
+    writeRememberedLoginPreference(email, enabled, role);
+  } catch (error) {
+    console.warn("Remembered login could not be saved.", error);
+  }
+}
+
+function selectRememberedLoginMode(mode) {
+  state.loginMode = normalizeDesktopRole(mode);
+  const preference = readRememberedLogin(state.loginMode);
+  saveRememberedLogin(preference.email, preference.enabled, state.loginMode);
+}
+
+function readStoredIdSet(key) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || "[]");
+    return new Set(
+      (Array.isArray(stored) ? stored : [])
+        .map((item) => String(item || "").trim())
+        .filter(Boolean),
+    );
+  } catch {
+    localStorage.removeItem(key);
+    return new Set();
+  }
+}
+
+function writeStoredIdSet(key, values) {
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify(
+        [...values]
+          .map((item) => String(item || "").trim())
+          .filter(Boolean)
+          .slice(-STORED_NOTIFICATION_LIMIT),
+      ),
+    );
+  } catch (error) {
+    console.warn(error);
+  }
+}
+
+function persistAppSession(role, remember = state.rememberMe) {
+  setAuthenticationValue(APP_SESSION_KEY, "active", remember);
+  setAuthenticationValue(APP_ROLE_KEY, normalizeDesktopRole(role), remember);
+}
+
+function persistViewState() {
+  if (state?.screen !== "app") return;
+  setStoredValue(APP_PAGE_KEY, state.page || "dashboard");
+  setStoredValue(APP_FILTER_KEY, state.filter || "all");
+  if (state.page === "records") {
+    const section = ["patients", "approval", "history"].includes(state.medicalRecordsView) ? state.medicalRecordsView : "patients";
+    setStoredValue(accountStorageKey(MEDICAL_RECORDS_VIEW_KEY_BASE), section);
+  }
+}
+function readMedicalRecordsView() {
+  const section = storedValue(accountStorageKey(MEDICAL_RECORDS_VIEW_KEY_BASE));
+  return ["patients", "approval", "history"].includes(section) ? section : "patients";
+}
+
+function clearAppSession() {
+  removeStoredValue(APP_SESSION_KEY);
+  removeStoredValue(APP_ROLE_KEY);
+  removeStoredValue(APP_PAGE_KEY);
+  removeStoredValue(APP_FILTER_KEY);
+}
+
+function readLocalData() {
+  try {
+    const stored = localStorage.getItem(accountStorageKey(DATA_KEY_BASE));
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (error) {
+    console.warn("Saved desktop data was invalid and has been reset.", error);
+    localStorage.removeItem(accountStorageKey(DATA_KEY_BASE));
+    return null;
+  }
+}
+
+const saved = readLocalData();
+const data = saved || structuredClone(cleanDefaults);
+
+function ensureDataShape() {
+  data.queue ||= [];
+  if (!Array.isArray(data.medicalRecords)) data.medicalRecords = [];
+  data.staff ||= structuredClone(cleanDefaults.staff);
+  data.appointments ||= [];
+  data.inventory ||= [];
+  data.transactions ||= [];
+  data.auditLogs ||= [];
+  data.patients ||= [];
+  if (!Array.isArray(data.patientLinkArchive)) data.patientLinkArchive = [];
+  data.schedules ||= [];
+  data.profile ||= structuredClone(cleanDefaults.profile);
+  data.adminProfile ||= structuredClone(cleanDefaults.adminProfile);
+  data.availability ||= structuredClone(cleanDefaults.availability);
+  if (
+    data.availability.opening === "08:00" &&
+    data.availability.closing === "17:00"
+  ) {
+    data.availability.opening = cleanDefaults.availability.opening;
+    data.availability.closing = cleanDefaults.availability.closing;
+  }
+  if (
+    data.availability.opening === "07:00" &&
+    data.availability.closing === "06:00"
+  ) {
+    data.availability.closing = cleanDefaults.availability.closing;
+  }
+  if (!Number.isFinite(Number(data.availability.slots)) || Number(data.availability.slots) < 1) {
+    data.availability.slots = cleanDefaults.availability.slots;
+  }
+  if (!Array.isArray(data.availability.days) || !data.availability.days.includes("Sun")) {
+    data.availability.days = [...cleanDefaults.availability.days];
+  }
+  data.notifications ||= [];
+  data.patients.forEach((patient) => {
+    patient.consultations ||= [];
+    patient.prescriptions ||= [];
+    patient.labs ||= [];
+  });
+}
+
+ensureDataShape();
+
+const rawStoredFirebaseSession = initialStoredFirebaseSession;
+const recoveredStoredUid =
+  rawStoredFirebaseSession && window.AlphaFirebase?.resolveSessionUid
+    ? window.AlphaFirebase.resolveSessionUid(rawStoredFirebaseSession)
+    : "";
+const storedFirebaseSession = rawStoredFirebaseSession
+  ? {
+      ...rawStoredFirebaseSession,
+      uid: rawStoredFirebaseSession.uid || recoveredStoredUid,
+    }
+  : null;
+if (
+  rawStoredFirebaseSession &&
+  !rawStoredFirebaseSession.uid &&
+  storedFirebaseSession.uid
+) {
+  const upgradedSession = JSON.stringify(storedFirebaseSession);
+  if (localStorage.getItem(FIREBASE_SESSION_KEY)) {
+    localStorage.setItem(FIREBASE_SESSION_KEY, upgradedSession);
+  }
+  if (sessionStorage.getItem(FIREBASE_SESSION_KEY)) {
+    sessionStorage.setItem(FIREBASE_SESSION_KEY, upgradedSession);
+  }
+}
+const hasRememberedFirebaseSession = Boolean(
+  localStorage.getItem(FIREBASE_SESSION_KEY),
+);
+const hasSecureStoredSession = Boolean(
+  storedFirebaseSession?.desktopTwoFactor === true &&
+    (storedFirebaseSession?.idToken || storedFirebaseSession?.refreshToken),
+);
+const hasPinAccountSession = Boolean(
+  typeof storedFirebaseSession?.uid === "string" && storedFirebaseSession.uid &&
+  typeof storedFirebaseSession?.email === "string" && storedFirebaseSession.email &&
+  typeof storedFirebaseSession?.refreshToken === "string" && storedFirebaseSession.refreshToken &&
+  ["admin", "staff"].includes(storedFirebaseSession?.role),
+);
+const storedRememberedLogin = initialRememberedLogin(storedFirebaseSession, hasRememberedFirebaseSession && hasSecureStoredSession, storedValue(APP_ROLE_KEY));
+const rememberedLoginEnabled = storedRememberedLogin.enabled;
+const rememberedLoginEmail = storedRememberedLogin.email;
+const resumedAppLaunch =
+  !sessionStorage.getItem(APP_SESSION_KEY) &&
+  Boolean(localStorage.getItem(APP_SESSION_KEY)) &&
+  hasSecureStoredSession;
+const state = {
+  screen:
+    storedValue(APP_SESSION_KEY) && hasSecureStoredSession ? "app" : hasPinAccountSession ? "otp" : "login",
+  role: normalizeDesktopRole(
+    storedValue(APP_ROLE_KEY) || storedFirebaseSession?.role || "staff",
+  ),
+  theme: storedValue(THEME_KEY) === "dark" ? "dark" : "light",
+  loginMode: storedRememberedLogin.mode,
+  rememberMe: rememberedLoginEnabled,
+  rememberedLoginEmail,
+  page: storedValue(APP_PAGE_KEY) === "schedule" ? "dashboard" : storedValue(APP_PAGE_KEY) || "dashboard",
+  filter: storedValue(APP_PAGE_KEY) === "access"
+      ? "profile"
+      : storedValue(APP_FILTER_KEY) || "all",
+  search: "",
+  accountTypeFilter: "all",
+  medicalRecordsView: readMedicalRecordsView(),
+  smpeSelection: null,
+  smpeSaving: false,
+  subview: "list",
+  selectedId: null,
+  charts: [],
+  chartMap: {},
+  sidebarOpen: false,
+  accessMenuOpen:
+    !resumedAppLaunch &&
+    normalizeDesktopRole(
+      storedValue(APP_ROLE_KEY) || storedFirebaseSession?.role || "staff",
+    ) === "admin" &&
+    ["access", "accounts", "patients"].includes(storedValue(APP_PAGE_KEY)),
+  scheduleMenuOpen: false,
+  appointmentsMenuOpen:
+    !resumedAppLaunch &&
+    (storedValue(APP_PAGE_KEY) || "dashboard") === "appointments",
+  queueMenuOpen:
+    !resumedAppLaunch && (storedValue(APP_PAGE_KEY) || "dashboard") === "queue",
+  appointmentView: "mobile",
+  appointmentListView: "ongoing",
+  appointmentQuickFilter: "all",
+  appointmentSourceFilter: "all",
+  appointmentDateFilter: "",
+  appointmentBookedFilter: "",
+  appointmentStatusFilter: "all",
+  queueHistoryStatusFilter: "all",
+  queueHistoryServiceFilter: "all",
+  queueHistoryDateFilter: "",
+  appointmentServiceFilter: "all",
+  appointmentDoctorFilter: "all",
+  appointmentBadgeMode: "total",
+  appointmentDateMode: "all",
+  appointmentDateFrom: "",
+  appointmentDateTo: "",
+  firestoreAppointmentsLoaded: false,
+  firestoreAppointmentIds: new Set(),
+  firestoreAppointmentNotice: 0,
+  firestoreAuditLogsLoaded: false,
+  systemLogActionFilter: "all",
+  systemLogDateFilter: "",
+  systemLogRoleFilter: "all",
+  systemLogSourceFilter: "all",
+  profileOpen: false,
+  tvDisplayOpen: false,
+  navScrollTop: 0,
+  syncStatus: "offline",
+  syncMessage: "",
+  pinConfigured: hasSecureStoredSession ? true : typeof storedFirebaseSession?.desktopPinConfigured === "boolean" ? storedFirebaseSession.desktopPinConfigured : null,
+  pinVerifying: false,
+  otpSeconds: OTP_DURATION_SECONDS,
+  otpResendSeconds: 0,
+  otpCode: "",
+  otpChallengeToken: "",
+  otpDeliveryMessage: "",
+  otpDeliveryError: false,
+  passwordResetEmail: "",
+  pendingAccountVerification: null,
+  pendingAccountDeletion: null,
+  pendingEmailChange: null,
+  firebase: storedFirebaseSession,
+  screenTransition: "",
+};
+let lastRenderedPage = state.page;
+let lastRemoteSignature = "";
+let localQuotaWarningShown = false;
+let resumedWelcomeToastShown = false;
+let formDraftSaveTimer;
+const TV_EXIT_IDLE_MS = 3000;
+let tvExitHideTimer = null;
+let tvExitVisibleUntil = 0;
+let tvIdleResumeContext = null;
+let tvQueuePageStartedAt = 0;
+let desktopPinLockContext = null;
+let desktopPinRecoveryDialog = null;
+const desktopIdleGuard = AlphaDesktopPinLock.create({
+  now: () => Date.now(),
+  onLock: (owner) => { if (owner === state.firebase?.uid && state.screen === "app") lockDesktopWorkspace(); },
+  onActivity: (owner, timestamp) => setAuthenticationValue(`${DESKTOP_ACTIVITY_KEY_BASE}:${owner}`, String(timestamp), state.rememberMe),
+});
+let profileAutoSaveTimer;
+let profileAutoSaveInFlight = false;
+let profileAutoSaveQueued = false;
+let profileAutoSaveErrorShown = false;
+let lastProfileAutoSaveSignature = "";
+let profileUpdateQueue = Promise.resolve();
+const restoredFormDraftKeys = new Set();
+const committedFormDraftKeys = new Set();
+
+function currentDraftOwner() {
+  return String(state.firebase?.uid || state.firebase?.email || "")
+    .trim()
+    .toLowerCase();
+}
+
+function editableDraftForm(target) {
+  const form = target?.closest?.("form");
+  return form && DRAFT_FORM_IDS.has(form.id) ? form : null;
+}
+
+function readFormDraftStore() {
+  let drafts = {};
+  try {
+    const stored = JSON.parse(
+      localStorage.getItem(accountStorageKey(FORM_DRAFTS_KEY_BASE)) || "{}",
+    );
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      drafts = stored;
+    }
+  } catch {
+    localStorage.removeItem(accountStorageKey(FORM_DRAFTS_KEY_BASE));
+  }
+
+  const cutoff = Date.now() - FORM_DRAFT_MAX_AGE_MS;
+  Object.entries(drafts).forEach(([key, draft]) => {
+    if (!draft || Number(draft.updatedAt || 0) < cutoff) delete drafts[key];
+  });
+  return drafts;
+}
+
+function writeFormDraftStore(drafts) {
+  try {
+    const entries = Object.entries(drafts)
+      .sort(
+        ([, a], [, b]) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0),
+      )
+      .slice(0, 50);
+    localStorage.setItem(
+      accountStorageKey(FORM_DRAFTS_KEY_BASE),
+      JSON.stringify(Object.fromEntries(entries)),
+    );
+  } catch (error) {
+    console.warn("Unable to save the form draft.", error);
+  }
+}
+
+function formDraftEntity(form) {
+  if (form.id === "profileForm") return "self";
+  if (form.id === "availabilityForm") return "clinic";
+  if (form.id === "scheduleForm") return form.dataset.scheduleId || "new";
+  return state.selectedId || "new";
+}
+
+function formDraftKey(form) {
+  const owner = currentDraftOwner();
+  if (!owner || !form || !DRAFT_FORM_IDS.has(form.id)) return "";
+  return `${owner}::${form.id}::${formDraftEntity(form)}`;
+}
+
+function safeFormDraftValues(form) {
+  const values = {};
+  Array.from(form.elements || []).forEach((control) => {
+    const name = String(control.name || "");
+    const type = String(control.type || "").toLowerCase();
+    if (
+      !name ||
+      ["password", "file", "submit", "button", "reset"].includes(type) ||
+      /(password|pin|token|secret|otp|code)/i.test(name)
+    ) {
+      return;
+    }
+
+    if (type === "checkbox") {
+      values[name] ||= [];
+      if (control.checked) values[name].push(control.value || "on");
+      return;
+    }
+    if (type === "radio") {
+      if (control.checked) values[name] = control.value;
+      return;
+    }
+    if (control.tagName === "SELECT" && control.multiple) {
+      values[name] = Array.from(control.selectedOptions).map((option) => option.value);
+      return;
+    }
+    values[name] = control.value;
+  });
+  return values;
+}
+
+function saveFormDraft(form) {
+  const key = formDraftKey(form);
+  if (!key) return;
+  const drafts = readFormDraftStore();
+  drafts[key] = {
+    values: safeFormDraftValues(form),
+    page: state.page,
+    filter: state.filter,
+    subview: state.subview,
+    selectedId: state.selectedId || "",
+    updatedAt: Date.now(),
+  };
+  writeFormDraftStore(drafts);
+}
+
+function scheduleFormDraftSave(form) {
+  clearTimeout(formDraftSaveTimer);
+  formDraftSaveTimer = setTimeout(
+    () => saveFormDraft(form),
+    FORM_DRAFT_SAVE_DELAY_MS,
+  );
+}
+
+function clearFormDraft(form) {
+  const key = formDraftKey(form);
+  if (!key) return;
+  clearTimeout(formDraftSaveTimer);
+  formDraftSaveTimer = null;
+  const drafts = readFormDraftStore();
+  delete drafts[key];
+  restoredFormDraftKeys.delete(key);
+  committedFormDraftKeys.delete(key);
+  writeFormDraftStore(drafts);
+}
+
+function markFormDraftCommitted(form) {
+  const key = formDraftKey(form);
+  if (!key) return;
+  saveFormDraft(form);
+  committedFormDraftKeys.add(key);
+}
+
+function clearCommittedFormDrafts() {
+  if (!committedFormDraftKeys.size) return;
+  const drafts = readFormDraftStore();
+  committedFormDraftKeys.forEach((key) => {
+    delete drafts[key];
+    restoredFormDraftKeys.delete(key);
+  });
+  committedFormDraftKeys.clear();
+  writeFormDraftStore(drafts);
+}
+
+function restoreFormDraft(form) {
+  const key = formDraftKey(form);
+  if (!key) return false;
+  const draft = readFormDraftStore()[key];
+  if (!draft?.values || typeof draft.values !== "object") return false;
+
+  let changed = false;
+  Array.from(form.elements || []).forEach((control) => {
+    const name = String(control.name || "");
+    const type = String(control.type || "").toLowerCase();
+    if (!name || !(name in draft.values)) return;
+    if (
+      control.readOnly ||
+      control.disabled ||
+      ["password", "file", "submit", "button", "reset"].includes(type) ||
+      /(password|pin|token|secret|otp|code)/i.test(name)
+    ) {
+      return;
+    }
+
+    const value = draft.values[name];
+    if (type === "checkbox") {
+      const checked =
+        Array.isArray(value) && value.includes(control.value || "on");
+      if (control.checked !== checked) changed = true;
+      control.checked = checked;
+      return;
+    }
+    if (type === "radio") {
+      const checked = control.value === value;
+      if (control.checked !== checked) changed = true;
+      control.checked = checked;
+      return;
+    }
+    if (
+      control.tagName === "SELECT" &&
+      control.multiple &&
+      Array.isArray(value)
+    ) {
+      Array.from(control.options).forEach((option) => {
+        const selected = value.includes(option.value);
+        if (option.selected !== selected) changed = true;
+        option.selected = selected;
+      });
+      return;
+    }
+    const nextValue = value == null ? "" : String(value);
+    if (control.value !== nextValue) changed = true;
+    control.value = nextValue;
+  });
+
+  if (!changed) {
+    clearFormDraft(form);
+    return false;
+  }
+  state.formDirty = true;
+  if (!restoredFormDraftKeys.has(key)) {
+    restoredFormDraftKeys.add(key);
+    toast("Your unfinished changes were restored.");
+  }
+  return true;
+}
+
+function persistVisibleFormDrafts() {
+  if (!state.formDirty) return;
+  document.querySelectorAll("form").forEach((form) => {
+    if (DRAFT_FORM_IDS.has(form.id)) saveFormDraft(form);
+  });
+}
+
+function clearVisibleFormDrafts() {
+  document.querySelectorAll("form").forEach((form) => {
+    if (DRAFT_FORM_IDS.has(form.id)) clearFormDraft(form);
+  });
+}
+
+function restoreVisibleFormDrafts() {
+  document.querySelectorAll("form").forEach((form) => {
+    if (DRAFT_FORM_IDS.has(form.id)) restoreFormDraft(form);
+    if (form.id === "profileForm") syncProfileSaveState(form);
+    if (form.id === "staffForm" && !form.classList.contains("account-create-form")) syncClinicAccountEditSaveState(form);
+  });
+}
+
+function applyTheme() {
+  state.theme = "light";
+  const theme = "light";
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
+
+function setTheme(theme) {
+  state.theme = "light";
+  setStoredValue(THEME_KEY, state.theme);
+  applyTheme();
+}
+
+function appLogoSrc() {
+  return "./assets/alphastar picture.png";
+}
+
+function dashboardLogoSrc() {
+  return "./assets/alphastarlogo.png";
+}
+
+function authLogoSrc() {
+  return appLogoSrc();
+}
+
+function syncLogoImages() {
+  const logoSrc = appLogoSrc();
+  document
+    .querySelectorAll(".brand-logo, .tv-brand-logo, .logo-mark, .intro-logo")
+    .forEach((image) => {
+      if (image.getAttribute("src") !== logoSrc) image.src = logoSrc;
+    });
+}
+
+applyTheme();
+syncLogoImages();
+
+if (state.firebase?.role) state.role = normalizeDesktopRole(state.firebase.role);
+if (!hasSecureStoredSession) {
+  clearAppSession();
+}
+if (
+  state.screen === "app" &&
+  !state.firebase?.idToken &&
+  !state.firebase?.refreshToken
+) {
+  state.screen = "login";
+  clearAppSession();
+}
+
+let remoteSaveTimer;
+let quotaResumeTimer;
+let firestoreAppointmentUnsubscribe;
+let firestoreAuditLogUnsubscribe;
+let firestoreAuditLogsCache = [];
+const save = ({ sync = true } = {}) => {
+  saveLocalData();
+  if (
+    !sync ||
+    !state.firebase?.idToken ||
+    !window.AlphaFirebase ||
+    firebaseSyncPaused()
+  )
+    return;
+  clearTimeout(remoteSaveTimer);
+  state.localChangesPending = true;
+  remoteSaveTimer = setTimeout(() => {
+    remoteSaveTimer = null;
+    void syncFirebaseData();
+  }, REMOTE_SAVE_DELAY_MS);
+};
+
+function persistFirebaseSession(session) {
+  const stableSession = {
+    ...session,
+    uid: session?.uid || state.firebase?.uid || "",
+    desktopPinConfigured: session?.desktopTwoFactor === true ? true :
+      typeof session?.desktopPinConfigured === "boolean" ? session.desktopPinConfigured :
+      session?.uid === state.firebase?.uid ? state.pinConfigured : null,
+  };
+  const protectedSession = window.desktopBridge?.savePinAccount;
+  if (protectedSession && protectedSession(stableSession)?.ok !== true) {
+    throw new Error("Your sign-in could not be saved securely. Please restart Alphastar and try again.");
+  }
+  if (activeAccountUid !== String(stableSession.uid || "")) {
+    resetDesktopPinLock();
+    stopRealtimeSync();
+    window.AlphaFirebase?.resetClinicCache?.();
+    state.syncGeneration = (state.syncGeneration || 0) + 1;
+    state.pendingRemoteData = null;
+    state.localChangesPending = false;
+    state.remoteLoading = false;
+    state.remoteSaving = false;
+    lastRemoteSignature = "";
+    Object.assign(data, structuredClone(cleanDefaults));
+    activeAccountUid = String(stableSession.uid || "");
+    state.medicalRecordsView = readMedicalRecordsView();
+    state.smpeSelection = null;
+    state.smpeSaving = false;
+    state.smpeApprovalDateFilter = ""; state.smpeHistoryDateFilter = "";
+    state.queueHistoryDateFilter = "";
+    Object.assign(data, readLocalData() || {});
+    ensureDataShape();
+  }
+  activeAccountUid = String(stableSession.uid || "");
+  state.firebase = stableSession;
+  const shouldPersist = Boolean(
+    !protectedSession && state.rememberMe && stableSession.desktopTwoFactor === true,
+  );
+  setAuthenticationValue(
+    FIREBASE_SESSION_KEY,
+    JSON.stringify(stableSession),
+    shouldPersist,
+  );
+}
+
+function clearFirebaseSession() {
+  if (window.desktopBridge?.clearPinAccount && window.desktopBridge.clearPinAccount()?.ok !== true) {
+    throw new Error("Your saved sign-in could not be removed. Please try Logout again.");
+  }
+  resetDesktopPinLock();
+  state.pinVerifying = false;
+  state.syncGeneration = (state.syncGeneration || 0) + 1;
+  state.pendingRemoteData = null;
+  state.localChangesPending = false;
+  state.remoteLoading = false;
+  state.remoteSaving = false;
+  lastRemoteSignature = "";
+  clearTimeout(remoteSaveTimer);
+  remoteSaveTimer = null;
+  window.AlphaFirebase?.resetClinicCache?.();
+  state.bookingSchedule = null;
+  delete state.inventoryDetailView; delete state.inventoryStockAction;
+  state.legacyFirestoreAppointments = [];
+  state.firebase = null;
+  data.medicalRecords = [];
+  data.patientLinkArchive = [];
+  state.smpeSelection = null;
+  state.smpeSaving = false;
+  state.smpeApprovalDateFilter = ""; state.smpeHistoryDateFilter = "";
+  state.queueHistoryDateFilter = "";
+  state.medicalRecordsView = "patients";
+  activeAccountUid = "";
+  state.firebasePausedUntil = 0;
+  state.firestoreAuditLogsLoaded = false;
+  firestoreAuditLogsCache = [];
+  clearTimeout(quotaResumeTimer);
+  removeStoredValue(FIREBASE_SESSION_KEY);
+  stopRealtimeSync();
+  setSyncStatus("offline", "Offline");
+}
+
+function startDesktopIdleTimer({ verified = false } = {}) {
+  const owner = state.firebase?.uid;
+  if (state.screen !== "app" || !owner || state.firebase.desktopTwoFactor !== true) return;
+  const key = `${DESKTOP_ACTIVITY_KEY_BASE}:${owner}`;
+  if (state.tvDisplayOpen) {
+    // Public queue viewing is not staff activity. Keep the idle guard stopped,
+    // and make a reload require PIN instead of resuming an unlocked workspace.
+    desktopIdleGuard.stop(); removeStoredValue(key); return;
+  }
+  const timestamp = verified ? Date.now() : Number(storedValue(key));
+  if (verified) setAuthenticationValue(key, String(timestamp), state.rememberMe);
+  desktopIdleGuard.start(owner, timestamp);
+}
+
+function resetDesktopPinLock() {
+  desktopPinRecoveryDialog?.close({ restoreFocus: false });
+  desktopPinRecoveryDialog = null;
+  desktopIdleGuard.stop();
+  tvIdleResumeContext = null;
+  if (state.firebase?.uid) removeStoredValue(`${DESKTOP_ACTIVITY_KEY_BASE}:${state.firebase.uid}`);
+  if (desktopPinLockContext) {
+    // Logout/account changes must never reveal the retained old workspace.
+    app.innerHTML = ""; modalRoot.innerHTML = ""; toastRegion.innerHTML = "";
+  }
+  document.querySelector("#desktopPinLockRoot")?.remove();
+  for (const root of [app, modalRoot, toastRegion]) {
+    root.inert = false; root.classList.remove("pin-workspace-hidden"); root.removeAttribute("aria-hidden");
+  }
+  document.body.classList.remove("desktop-pin-locked");
+  desktopPinLockContext = null;
+}
+
+function lockDesktopWorkspace({ reason = "inactivity" } = {}) {
+  if (state.screen !== "app" || !state.firebase?.uid) return;
+  tvIdleResumeContext = null;
+  persistVisibleFormDrafts();
+  persistViewState();
+  const viewKeys = ["page", "filter", "subview", "selectedId", "medicalRecordsView", "smpeSelection", "formDirty", "tvDisplayOpen"];
+  desktopPinLockContext = {
+    owner: state.firebase.uid, reason, hadWorkspace: Boolean(app.querySelector(".app-shell")),
+    focused: document.activeElement, scroll: window.scrollY,
+    mainScroll: app.querySelector(".app-main")?.scrollTop || 0,
+    navScroll: app.querySelector(".nav-list")?.scrollTop || 0,
+    view: Object.fromEntries(viewKeys.map(key => [key, state[key]])),
+  };
+  state.screen = "pin-lock"; state.pinConfigured = true; state.pinVerifying = false;
+  desktopIdleGuard.stop();
+  removeStoredValue(`${DESKTOP_ACTIVITY_KEY_BASE}:${state.firebase.uid}`);
+  stopRealtimeSync();
+  clearTimeout(profileAutoSaveTimer); clearTimeout(formDraftSaveTimer); clearTimeout(remoteSaveTimer);
+  clearTimeout(window.searchTimer); remoteSaveTimer = null;
+  // Keep ordinary form fields in the existing DOM; clear credentials only.
+  for (const input of document.querySelectorAll("input")) {
+    if (input.type === "password" || /(?:password|pin|token|secret|otp)(?:code|confirmation)?$/i.test(input.name || "") ||
+        input.autocomplete === "one-time-code") input.value = "";
+  }
+  for (const root of [app, modalRoot, toastRegion]) {
+    root.inert = true; root.classList.add("pin-workspace-hidden"); root.setAttribute("aria-hidden", "true");
+  }
+  introSplash?.remove();
+  document.querySelectorAll(".workspace-transition-cover").forEach(node => node.remove());
+  document.body.classList.add("desktop-pin-locked");
+  renderDesktopPinLock();
+}
+
+function renderDesktopPinLock() {
+  window.AlphaInventoryCalculator?.close(false);
+  if (document.querySelector("#desktopPinLockRoot")) return;
+  const root = document.createElement("div");
+  root.id = "desktopPinLockRoot";
+  root.innerHTML = desktopPinMarkup({ locked: true, lockReason: desktopPinLockContext?.reason });
+  document.body.append(root);
+  const input = root.querySelector("#staffLoginPin");
+  input?.focus();
+  if (input) syncDesktopPinSlots(input);
+}
+
+function finishDesktopPinUnlock() {
+  const context = desktopPinLockContext;
+  if (!context || context.owner !== state.firebase?.uid || state.screen !== "pin-lock") return;
+  Object.assign(state, context.view, { screen: "app", pinVerifying: false });
+  desktopPinLockContext = null;
+  startDesktopIdleTimer({ verified: true });
+  for (const root of [app, modalRoot, toastRegion]) {
+    root.inert = false; root.classList.remove("pin-workspace-hidden"); root.removeAttribute("aria-hidden");
+  }
+  document.body.classList.remove("desktop-pin-locked");
+  document.querySelector("#desktopPinLockRoot")?.remove();
+  if (!context.hadWorkspace) render({ keepWorkspaceScroll: true });
+  else {
+    app.querySelector(".app-main")?.scrollTo({ top: context.mainScroll, behavior: "instant" });
+    app.querySelector(".nav-list")?.scrollTo({ top: context.navScroll, behavior: "instant" });
+    window.scrollTo({ top: context.scroll, behavior: "instant" });
+    if (context.focused?.isConnected && !context.focused.disabled) context.focused.focus({ preventScroll: true });
+  }
+  startRealtimeSync();
+  if (state.localChangesPending) void syncFirebaseData();
+}
+
+function openDesktopPinRecovery(surface) {
+  if (!["otp", "pin-lock"].includes(state.screen) || !state.firebase?.uid || !surface?.isConnected) return;
+  const help = surface.querySelector("[data-pin-help-content]");
+  if (!help || help.querySelector("dialog[open]")) return;
+  if (!window.AlphaDesktopPinRecovery?.create) {
+    help.textContent = "PIN recovery is unavailable. Completely exit and reopen Alphastar Desktop to load the updated app.";
+    return;
+  }
+  const owner = state.firebase.uid, generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0) &&
+    ["otp", "pin-lock"].includes(state.screen) && surface.isConnected;
+  const form = surface.querySelector("#otpForm");
+  if (!form) return;
+  // Cancel an earlier unlock before presenting recovery. Late replies cannot
+  // unlock a retained workspace, even after this dialog has been dismissed.
+  state.pinAttemptRevision = (state.pinAttemptRevision || 0) + 1;
+  state.pinVerifying = false;
+  form.inert = true;
+  form.removeAttribute("aria-busy");
+  for (const input of form.querySelectorAll("input")) { input.value = ""; input.disabled = false; }
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit) { submit.disabled = false; submit.textContent = state.pinConfigured === false ? "Save PIN and Continue" : "Unlock"; }
+  const input = form.querySelector("#staffLoginPin");
+  if (input) updateDesktopPinEntry(input);
+  const error = form.querySelector("#otpError");
+  if (error) error.textContent = "";
+  let controller;
+  const restore = () => {
+    if (desktopPinRecoveryDialog !== controller) return;
+    desktopPinRecoveryDialog = null;
+    if (!isCurrent()) return;
+    form.inert = false;
+    if (input) { input.value = ""; updateDesktopPinEntry(input); input.focus(); syncDesktopPinSlots(input); }
+  };
+  controller = AlphaDesktopPinRecovery.create({
+    document,
+    icon: desktopResetIcon,
+    getAccount: () => ["otp", "pin-lock"].includes(state.screen) ? { uid: state.firebase?.uid || "", email: state.firebase?.email || "" } : null,
+    request: async (step, payload) => {
+      if (!isCurrent() || desktopPinRecoveryDialog !== controller) throw new Error("The account changed. Please reopen Forgot PIN.");
+      if (!(await ensureFirebaseSession())) throw new Error("Please connect to the internet and try again.");
+      if (!isCurrent() || desktopPinRecoveryDialog !== controller) throw new Error("The account changed. Please reopen Forgot PIN.");
+      return AlphaFirebase.recoverStaffPin(state.firebase.idToken, step, payload);
+    },
+    friendlyError: (cause) => {
+      const message = window.AlphaFirebase?.friendlyError?.(cause) || cause?.message || "Please try again.";
+      return String(message).replace(/PIN code/g, "OTP");
+    },
+    onReset: () => {
+      if (!isCurrent() || desktopPinRecoveryDialog !== controller) return;
+      state.pinConfigured = true;
+      persistFirebaseSession({ ...state.firebase, desktopPinConfigured: true });
+      // Recovery changes the verifier only. The new PIN is still required.
+    },
+    onClose: restore,
+  });
+  desktopPinRecoveryDialog = controller;
+  try {
+    if (controller.open(surface) === false) throw new Error("Unable to open PIN recovery. Please try again.");
+  }
+  catch (cause) {
+    controller.close({ restoreFocus: false });
+    restore();
+    help.textContent = cause?.message || "Unable to open PIN recovery. Please try again.";
+  }
+}
+
+function resetWorkspaceNavigation() {
+  delete state.inventoryDetailView; delete state.inventoryStockAction;
+  // Explicit logout/fresh sign-in starts a clean workspace. Refresh and PIN
+  // unlock keep their existing restore behavior; saved records/drafts stay intact.
+  Object.assign(state, {
+    page: "dashboard",
+    filter: "all",
+    search: "",
+    subview: "list",
+    selectedId: null,
+    pendingNav: null,
+    formDirty: false,
+    medicalRecordsView: "patients",
+    smpeSelection: null,
+    sidebarOpen: false,
+    profileOpen: false,
+    tvDisplayOpen: false,
+    accessMenuOpen: false,
+    scheduleMenuOpen: false,
+    appointmentsMenuOpen: false,
+    recordsMenuOpen: false,
+    queueMenuOpen: false,
+  });
+}
+
+function completeDesktopLogout() {
+  clearAppSession();
+  clearFirebaseSession();
+  resetWorkspaceNavigation();
+  state.screen = "login";
+  state.screenTransition = "";
+  // Logout replaces the screen in one render: no fade, blur, scale or delay.
+  // A still-finishing login cover must not obscure the logged-out form.
+  document.querySelectorAll(".workspace-transition-cover").forEach(node => node.remove());
+  render();
+}
+
+function desktopPinAction(button) {
+  const surface = button.closest(".pin-page");
+  const help = surface?.querySelector("[data-pin-help-content]");
+  if (!help) return false;
+  if (button.matches("[data-pin-help]")) {
+    openDesktopPinRecovery(surface);
+    return true;
+  }
+  if (button.matches("[data-pin-logout]")) {
+    if (help.querySelector("dialog[open]")) return true;
+    // Opening the choice cancels any pending unlock, even if No is pressed
+    // before the old request returns. Its late reply/finally must be ignored.
+    state.pinAttemptRevision = (state.pinAttemptRevision || 0) + 1;
+    state.pinVerifying = false;
+    const form = surface.querySelector("#otpForm");
+    form.inert = true; form.removeAttribute("aria-busy");
+    for (const input of form.querySelectorAll("input")) { input.value = ""; input.disabled = false; }
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = false; submit.textContent = state.pinConfigured === false ? "Save PIN and Continue" : "Unlock";
+    updateDesktopPinEntry(form.querySelector("#staffLoginPin"));
+    help.innerHTML = '<dialog class="pin-logout-dialog" aria-labelledby="pinLogoutTitle" aria-describedby="pinLogoutDescription"><h2 id="pinLogoutTitle">Confirm logout</h2><p id="pinLogoutDescription">Are you sure you want to log out of your Alphastar account?</p><div class="pin-logout-actions"><button class="pin-logout-no" type="button" data-pin-logout-cancel aria-label="No, stay logged in">No</button><button class="pin-logout-yes" type="button" data-pin-logout-confirm aria-label="Yes, log out">Yes</button></div></dialog>';
+    const dialog = help.querySelector("dialog");
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      desktopPinAction(dialog.querySelector("[data-pin-logout-cancel]"));
+    });
+    dialog.showModal();
+    dialog.querySelector("[data-pin-logout-cancel]").focus();
+    return true;
+  }
+  if (button.matches("[data-pin-logout-cancel]")) {
+    const dialog = help.querySelector("dialog");
+    if (!dialog?.contains(button)) return true;
+    dialog.close();
+    help.innerHTML = ""; surface.querySelector("#otpForm").inert = false;
+    const input = surface.querySelector("#staffLoginPin");
+    if (input && !state.pinVerifying) {
+      input.value = ""; updateDesktopPinEntry(input);
+      const confirmation = surface.querySelector("#staffLoginConfirmPin");
+      if (confirmation) confirmation.value = "";
+    }
+    input?.focus(); return true;
+  }
+  if (button.matches("[data-pin-logout-confirm]")) {
+    const dialog = help.querySelector("dialog");
+    if (!dialog?.contains(button)) return true;
+    dialog.close();
+    persistVisibleFormDrafts();
+    const token = state.firebase?.idToken, session = currentDesktopSession();
+    completeDesktopLogout();
+    if (token && window.AlphaFirebase?.logoutStaffSession) void AlphaFirebase.logoutStaffSession(token, session).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+function auditLogIdentity(log = {}) {
+  return String(
+    log.id ||
+      [
+        log.type || log.action || "system_event",
+        normalizeSystemLogDate(log.createdAt),
+        log.actorId || log.userId || log.performedById || "",
+        log.targetId || log.appointmentId || "",
+        log.summary || "",
+      ].join("|"),
+  );
+}
+
+function mergeAuditLogs(existing = [], live = []) {
+  const byId = new Map();
+  [...existing, ...live].forEach((log) => {
+    if (!log || typeof log !== "object") return;
+    byId.set(auditLogIdentity(log), log);
+  });
+  return [...byId.values()]
+    .sort(
+      (a, b) =>
+        new Date(normalizeSystemLogDate(b.createdAt) || 0) -
+        new Date(normalizeSystemLogDate(a.createdAt) || 0),
+    )
+    .slice(0, 300);
+}
+
+function applyRemoteData(remote) {
+  const localPatientDrafts = (data.patients || []).filter(patient => !patient.userId && !patient.clinicRecordId).map(patient => structuredClone(patient));
+  const patientLinkArchive = structuredClone(data.patientLinkArchive || []);
+  const localAdminProfile = structuredClone(
+    data.adminProfile || cleanDefaults.adminProfile,
+  );
+  const liveFirestoreAppointments = state.legacyFirestoreAppointments || [];
+  const liveFirestoreAuditLogs = state.firestoreAuditLogsLoaded
+    ? structuredClone(firestoreAuditLogsCache || [])
+    : null;
+  Object.assign(data, structuredClone(cleanDefaults), remote);
+  data.patients = [...(remote.patients || []), ...localPatientDrafts];
+  data.patientLinkArchive = patientLinkArchive;
+  if (!remote?.adminProfile) data.adminProfile = localAdminProfile;
+  if (liveFirestoreAppointments) {
+    data.appointments = mergeCanonicalAppointments(remote?.appointments || [], liveFirestoreAppointments);
+  }
+  if (liveFirestoreAuditLogs) {
+    data.auditLogs = mergeAuditLogs(data.auditLogs || [], liveFirestoreAuditLogs);
+  }
+  ensureDataShape();
+  save({ sync: false });
+}
+
+function applyCanonicalOwnProfile(profile) {
+  if (!profile || typeof profile !== "object") return false;
+  const profileKey = state.role === "admin" ? "adminProfile" : "profile";
+  data[profileKey] ||= structuredClone(cleanDefaults[profileKey]);
+  Object.assign(data[profileKey], profile);
+
+  const ownStaff = data.staff.find(
+    (staff) => staff.userId === state.firebase?.uid,
+  );
+  if (ownStaff) {
+    Object.assign(ownStaff, {
+      accountId: profile.accountId || ownStaff.accountId,
+      accountType: profile.accountType || ownStaff.accountType,
+      address: profile.address ?? ownStaff.address,
+      contact: profile.contact ?? ownStaff.contact,
+      email: profile.email ?? ownStaff.email,
+      name: profile.name ?? ownStaff.name,
+      photoURL: profile.photo ?? ownStaff.photoURL,
+      role:
+        profile.jobTitle ??
+        clinicJobTitleForAccountType(
+          clinicAccountTypeLabel({ ...ownStaff, ...profile }),
+        ),
+      schedule: profile.schedule ?? ownStaff.schedule,
+    });
+  }
+
+  if (state.firebase) {
+    state.firebase.email = profile.email || state.firebase.email;
+    state.firebase.name = profile.name || state.firebase.name;
+    persistFirebaseSession(state.firebase);
+  }
+  save({ sync: false });
+  return true;
+}
+
+async function refreshCanonicalOwnProfile({
+  renderAfter = false,
+  silent = true,
+} = {}) {
+  if (
+    !state.firebase?.idToken ||
+    !state.firebase?.uid ||
+    !window.AlphaFirebase?.loadOwnProfile
+  ) {
+    return false;
+  }
+  const owner = state.firebase.uid;
+  const generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0);
+
+  try {
+    await ensureFirebaseSession();
+    if (!isCurrent()) return false;
+    const profile = await AlphaFirebase.loadOwnProfile(
+      state.firebase.idToken,
+      owner,
+      state.role,
+    );
+    if (!isCurrent()) return false;
+    applyCanonicalOwnProfile(profile);
+    if (renderAfter && state.screen === "app") render();
+    return true;
+  } catch (error) {
+    console.warn(error);
+    if (!silent) toast(AlphaFirebase.friendlyError(error), "error");
+    return false;
+  }
+}
+
+function dataSignature(payload = data) {
+  return JSON.stringify({
+    adminProfile: payload.adminProfile || {},
+    staff: payload.staff || [],
+    queue: payload.queue || [],
+    appointments: payload.appointments || [],
+    inventory: payload.inventory || [],
+    patients: payload.patients || [],
+    schedules: payload.schedules || [],
+    notifications: payload.notifications || [],
+    transactions: payload.transactions || [],
+    auditLogs: payload.auditLogs || [],
+    availability: payload.availability || {},
+    profile: payload.profile || {},
+    services: payload.services || [],
+    medicalRecords: payload.medicalRecords || [],
+  });
+}
+
+function userIsEditing() {
+  if (state.screen !== "app") return false;
+  const active = document.activeElement;
+  const activeFormControl = active?.matches?.("input, textarea, select");
+  const passiveNotificationModalOpen = Boolean(
+    modalRoot.querySelector(".notification-modal"),
+  );
+  return Boolean(
+    state.formDirty ||
+      (state.page === "appointments" && state.appointmentView === "slots" && state.bookingSchedule?.dirty) ||
+      state.bookingSchedule?.saving ||
+      (modalRoot.innerHTML && !passiveNotificationModalOpen) ||
+      (activeFormControl && !active.matches("[data-filter], [data-account-status-filter], [data-account-type-filter], [data-appointment-filter]")) ||
+      ["form", "add", "edit"].includes(state.subview),
+  );
+}
+
+function syncLabel() {
+  const labels = {
+    offline: "Offline",
+    connecting: "Connecting",
+    live: "Realtime on",
+    saving: "Saving",
+    syncing: "Syncing",
+    pending: "Update waiting",
+    error: "Sync issue",
+  };
+  return state.syncMessage || labels[state.syncStatus] || "Realtime on";
+}
+
+function renderSyncBadge() {
+  return `<span class="sync-badge ${state.syncStatus}" data-sync-badge title="${esc(syncLabel())}">${esc(syncLabel())}</span>`;
+}
+
+function updateSyncBadge() {
+  const badge = document.querySelector("[data-sync-badge]");
+  if (badge) badge.outerHTML = renderSyncBadge();
+}
+
+function setSyncStatus(status, message = "") {
+  state.syncStatus = status;
+  state.syncMessage = message;
+  updateSyncBadge();
+}
+
+function verificationRecipientEmail() {
+  const profileEmail = normalizeEmail(activeProfile()?.email);
+  const sessionEmail = normalizeEmail(state.firebase?.email);
+  return sessionEmail || profileEmail;
+}
+
+function errorMessage(error) {
+  return String(error?.message || error || "");
+}
+
+function isQuotaError(error) {
+  const message = errorMessage(error).toLowerCase();
+  return (
+    message.includes("quota") ||
+    message.includes("resource_exhausted") ||
+    message.includes("resource exhausted") ||
+    message.includes("too many requests") ||
+    message.includes("storage")
+  );
+}
+
+function compactLocalDataForStorage() {
+  const compact = structuredClone(data);
+  compact.notifications = (compact.notifications || []).slice(-60);
+  compact.auditLogs = (compact.auditLogs || []).slice(-150);
+  compact.transactions = (compact.transactions || []).slice(-150);
+  compact.patients = (compact.patients || []).map((patient) => ({
+    ...patient,
+    consultations: (patient.consultations || []).slice(-8),
+    prescriptions: (patient.prescriptions || []).slice(-8),
+    labs: (patient.labs || []).slice(-8),
+  }));
+  if (String(compact.profile?.photo || "").startsWith("data:image")) {
+    compact.profile.photo = "";
+  }
+  if (String(compact.adminProfile?.photo || "").startsWith("data:image")) {
+    compact.adminProfile.photo = "";
+  }
+  compact.staff = (compact.staff || []).map((staff) => ({
+    ...staff,
+    photoURL: String(staff.photoURL || "").startsWith("data:image")
+      ? ""
+      : staff.photoURL,
+  }));
+  return compact;
+}
+
+function saveLocalData() {
+  try {
+    localStorage.setItem(
+      accountStorageKey(DATA_KEY_BASE),
+      JSON.stringify(data),
+    );
+    return true;
+  } catch (error) {
+    if (!isQuotaError(error)) {
+      console.warn(error);
+      return false;
+    }
+    const compact = compactLocalDataForStorage();
+    try {
+      localStorage.setItem(
+        accountStorageKey(DATA_KEY_BASE),
+        JSON.stringify(compact),
+      );
+      if (!localQuotaWarningShown) {
+        localQuotaWarningShown = true;
+        toast(
+          "Local storage was full, so old logs/photos were cleaned to keep the app working.",
+          "error",
+        );
+      }
+      return true;
+    } catch (retryError) {
+      console.warn(retryError);
+      toast(
+        "Local storage is full. Please remove large photos or old records before saving more data.",
+        "error",
+      );
+      return false;
+    }
+  }
+}
+
+function firebaseSyncPaused() {
+  const pausedUntil = Number(state.firebasePausedUntil || 0);
+  if (!pausedUntil) return false;
+  if (Date.now() < pausedUntil) {
+    const remaining = Math.max(1, Math.ceil((pausedUntil - Date.now()) / 60000));
+    setSyncStatus("error", `Quota pause ${remaining}m`);
+    return true;
+  }
+  state.firebasePausedUntil = 0;
+  return false;
+}
+
+function pauseFirebaseForQuota(error) {
+  if (!isQuotaError(error)) return false;
+  clearTimeout(remoteSaveTimer);
+  clearTimeout(quotaResumeTimer);
+  stopRealtimeSync();
+  state.firebasePausedUntil = Date.now() + FIREBASE_QUOTA_PAUSE_MS;
+  setSyncStatus("error", "Quota pause 15m");
+  quotaResumeTimer = setTimeout(() => {
+    state.firebasePausedUntil = 0;
+    if (state.screen === "app" && state.firebase?.idToken) {
+      setSyncStatus("live", "Realtime on");
+      startRealtimeSync();
+      void loadFirebaseData({ realtime: true, renderAfter: true, silent: true });
+    }
+  }, FIREBASE_QUOTA_PAUSE_MS);
+  toast(
+    "Firebase quota is exhausted. Sync is paused for 15 minutes; your changes are saved locally.",
+    "error",
+  );
+  return true;
+}
+
+async function ensureFirebaseSession() {
+  if (!state.firebase?.refreshToken || !window.AlphaFirebase) return false;
+  const owner = state.firebase.uid;
+  const generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0);
+  const needsDesktopSessionUpgrade =
+    state.firebase.desktopTwoFactor === true &&
+    (!state.firebase.desktopDeviceId || !state.firebase.desktopSessionId) &&
+    state.firebase.idToken &&
+    window.AlphaFirebase?.renewStaffSession;
+  if (needsDesktopSessionUpgrade) {
+    const renewal = await AlphaFirebase.renewStaffSession(
+      state.firebase.idToken,
+      currentDesktopSession(),
+    );
+    if (!isCurrent()) return false;
+    const secureSession = renewal.customToken
+      ? await AlphaFirebase.signInWithCustomToken(renewal.customToken)
+      : {
+          email: state.firebase.email,
+          expiresIn: Math.max(
+            1,
+            Math.ceil(
+              ((state.firebase.expiresAt || Date.now() + 3600 * 1000) -
+                Date.now()) /
+                1000,
+            ),
+          ),
+          idToken: state.firebase.idToken,
+          refreshToken: state.firebase.refreshToken,
+          uid: state.firebase.uid,
+        };
+    if (!isCurrent()) return false;
+    persistFirebaseSession({
+      ...state.firebase,
+      ...secureSession,
+      desktopDeviceId: renewal.deviceId || currentDesktopSession().deviceId,
+      desktopSessionId: renewal.sessionId || "",
+      desktopTwoFactor: true,
+      expiresAt: Date.now() + secureSession.expiresIn * 1000,
+    });
+    return true;
+  }
+  if (Number(state.firebase.expiresAt || 0) > Date.now() + 90_000) return true;
+  const previousToken = state.firebase.idToken;
+  let refreshed = await AlphaFirebase.refreshSession(
+    state.firebase.refreshToken,
+  );
+  if (!isCurrent()) return false;
+
+  if (
+    state.firebase.desktopTwoFactor === true &&
+    window.AlphaFirebase?.renewStaffSession
+  ) {
+    const renewal = await AlphaFirebase.renewStaffSession(
+      refreshed.idToken,
+      currentDesktopSession(),
+    );
+    if (!isCurrent()) return false;
+    if (renewal.customToken) {
+      const secureSession = await AlphaFirebase.signInWithCustomToken(
+        renewal.customToken,
+      );
+      if (!isCurrent()) return false;
+      refreshed = {
+        ...secureSession,
+        desktopDeviceId: renewal.deviceId || currentDesktopSession().deviceId,
+        desktopSessionId:
+          renewal.sessionId || state.firebase.desktopSessionId || "",
+        desktopTwoFactor: true,
+      };
+    } else {
+      refreshed = {
+        ...refreshed,
+        desktopDeviceId: renewal.deviceId || currentDesktopSession().deviceId,
+        desktopSessionId:
+          renewal.sessionId || state.firebase.desktopSessionId || "",
+        desktopTwoFactor: true,
+      };
+    }
+  }
+
+  if (!isCurrent()) return false;
+  persistFirebaseSession({
+    ...state.firebase,
+    ...refreshed,
+    expiresAt: Date.now() + refreshed.expiresIn * 1000,
+  });
+  if (
+    previousToken !== refreshed.idToken &&
+    state.screen === "app" &&
+    realtimeUnsubscribe
+  ) {
+    startRealtimeSync();
+  }
+  return true;
+}
+
+async function renewSecureDesktopSession() {
+  await ensureFirebaseSession();
+
+  if (
+    state.firebase?.desktopTwoFactor !== true ||
+    !state.firebase?.idToken ||
+    !window.AlphaFirebase?.renewStaffSession ||
+    !window.AlphaFirebase?.signInWithCustomToken
+  ) {
+    return false;
+  }
+
+  const renewal = await AlphaFirebase.renewStaffSession(
+    state.firebase.idToken,
+    currentDesktopSession(),
+  );
+  const secureSession = renewal.customToken
+    ? await AlphaFirebase.signInWithCustomToken(renewal.customToken)
+    : {
+        email: state.firebase.email,
+        expiresIn: Math.max(
+          1,
+          Math.ceil(
+            ((state.firebase.expiresAt || Date.now() + 3600 * 1000) -
+              Date.now()) /
+              1000,
+          ),
+        ),
+        idToken: state.firebase.idToken,
+        refreshToken: state.firebase.refreshToken,
+        uid: state.firebase.uid,
+      };
+
+  persistFirebaseSession({
+    ...state.firebase,
+    ...secureSession,
+    desktopDeviceId: renewal.deviceId || currentDesktopSession().deviceId,
+    desktopSessionId:
+      renewal.sessionId || state.firebase.desktopSessionId || "",
+    desktopTwoFactor: true,
+    expiresAt: Date.now() + secureSession.expiresIn * 1000,
+  });
+
+  return true;
+}
+
+function applyPendingRemoteData({ renderAfter = true } = {}) {
+  if (state.screen === "pin-lock") return false;
+  const pending = state.pendingRemoteData;
+  if (!pending || userIsEditing() || state.remoteSaving || state.localChangesPending) return false;
+  if ((pending.patientAccessRevision || 0) !== (state.patientAccessRevision || 0)) {
+    state.pendingRemoteData = null;
+    state.liveChangePending = true;
+    scheduleRealtimePoll(250);
+    return false;
+  }
+  if (pending.uid !== state.firebase?.uid || pending.generation !== (state.syncGeneration || 0)) {
+    state.pendingRemoteData = null;
+    return false;
+  }
+  const before = dataSignature();
+  AlphaFirebase.acceptClinicData?.(pending.remote);
+  applyRemoteData(pending.remote);
+  lastRemoteSignature = dataSignature();
+  state.pendingRemoteData = null;
+  state.pendingRemote = false;
+  state.lastRemoteRead = pending.receivedAt;
+  setSyncStatus(navigator.onLine === false ? "offline" : "live", navigator.onLine === false ? "Offline - showing cached data" : "Realtime on");
+  if (renderAfter && dataSignature() !== before) render({ keepWorkspaceScroll: true });
+  else syncNotificationBadge();
+  if (notificationModalIsOpen()) refreshNotificationsModal();
+  return true;
+}
+
+async function loadFirebaseData(options = {}) {
+  const settings = typeof options === "boolean" ? { showToast: options } : options || {};
+  if (!state.firebase?.idToken || !window.AlphaFirebase) return false;
+  if (firebaseSyncPaused()) return false;
+  if (state.remoteLoading || state.remoteSaving || state.localChangesPending) {
+    state.liveChangePending = true;
+    return false;
+  }
+  const owner = state.firebase.uid;
+  const generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0);
+  const eventRevision = state.liveChangeRevision || 0;
+  const patientAccessRevision = state.patientAccessRevision || 0;
+  state.remoteLoading = true;
+  if (!settings.silent) setSyncStatus("syncing", "Syncing");
+  try {
+    if (navigator.onLine === false) {
+      setSyncStatus("offline", "Offline - showing cached data");
+      return false;
+    }
+    await ensureFirebaseSession();
+    if (!isCurrent()) return false;
+    const remote = await AlphaFirebase.loadClinicData(state.firebase.idToken, owner, state.role, { incremental: Boolean(settings.incremental) });
+    if (!isCurrent()) return false;
+    if (patientAccessRevision !== (state.patientAccessRevision || 0)) {
+      AlphaFirebase.invalidateClinicData?.(["users", "patientProfiles", "auditLogs"]);
+      state.liveChangePending = true;
+      return false;
+    }
+    state.pendingRemoteData = { remote, uid: owner, generation, receivedAt: Date.now(), patientAccessRevision };
+    state.liveChangePending = eventRevision !== (state.liveChangeRevision || 0);
+    if (userIsEditing() || state.remoteSaving || state.localChangesPending) {
+      state.pendingRemote = true;
+      setSyncStatus("pending", "Live data ready - finish editing to show it");
+      return false;
+    }
+    const applied = applyPendingRemoteData({ renderAfter: Boolean(settings.renderAfter) });
+    if (applied && settings.showToast) toast("Latest Firebase data loaded.");
+    return applied;
+  } catch (error) {
+    if (!isCurrent()) return false;
+    console.warn(error);
+    if (pauseFirebaseForQuota(error)) return false;
+    state.liveChangePending = false;
+    setSyncStatus("error", "Connection lost - showing cached data");
+    if (!settings.silent) toast(AlphaFirebase.friendlyError(error), "error");
+    return false;
+  } finally {
+    if (isCurrent()) state.remoteLoading = false;
+    if (isCurrent() && state.liveChangePending) scheduleRealtimePoll(REALTIME_SYNC_EVENT_MS);
+  }
+}
+
+async function syncFirebaseData() {
+  if (state.screen === "pin-lock") return;
+  if (!state.firebase?.idToken || !window.AlphaFirebase) return;
+  if (firebaseSyncPaused()) return;
+  if (state.remoteSaving || state.remoteLoading) {
+    clearTimeout(remoteSaveTimer);
+    remoteSaveTimer = setTimeout(() => { remoteSaveTimer = null; void syncFirebaseData(); }, REALTIME_SYNC_BUSY_RETRY_MS);
+    return;
+  }
+  const owner = state.firebase.uid;
+  const generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0);
+  const signature = dataSignature();
+  if (signature === lastRemoteSignature) {
+    state.localChangesPending = false;
+    clearCommittedFormDrafts();
+    setSyncStatus("live", "Realtime on");
+    return;
+  }
+  state.remoteSaving = true;
+  setSyncStatus("saving", "Saving");
+  try {
+    await ensureFirebaseSession();
+    if (!isCurrent()) return;
+    await AlphaFirebase.saveClinicData(
+      state.firebase.idToken,
+      state.role,
+      structuredClone(data),
+      owner,
+    );
+    if (!isCurrent()) return;
+    state.localChangesPending = dataSignature() !== signature;
+    state.pendingRemoteData = null;
+    state.liveChangePending = true;
+    state.lastRemoteWrite = Date.now();
+    state.lastRemoteRead = Date.now();
+    lastRemoteSignature = signature;
+    clearCommittedFormDrafts();
+    setSyncStatus("live", "Realtime on");
+  } catch (error) {
+    if (!isCurrent()) return;
+    console.warn(error);
+    if (pauseFirebaseForQuota(error)) return;
+    setSyncStatus("error", "Sync issue");
+    toast(`Saved locally. ${AlphaFirebase.friendlyError(error)}`, "error");
+  } finally {
+    if (isCurrent()) state.remoteSaving = false;
+    if (isCurrent()) scheduleRealtimePoll(REALTIME_SYNC_EVENT_MS);
+  }
+}
+
+let realtimeRefreshTimer;
+let realtimeUnsubscribe;
+let realtimeRefreshDue = 0;
+function realtimeSyncDelay() {
+  if (document.hidden) return REALTIME_SYNC_HIDDEN_MS;
+  if (notificationModalIsOpen()) return REALTIME_SYNC_FAST_MS;
+  if (
+    [
+      "queue",
+      "appointments",
+      "records",
+      "inventory",
+      "schedule",
+      "patients",
+      "logs",
+    ].includes(state.page)
+  )
+    return REALTIME_SYNC_FAST_MS;
+  return REALTIME_SYNC_NORMAL_MS;
+}
+
+function scheduleRealtimePoll(delay = realtimeSyncDelay()) {
+  if (
+    state.screen !== "app" ||
+    !state.firebase?.idToken ||
+    firebaseSyncPaused()
+  ) {
+    clearTimeout(realtimeRefreshTimer);
+    realtimeRefreshTimer = null;
+    realtimeRefreshDue = 0;
+    return;
+  }
+  const due = Date.now() + Math.max(0, Number(delay) || 0);
+  if (realtimeRefreshTimer && realtimeRefreshDue <= due) return;
+  clearTimeout(realtimeRefreshTimer);
+  realtimeRefreshDue = due;
+  realtimeRefreshTimer = setTimeout(
+    () => { realtimeRefreshTimer = null; realtimeRefreshDue = 0; void pollFirebaseData(); },
+    Math.max(0, Number(delay) || 0),
+  );
+}
+
+function handleRealtimeChange(paths = []) {
+  if (state.screen !== "app" || !state.firebase?.idToken) return;
+  state.liveChangePending = true;
+  state.liveChangeRevision = (state.liveChangeRevision || 0) + 1;
+  if (!paths.length || paths.some((path) => ["appointments", "homeServiceSlotSchedules", "serviceSlotSchedules"].includes(path))) {
+    if (state.bookingSchedule) {
+      state.bookingSchedule.refreshPending = true;
+      refreshBookingScheduleIfNeeded();
+    }
+  }
+  if (paths.length) {
+    setSyncStatus("syncing", "Live update");
+  }
+  scheduleRealtimePoll(REALTIME_SYNC_EVENT_MS);
+}
+
+function currentAppointmentActor() {
+  const profile = activeProfile();
+  return {
+    email: profile.email || state.firebase?.email || "",
+    name: profile.name || state.firebase?.name || currentUser().name || "Clinic Staff",
+    role: state.role || "staff",
+    uid: state.firebase?.uid || "",
+  };
+}
+
+function stopFirestoreAppointmentSync() {
+  firestoreAppointmentUnsubscribe?.();
+  firestoreAppointmentUnsubscribe = null;
+}
+
+function stopFirestoreAuditLogSync() {
+  firestoreAuditLogUnsubscribe?.();
+  firestoreAuditLogUnsubscribe = null;
+}
+
+async function signIntoFirestoreAppointments() {
+  if (!window.AlphaFirestoreAppointments?.configured?.()) return false;
+  if (!state.firebase?.idToken || !window.AlphaFirebase?.renewStaffSession) {
+    return false;
+  }
+  await ensureFirebaseSession();
+  const renewal = await AlphaFirebase.renewStaffSession(
+    state.firebase.idToken,
+    currentDesktopSession(),
+  );
+  if (!renewal?.customToken) {
+    return false;
+  }
+  await AlphaFirestoreAppointments.signInWithCustomToken(renewal.customToken);
+  return true;
+}
+
+async function startFirestoreAppointmentSync() {
+  if (
+    state.screen !== "app" ||
+    !state.firebase?.idToken ||
+    !window.AlphaFirestoreAppointments?.subscribeAppointments
+  ) {
+    return false;
+  }
+  if (firestoreAppointmentUnsubscribe || firebaseSyncPaused()) return true;
+  try {
+    await signIntoFirestoreAppointments();
+    if (window.AlphaFirestoreAppointments?.loadSettings) {
+      const appointmentSettings = await AlphaFirestoreAppointments.loadSettings();
+      data.availability = {
+        ...(data.availability || {}),
+        days: appointmentSettings.days || data.availability?.days,
+        closing: appointmentSettings.closing || data.availability?.closing,
+        opening: appointmentSettings.opening || data.availability?.opening,
+        slots:
+          appointmentSettings.maxBookingsPerSlot ||
+          data.availability?.slots ||
+          cleanDefaults.availability.slots,
+        unavailable:
+          appointmentSettings.unavailable || data.availability?.unavailable || [],
+      };
+    }
+    firestoreAppointmentUnsubscribe =
+      AlphaFirestoreAppointments.subscribeAppointments(
+        (appointments = []) => {
+          const previousIds =
+            state.firestoreAppointmentIds instanceof Set
+              ? state.firestoreAppointmentIds
+              : new Set();
+          const nextIds = new Set(appointments.map((appointment) => appointment.id));
+          const newOnlineAppointments = appointments.filter((appointment) => {
+            const source = bookingSourceForAppointment(appointment);
+            return (
+              state.firestoreAppointmentsLoaded &&
+              !previousIds.has(appointment.id) &&
+              ["website", "mobile"].includes(source)
+            );
+          });
+
+          state.legacyFirestoreAppointments = appointments;
+          data.appointments = mergeCanonicalAppointments((data.appointments || []).filter((row) => !row._firestoreAppointment || row._realtimeAppointment), appointments);
+          state.firestoreAppointmentIds = nextIds;
+          state.firestoreAppointmentsLoaded = true;
+          if (newOnlineAppointments.length) {
+            state.firestoreAppointmentNotice =
+              Number(state.firestoreAppointmentNotice || 0) +
+              newOnlineAppointments.length;
+            const latest = newOnlineAppointments.at(-1);
+            data.notifications ||= [];
+            data.notifications.unshift({
+              id: `appointment-${latest.id}`,
+              createdAt: latest.createdAt || latest.bookedAt,
+              referenceId: latest.id,
+              referenceType: "appointment",
+              message: `New appointment received from ${
+                bookingSourceConfig(bookingSourceForAppointment(latest)).label
+              }.`,
+              read: false,
+              source: bookingSourceForAppointment(latest),
+              title: "New Appointment Received",
+              type: "appointment",
+            });
+          }
+
+          save({ sync: false });
+          if (state.screen === "app") {
+            setSyncStatus("live", "Appointments live");
+            if (["appointments", "dashboard"].includes(state.page) && !userIsEditing()) {
+              render();
+            } else {
+              syncNotificationBadge();
+            }
+          }
+        },
+        (error) => {
+          console.warn("Firestore appointment listener failed:", error);
+          setSyncStatus("error", "Appointment sync issue");
+          toast(
+            "Realtime appointments could not connect. Check Firestore rules and the desktop Firebase project.",
+            "error",
+          );
+          stopFirestoreAppointmentSync();
+        },
+      );
+    return true;
+  } catch (error) {
+    console.warn("Unable to start Firestore appointments:", error);
+    setSyncStatus("error", "Appointment sync issue");
+    return false;
+  }
+}
+
+async function startFirestoreAuditLogSync() {
+  if (
+    state.screen !== "app" ||
+    state.role !== "admin" ||
+    !state.firebase?.idToken ||
+    !window.AlphaFirestoreAppointments?.subscribeAuditLogs
+  ) {
+    return false;
+  }
+  if (firestoreAuditLogUnsubscribe || firebaseSyncPaused()) return true;
+  try {
+    await signIntoFirestoreAppointments();
+    firestoreAuditLogUnsubscribe = AlphaFirestoreAppointments.subscribeAuditLogs(
+      (logs = []) => {
+        firestoreAuditLogsCache = logs;
+        data.auditLogs = mergeAuditLogs(data.auditLogs || [], logs);
+        state.firestoreAuditLogsLoaded = true;
+        save({ sync: false });
+        if (state.screen === "app") {
+          if (state.page === "logs" && !userIsEditing()) {
+            render();
+          } else {
+            syncNotificationBadge();
+          }
+        }
+      },
+      (error) => {
+        console.warn("Firestore audit log listener failed:", error);
+        stopFirestoreAuditLogSync();
+        if (state.page === "logs") {
+          toast(
+            "Realtime system logs could not connect. Check Firestore rules and the desktop Firebase project.",
+            "error",
+          );
+        }
+      },
+    );
+    return true;
+  } catch (error) {
+    console.warn("Unable to start Firestore system logs:", error);
+    return false;
+  }
+}
+
+function startRealtimeSync() {
+  if (state.screen !== "app") return;
+  if (!state.firebase?.idToken || !window.AlphaFirebase) return;
+  if (firebaseSyncPaused()) return;
+  stopRealtimeSync();
+  if (navigator.onLine === false) { setSyncStatus("offline", "Offline - showing cached data"); return; }
+  setSyncStatus("connecting", "Connecting live updates");
+  const owner = state.firebase.uid;
+  realtimeUnsubscribe = AlphaFirebase.subscribeClinicData(
+    state.firebase.idToken,
+    handleRealtimeChange,
+    (error) => {
+      if (owner !== state.firebase?.uid) return;
+      console.warn(error);
+      setSyncStatus("error", "Reconnecting - showing cached data");
+      if (error.status === 401 && state.firebase) state.firebase.expiresAt = 0;
+      if (error.status === 403) {
+        clearAppSession();
+        clearFirebaseSession();
+        state.screen = "login";
+        render();
+        return;
+      }
+      AlphaFirebase.invalidateClinicData?.();
+      scheduleRealtimePoll(error.status === 401 ? 300 : 3000);
+    },
+  );
+  scheduleRealtimePoll(300);
+  void startFirestoreAppointmentSync();
+  void startFirestoreAuditLogSync();
+}
+
+function stopRealtimeSync() {
+  clearTimeout(realtimeRefreshTimer);
+  realtimeRefreshTimer = null;
+  realtimeRefreshDue = 0;
+  realtimeUnsubscribe?.();
+  realtimeUnsubscribe = null;
+  stopFirestoreAppointmentSync();
+  stopFirestoreAuditLogSync();
+}
+
+window.addEventListener("alphastar-firestore-appointments-ready", () => {
+  if (state.screen === "app" && state.firebase?.idToken) {
+    void startFirestoreAppointmentSync();
+    void startFirestoreAuditLogSync();
+  }
+});
+
+async function pollFirebaseData() {
+  if (
+    state.screen !== "app" ||
+    !state.firebase?.idToken
+  )
+    return;
+  if (state.localChangesPending && !state.remoteLoading && !state.remoteSaving) {
+    scheduleRealtimePoll(realtimeSyncDelay());
+    return;
+  }
+  if (state.remoteLoading || state.remoteSaving) {
+    scheduleRealtimePoll(REALTIME_SYNC_BUSY_RETRY_MS);
+    return;
+  }
+  if (firebaseSyncPaused()) return;
+  applyPendingRemoteData();
+  const incremental = Boolean(state.liveChangePending);
+  const loaded = await loadFirebaseData({
+    realtime: true,
+    incremental,
+    renderAfter: true,
+    silent: true,
+  });
+  if (state.screen === "app" && state.firebase?.idToken) {
+    if (loaded && !realtimeUnsubscribe && navigator.onLine !== false) startRealtimeSync();
+    scheduleRealtimePoll(state.liveChangePending ? REALTIME_SYNC_EVENT_MS : realtimeSyncDelay());
+  }
+}
+
+const navByRole = {
+  admin: [
+    ["dashboard", "fa-chart-pie", "Dashboard"],
+    ["records", "fa-file-waveform", "Medical Records"],
+    ["appointments", "fa-calendar-check", "Appointments"],
+    ["queue", "fa-list-ol", "Queue Monitoring"],
+    ["access", "fa-id-card", "Account Access"],
+    ["inventory", "fa-pills", "Medicine Inventory"],
+    ["reports", "fa-chart-column", "Generate Reports"],
+    ["logs", "fa-shield-halved", "System Logs"],
+  ],
+  staff: [
+    ["dashboard", "fa-chart-pie", "Dashboard"],
+    ["appointments", "fa-calendar-check", "Appointments"],
+    ["queue", "fa-list-ol", "Queue Monitoring"],
+    ["records", "fa-file-waveform", "Medical Records"],
+    ["inventory", "fa-pills", "Medicine Inventory"],
+    ["reports", "fa-chart-column", "Generate Reports"],
+  ],
+};
+
+const pageMeta = {
+  dashboard: ["Dashboard", ""],
+  accounts: ["Account Management", ""],
+  records: ["Medical Records", ""],
+  schedule: ["Clinic Schedule", ""],
+  appointments: ["Appointments", ""],
+  queue: ["Queue Monitoring", ""],
+  patients: ["Patient Accounts", ""],
+  inventory: ["Medicine Inventory", ""],
+  logs: ["System Logs", ""],
+  reports: ["Generate Reports", ""],
+  access: ["Update Profile", ""],
+};
+
+function medicalRecordsViewOptions() {
+  return [
+    ["patients", "fa-users", "Patient Records"],
+    ["approval", "fa-file-circle-check", "SMPE Approval"],
+    ["history", "fa-clock-rotate-left", "SMPE History"],
+  ];
+}
+
+function workspacePageMeta(page = state.page) {
+  if (page === "queue") {
+    const selected = state.filter === "history" ? "history" : "ongoing";
+    const view = queueViewOptions().find(([id]) => id === selected);
+    return [view[2], ""];
+  }
+  if (page === "records") {
+    const view = medicalRecordsViewOptions().find(([id]) => id === state.medicalRecordsView) || medicalRecordsViewOptions()[0];
+    return [view[2], ""];
+  }
+  if (page === "appointments") {
+    const selected = state.appointmentView === "slots" && state.role === "admin"
+      ? "slots" : state.appointmentListView === "history" ? "history" : "mobile";
+    const view = appointmentViewOptions().find(([id]) => id === selected) || appointmentViewOptions()[0];
+    return [view[2], ""];
+  }
+  return pageMeta[page] || pageMeta.dashboard;
+}
+
+function openMedicalRecordsView(view = "patients") {
+  if (!canAccessDesktopPage("records") || !medicalRecordsViewOptions().some(([id]) => id === view)) return false;
+  if (state.smpeSaving) return toast("Please wait for the review to finish saving.");
+  if (state.smpeSelection?.editDraft) return toast("Save or cancel your SMPE edits before changing sections.");
+  if (state.formDirty) return confirmAction("Discard unsaved changes?", "Leave this page and discard your unsaved edits?", "medicalRecordsViewDiscard", view, "Leave Page", true);
+  state.page = "records";
+  state.medicalRecordsView = view;
+  state.recordsMenuOpen = true;
+  state.subview = "list";
+  state.filter = "all";
+  state.search = "";
+  state.selectedId = null;
+  state.smpeSelection = null;
+  state.formDirty = false;
+  state.sidebarOpen = false;
+  state.accessMenuOpen = false;
+  state.appointmentsMenuOpen = false;
+  state.queueMenuOpen = false;
+  if (modalRoot.innerHTML) closeModal();
+  return renderAtWorkspaceTop();
+}
+
+function defaultFilterForPage(page) {
+  if (page === "queue") return "ongoing";
+  if (page === "schedule") return "doctors";
+  if (page === "access") return "profile";
+  return "all";
+}
+
+function isAccountAccessPage(page, role = state.role) {
+  return (page === "access" && ["admin", "staff"].includes(role)) ||
+    (role === "admin" && ["accounts", "patients"].includes(page));
+}
+
+function canAccessDesktopPage(page, role = state.role) {
+  return (
+    (navByRole[role] || []).some(([id]) => id === page) ||
+    isAccountAccessPage(page, role)
+  );
+}
+
+function currentAccountAccessView() {
+  return state.page === "access" ? "profile" : state.page;
+}
+
+function statusBadge(status) {
+  const classes = {
+    active: "success",
+    available: "success",
+    approved: "success",
+    completed: "success",
+    present: "success",
+    in_stock: "success",
+    success: "success",
+    pending: "warning",
+    scheduled: "blue",
+    waiting: "warning",
+    low_stock: "warning",
+    late: "warning",
+    called: "cyan",
+    confirmed: "cyan",
+    in_consultation: "cyan",
+    checked_in: "cyan",
+    in_progress: "cyan",
+    on_the_way: "cyan",
+    inactive: "gray",
+    disabled: "danger",
+    skipped: "gray",
+    day_off: "gray",
+    cancelled: "gray",
+    expired: "warning",
+    no_show: "danger",
+    void: "gray",
+    rejected: "danger",
+    failed: "danger",
+    unavailable: "danger",
+    unpaid: "danger",
+    out_of_stock: "danger",
+    absent: "danger",
+    refunded: "purple",
+    patient: "purple",
+    admin: "purple",
+    staff: "cyan",
+    nurse: "cyan",
+    doctor: "blue",
+  };
+  return `<span class="badge badge-${classes[status] || "blue"}">${cap(status)}</span>`;
+}
+
+function stockStatus(item) {
+  return item.stock === 0
+    ? "out_of_stock"
+    : item.stock <= item.reorder
+      ? "low_stock"
+      : "in_stock";
+}
+function queueCount(status) {
+  return data.queue.filter((q) => q.status === status).length;
+}
+
+function isQueueHistoryEntry(entry = {}) {
+  const status = String(entry.status || entry._canonicalStatus || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return ["completed", "done", "cancelled", "canceled"].includes(status);
+}
+
+function queueRowsForView(view = "ongoing", entries = data.queue) {
+  const isHistoryView = view === "history";
+  const rows = entries.filter((entry) => isQueueHistoryEntry(entry) === isHistoryView && (isHistoryView || queueHistoryEntryStatus(entry) !== "skipped"));
+
+  return rows.sort((left, right) => {
+    const comparison = String(left.queueNo || "").localeCompare(
+      String(right.queueNo || ""),
+      undefined,
+      { numeric: true },
+    );
+    return isHistoryView ? -comparison : comparison;
+  });
+}
+
+function queueHistoryEntryStatus(entry = {}) {
+  const status = String(entry.status || entry._canonicalStatus || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return status === "done" ? "completed" : status === "canceled" ? "cancelled" : status;
+}
+
+function queueHistoryServiceName(entry = {}) {
+  return String(entry.serviceName || "").trim() || "Clinic visit";
+}
+
+function queueHistoryServiceOptions(entries = queueRowsForView("history")) {
+  const names = new Map();
+  for (const entry of entries) {
+    const name = queueHistoryServiceName(entry);
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  }
+  return [...names.values()].sort((left, right) => left.localeCompare(right));
+}
+
+function queueHistoryDateKey(entry = {}) {
+  // Match the ticket date in Manage details, not its latest update or the
+  // linked appointment date. Legacy date-only tickets have no known time.
+  const recordedAt = [entry.checkedInAt, entry.createdAt].find(value =>
+    (typeof value === "number" && value > 0 || typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) && Number.isFinite(new Date(value).getTime()));
+  if (recordedAt) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(recordedAt)).map(part => [part.type, part.value]));
+    return parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day;
+  }
+  const value = typeof entry.queueDate === "string" ? entry.queueDate : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) return "";
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
+}
+
+function queueHistoryFilteredRows(entries = queueRowsForView("history"), { ignoreDate = false } = {}) {
+  const status = state.queueHistoryStatusFilter || "all";
+  const service = String(state.queueHistoryServiceFilter || "all").toLowerCase();
+  const date = ignoreDate ? "" : state.queueHistoryDateFilter || "";
+  const search = String(state.search || "").trim().toLowerCase();
+  return entries.filter(entry =>
+    (status === "all" || queueHistoryEntryStatus(entry) === status) &&
+    (service === "all" || queueHistoryServiceName(entry).toLowerCase() === service) &&
+    (!date || queueHistoryDateKey(entry) === date) &&
+    [entry.queueNo, entry.patientName, entry.appointmentId, queueHistoryServiceName(entry), entry.floor, entry.room, entry.department, queueHistoryEntryStatus(entry)].join(" ").toLowerCase().includes(search),
+  );
+}
+
+function queueHistoryRows(entries = queueRowsForView("history")) {
+  return queueHistoryFilteredRows(entries).sort((left, right) => String(left.patientName || "").trim().localeCompare(String(right.patientName || "").trim(), "en", { sensitivity: "base", numeric: true }));
+}
+
+function queueHistoryExportPayload(format) {
+  return { format,
+    filters: { search: String(state.search || "").trim(), status: state.queueHistoryStatusFilter || "all", service: state.queueHistoryServiceFilter || "all", date: state.queueHistoryDateFilter || "" },
+    rows: queueHistoryRows().map(entry => ({ queueNo: String(entry.queueNo || ""), patientName: String(entry.patientName || ""), date: queueHistoryDateKey(entry) ? AlphaHistoryActivity.dayLabel(queueHistoryDateKey(entry)) : "Not recorded",
+      service: String(entry.serviceName || "Clinic visit"), floor: String(entry.floor || "Unassigned"), room: String(entry.room || entry.department || "—"),
+      status: cap(queueHistoryEntryStatus(entry)) })),
+  };
+}
+
+function syncQueueHistoryExportControls() {
+  const busy = state.queueHistoryExportBusy, allowed = ["admin", "staff"].includes(state.role) && queueHistoryRows().length > 0;
+  document.querySelectorAll("[data-queue-history-export]").forEach(button => {
+    const format = button.dataset.queueHistoryExport;
+    button.disabled = Boolean(busy) || !allowed;
+    button.setAttribute("aria-busy", String(busy === format));
+    button.querySelector("span").textContent = busy === format ? "Saving..." : format === "xlsx" ? "Export to Excel" : "Export to PDF";
+  });
+}
+
+function applyQueueHistoryDateFilter(input) {
+  if (state.page !== "queue" || state.filter !== "history" || !["admin", "staff"].includes(state.role) || !input?.isConnected) return false;
+  const body = document.querySelector("#pageContent .queue-history-table tbody");
+  if (!body) return false;
+  const value = input.value || "";
+  if (!input.validity.valid || (value && queueHistoryDateKey({ queueDate: value }) !== value)) {
+    input.setAttribute("aria-invalid", "true");
+    return false;
+  }
+  input.removeAttribute("aria-invalid");
+  if ((state.queueHistoryDateFilter || "") === value) return true;
+  state.queueHistoryDateFilter = value;
+  // Keep the native calendar and its current date segment alive while typing.
+  const next = document.createElement("template");
+  next.innerHTML = renderQueue();
+  body.replaceWith(next.content.querySelector(".queue-history-table tbody"));
+  syncQueueHistoryExportControls();
+  return true;
+}
+
+async function exportQueueHistory(format) {
+  if (state.screen !== "app" || state.page !== "queue" || state.filter !== "history" || !["admin", "staff"].includes(state.role) || !["xlsx", "pdf"].includes(format) || state.queueHistoryExportBusy) return false;
+  const owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  if (!owner || !state.firebase?.idToken) { toast("Sign in again before exporting queue history.", "error"); return false; }
+  const payload = queueHistoryExportPayload(format);
+  if (!payload.rows.length) { toast("No matching queue history to export.", "error"); return false; }
+  if (!window.desktopBridge?.exportQueueHistory) { toast("Restart Alphastar Desktop to load queue history exports.", "error"); return false; }
+  const operation = {}; state.queueHistoryExportOperation = operation; state.queueHistoryExportBusy = format;
+  const isCurrent = () => state.screen === "app" && state.firebase?.uid === owner && (state.syncGeneration || 0) === generation && ["admin", "staff"].includes(state.role);
+  syncQueueHistoryExportControls();
+  try {
+    const result = await window.desktopBridge.exportQueueHistory(payload);
+    if (!isCurrent() || result?.canceled) return false;
+    if (!result?.ok) throw new Error(result?.error || "Queue history could not be saved.");
+    toast((format === "xlsx" ? "Excel" : "PDF") + " saved: " + result.filename); return true;
+  } catch (error) {
+    if (isCurrent()) toast(error.message || "Queue history could not be saved.", "error");
+    return false;
+  } finally {
+    if (state.queueHistoryExportOperation === operation) { state.queueHistoryExportBusy = ""; delete state.queueHistoryExportOperation; syncQueueHistoryExportControls(); }
+  }
+}
+
+function refreshHistoryActivityPanel(template, kind) {
+  const selector = '[data-history-activity="' + kind + '"]';
+  const current = document.querySelector(selector), next = template.content.querySelector(selector);
+  if (!current || !next) return;
+  const expanded = Boolean(current.querySelector("details")?.open);
+  state.historyActivityExpanded ||= {};
+  state.historyActivityExpanded[kind] = expanded;
+  next.querySelector("details").open = expanded;
+  current.replaceWith(next);
+}
+
+function dashboardOverviewModel() {
+  return AlphaDashboardOverview.build({
+    queue: data.queue,
+    appointments: data.appointments,
+    homeAppointments: data.appointments.filter(appointment => appointmentSourceMatchesView(appointment, "all")).map(appointment => ({
+      ...appointment, status: appointmentStatus(appointment), slot: appointmentTimeSlotLabel(appointment), serviceName: appointmentServiceName(appointment),
+    })),
+    inventory: data.inventory,
+    reviews: smpeData().history,
+  });
+}
+
+function renderDashboardHistoryActivity() {
+  return AlphaHistoryActivity.renderDashboard({
+    queue: queueRowsForView("history").map(queueHistoryDateKey),
+    home: data.appointments.filter(appointment => appointmentSourceMatchesView(appointment, "mobile") && isAppointmentHistoryEntry(appointment)).map(appointment => appointment.date),
+    smpe: smpeData().history.map(item => smpeDirectoryDateKey(item.record.reviewedAt)),
+  }, state.dashboardHistoryEnd || AlphaHistoryActivity.today());
+}
+
+function refreshDashboardHistoryInPlace(template) {
+  for (const selector of [".dashboard-history-grid", "[data-dashboard-history-range]"]) {
+    const current = document.querySelector(selector), next = template.content.querySelector(selector);
+    if (current && next) current.replaceWith(next);
+  }
+  const buttons = document.querySelectorAll("[data-dashboard-history-shift]");
+  template.content.querySelectorAll("[data-dashboard-history-shift]").forEach((next, index) => {
+    const current = buttons[index];
+    if (current) { current.dataset.dashboardHistoryShift = next.dataset.dashboardHistoryShift; current.disabled = next.disabled; }
+  });
+  const input = document.querySelector("[data-dashboard-history-end]");
+  if (input && document.activeElement !== input) input.value = template.content.querySelector("[data-dashboard-history-end]")?.value || input.value;
+}
+
+function changeDashboardHistoryDate(value) {
+  if (state.screen !== "app" || state.page !== "dashboard" || !["admin", "staff"].includes(state.role) || !AlphaHistoryActivity.week([], value)) return false;
+  state.dashboardHistoryEnd = value;
+  const input = document.querySelector("[data-dashboard-history-end]");
+  if (input) input.value = value;
+  const template = document.createElement("template");
+  template.innerHTML = renderDashboardHistoryActivity();
+  refreshDashboardHistoryInPlace(template);
+  return true;
+}
+
+function openDashboardHistory(button) {
+  if (state.screen !== "app" || state.page !== "dashboard" || !["admin", "staff"].includes(state.role)) return false;
+  const kind = button.dataset.dashboardHistoryKind, date = button.dataset.dashboardHistoryDate;
+  if (!["queue", "smpe", "home"].includes(kind) || date !== "" && !AlphaHistoryActivity.validDay(date)) return false;
+  if (kind === "queue") {
+    openQueueView("history");
+    const input = document.querySelector("#queueHistoryDate");
+    if (input) { input.value = date; applyQueueHistoryDateFilter(input); }
+  } else if (kind === "smpe") {
+    state.smpeHistoryDateFilter = date;
+    openMedicalRecordsView("history");
+  } else {
+    Object.assign(state, { appointmentDateFilter: "", appointmentDateMode: date ? "custom_date" : "all", appointmentDateFrom: date, appointmentDateTo: "", appointmentStatusFilter: "all", appointmentServiceFilter: "all" });
+    openAppointmentsView("history");
+  }
+  document.querySelector(kind === "queue" ? "#queueHistoryDate" : kind === "smpe" ? '[data-smpe-date-filter="history"]' : "#appointmentDateFrom")?.focus({ preventScroll: true });
+  return true;
+}
+
+function selectHistoryActivityDate(button) {
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role)) return false;
+  const kind = button.dataset.historyActivityKind, date = button.dataset.historyActivityDate;
+  if (!["queue", "smpe", "home", "logs"].includes(kind) || date !== "" && !AlphaHistoryActivity.validDay(date)) return false;
+  if (kind === "queue" && state.page === "queue" && state.filter === "history") {
+    const input = document.querySelector("#queueHistoryDate");
+    if (!input) return false;
+    input.value = date;
+    applyQueueHistoryDateFilter(input);
+  } else if (kind === "smpe" && state.page === "records" && state.medicalRecordsView === "history") {
+    const input = document.querySelector('[data-smpe-date-filter="history"]');
+    if (!input) return false;
+    input.value = date;
+    applySmpeDirectoryDateFilter(input);
+  } else if (kind === "logs" && state.role === "admin" && state.page === "logs") {
+    const input = document.querySelector('[data-system-log-filter="date"]');
+    if (!input) return false;
+    input.value = date;
+    applySystemLogDateFilter(input);
+  } else if (kind === "home" && state.page === "appointments" && state.appointmentListView === "history" && state.appointmentView !== "slots") {
+    state.appointmentDateFilter = "";
+    state.appointmentDateMode = date ? "custom_date" : "all";
+    state.appointmentDateFrom = date;
+    state.appointmentDateTo = "";
+    renderWorkspacePageInPlace();
+  } else return false;
+  document.querySelector('[data-history-activity="' + kind + '"] [data-history-activity-date="' + date + '"]')?.focus({ preventScroll: true });
+  return true;
+}
+
+function isQueueEntryServing(entry) {
+  return ["in_consultation", "in_service", "serving"].includes(entry?.status);
+}
+
+function isQueueEntryCalled(entry) {
+  return entry?.status === "called" || entry?.status === "waiting" && entry?.journeyStatus === "proceed_to_floor";
+}
+
+function queueDestinationLabel(entry) {
+  const floor = String(entry?.floor || "").trim();
+  const room = String(entry?.room || entry?.department || "").trim();
+  return floor && room ? `${floor} \u2013 ${room}` : "Destination pending";
+}
+
+function queueDestinationKey(entry) {
+  const floor = String(entry?.floor || "").trim().toLowerCase();
+  const room = String(entry?.room || entry?.department || "").trim().toLowerCase();
+  return floor && room ? `${floor}\u0000${room}` : "";
+}
+
+function isQueueDestinationOccupied(entry, entries = data.queue) {
+  const key = queueDestinationKey(entry);
+  return Boolean(key && entries.some((other) => other && other !== entry && other.id !== entry.id && !other.deleted && !other.deletedAt && (isQueueEntryServing(other) || isQueueEntryCalled(other)) && queueDestinationKey(other) === key));
+}
+
+function nextAvailableQueueEntry(entries = data.queue) {
+  return entries.find(isQueueEntryCalled) || entries.find((entry) => entry.status === "waiting" && !isQueueDestinationOccupied(entry, entries)) || null;
+}
+function normalizeAppointmentStatus(value = "") {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (!normalized) return "pending";
+  if (["approved", "confirmed", "scheduled", "accepted"].includes(normalized)) {
+    return "scheduled";
+  }
+  if (["checkedin", "checked_in", "arrived", "in_queue"].includes(normalized)) {
+    return "checked_in";
+  }
+  if (["in_progress", "in_consultation", "in_service", "serving"].includes(normalized)) {
+    return "in_progress";
+  }
+  if (["done", "finished", "complete", "completed"].includes(normalized)) {
+    return "completed";
+  }
+  if (["cancelled", "canceled", "rejected"].includes(normalized)) {
+    return "cancelled";
+  }
+  if (["no_show", "noshow"].includes(normalized)) return "no_show";
+  return normalized;
+}
+function appointmentStatus(appointment = {}) {
+  return normalizeAppointmentStatus(
+    appointment.status || appointment.appointmentStatus || "pending",
+  );
+}
+function appointmentStatusBadge(appointment = {}) {
+  if (isHomeServiceAppointment(appointment) && ["scheduled", "checked_in"].includes(appointmentStatus(appointment))) return statusBadge("approved");
+  return statusBadge(appointmentStatus(appointment));
+}
+function appointmentCount(status) {
+  const normalized = normalizeAppointmentStatus(status);
+  return data.appointments.filter((a) => appointmentStatus(a) === normalized).length;
+}
+
+function normalizeBookingSource(value = "") {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (["website", "web", "public_web", "public"].includes(normalized)) {
+    return "website";
+  }
+  if (["mobile", "mobile_app", "app", "patient_app"].includes(normalized)) {
+    return "mobile";
+  }
+  if (["desktop", "staff", "staff_created", "clinic_staff"].includes(normalized)) {
+    return "desktop";
+  }
+  if (["walk_in", "walkin", "walk_in_desktop", "onsite"].includes(normalized)) {
+    return "walk_in";
+  }
+  return "unknown";
+}
+
+function bookingSourceConfig(source = "") {
+  const normalized = normalizeBookingSource(source);
+  const configs = {
+    website: {
+      badge: "source-website",
+      color: "#0064e0",
+      icon: "fa-globe",
+      label: "Website",
+      soft: "#e7f0ff",
+    },
+    mobile: {
+      badge: "source-mobile",
+      color: "#16a34a",
+      icon: "fa-mobile-screen-button",
+      label: "Mobile App",
+      soft: "#e4f9eb",
+    },
+    desktop: {
+      badge: "source-desktop",
+      color: "#f59e0b",
+      icon: "fa-desktop",
+      label: "Clinic",
+      soft: "#fff5dc",
+    },
+    walk_in: {
+      badge: "source-desktop",
+      color: "#f59e0b",
+      icon: "fa-hospital-user",
+      label: "Clinic",
+      soft: "#fff5dc",
+    },
+    unknown: {
+      badge: "source-unknown",
+      color: "#64748b",
+      icon: "fa-circle-question",
+      label: "Unknown",
+      soft: "#f1f5f9",
+    },
+  };
+  return configs[normalized] || configs.unknown;
+}
+
+function isHomeServiceAppointment(appointment = {}) {
+  const normalized = value => String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const source = normalized(appointment.bookingSource || appointment.booking_source || appointment.source);
+  const mode = [appointment.visitType, appointment.appointmentType, appointment.bookingType, appointment.serviceMode]
+    .some(value => ["home", "home_service", "home_visit", "house_call"].includes(normalized(value)));
+  return mode || source === "mobile" ||
+    (!source && String(appointment.recordKey || appointment.id || "").startsWith("mobile_")) ||
+    /\bhome[\s_-]*(service|visit)\b/i.test(String(appointment.serviceName || appointment.reason || ""));
+}
+
+function bookingSourceForAppointment(appointment = {}) {
+  return normalizeBookingSource(
+    appointment.bookingSource ||
+      appointment.booking_source ||
+      appointment.source ||
+      (String(appointment.id || "").startsWith("web_") ? "website" : String(appointment.id || "").startsWith("mobile_") ? "mobile" : ""),
+  );
+}
+
+function bookingSourceBadge(appointment = {}) {
+  const source = bookingSourceForAppointment(appointment);
+  const config = bookingSourceConfig(source);
+  return `<span class="source-badge ${config.badge}">${source === "mobile" ? "" : `<i class="fa-solid ${config.icon}"></i>`}${config.label}</span>`;
+}
+
+function appointmentSourceMatchesView(appointment = {}, view = "all") {
+  if (appointment.deletedAt || appointment.deleted === true) return false;
+  const source = bookingSourceForAppointment(appointment);
+  if (source === "website") return false;
+  if (["all", "mobile", "home_service"].includes(view)) return source === "mobile" || isHomeServiceAppointment(appointment);
+  if (view === "desktop" || view === "walk_in") return false;
+  return source === view;
+}
+
+function appointmentServiceName(appointment = {}) {
+  const name = String(appointment.serviceName || appointment.reason || "").trim();
+  const id = String(appointment.serviceId || appointment.serviceIds?.[0] || "");
+  const normalize = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const offer = mobileHomeServiceOffers.find(item => item.id === id)
+    || mobileHomeServiceOffers.find(item => normalize(item.name) === normalize(name));
+  return offer?.name || name || "Service not recorded";
+}
+
+function appointmentSourceCount(view = "all") {
+  return data.appointments.filter((appointment) =>
+    appointmentSourceMatchesView(appointment, view) &&
+    (state.appointmentBadgeMode === "today"
+      ? appointment.date === todayISO
+      : state.appointmentBadgeMode === "pending"
+        ? appointmentStatus(appointment) === "pending"
+        : state.appointmentBadgeMode === "new"
+          ? appointmentStatus(appointment) === "pending" || appointment.isNew || appointment.unread
+          : true),
+  ).length;
+}
+
+function appointmentStartTime(appointment = {}) {
+  return appointment.startTime || appointment.time || "";
+}
+
+function appointmentEndTime(appointment = {}) {
+  if (appointment.endTime) return appointment.endTime;
+  const start = appointmentStartTime(appointment);
+  const normalizedStart = normalizeClockInput(start);
+  if (!normalizedStart) return "";
+  const [hour, minute] = normalizedStart.split(":").map(Number);
+  const end = new Date(2000, 0, 1, hour + 1, minute);
+  return `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
+}
+
+function normalizeClockInput(value = "") {
+  const rawValue = String(value || "").trim();
+  if (!rawValue) return "";
+  const direct = rawValue.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!direct) {
+    const parsed = new Date(rawValue);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return `${String(parsed.getHours()).padStart(2, "0")}:${String(parsed.getMinutes()).padStart(2, "0")}`;
+  }
+  let hour = Number(direct[1]);
+  const minute = Number(direct[2]);
+  const meridiem = direct[3]?.toUpperCase();
+  if (meridiem === "PM" && hour < 12) hour += 12;
+  if (meridiem === "AM" && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return "";
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function appointmentTimeSlotLabel(appointment = {}) {
+  const start = appointmentStartTime(appointment);
+  const end = appointmentEndTime(appointment);
+  if (start && end) return `${formatClockTime(start)} - ${formatClockTime(end)}`;
+  return start ? formatClockTime(start) : "Not scheduled";
+}
+
+function appointmentEndHasPassed(appointment = {}) {
+  if (window.AlphaFirestoreAppointments?.appointmentEndHasPassed) {
+    return AlphaFirestoreAppointments.appointmentEndHasPassed(appointment);
+  }
+  const date = appointment.appointmentDate || appointment.date || "";
+  const end = normalizeClockInput(appointmentEndTime(appointment));
+  if (!date || !end) return false;
+  if (date < todayISO) return true;
+  if (date > todayISO) return false;
+  const [hour, minute] = end.split(":").map(Number);
+  const now = new Date();
+  return hour * 60 + minute <= now.getHours() * 60 + now.getMinutes();
+}
+
+function appointmentBookedDate(appointment = {}) {
+  return isoDateOnly(
+    appointment.bookedAt || appointment.createdAt || appointment.created_at,
+    "",
+  );
+}
+
+function appointmentSearchText(appointment = {}) {
+  return [
+    appointment.ref,
+    appointment.appointmentNumber,
+    appointment.patientName,
+    appointment.patientNo,
+    appointment.patientUserId,
+    appointment.phone,
+    appointment.email,
+    appointment.reason,
+    appointment.serviceName,
+    appointmentServiceName(appointment),
+    appointment.startTime,
+    appointment.endTime,
+    appointment.timeSlotId,
+    appointment.doctor,
+    appointment.notes,
+    bookingSourceConfig(bookingSourceForAppointment(appointment)).label,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function appointmentQuickFilterMatch(appointment = {}, quick = "all") {
+  if (!quick || quick === "all") return true;
+  if (quick === "today") return appointment.date === todayISO;
+  if (quick === "upcoming") {
+    return (
+      appointment.date > todayISO &&
+      !["completed", "cancelled", "no_show"].includes(appointmentStatus(appointment))
+    );
+  }
+  if (quick === "tomorrow") {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return appointment.date === tomorrow.toISOString().slice(0, 10);
+  }
+  if (quick === "this_week") {
+    const date = new Date(`${appointment.date}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return false;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 7);
+    return date >= start && date < end;
+  }
+  if (
+    [
+      "pending",
+      "reschedule_requested",
+      "scheduled",
+      "checked_in",
+      "in_progress",
+      "completed",
+      "cancelled",
+      "no_show",
+    ].includes(quick)
+  ) {
+    return appointmentStatus(appointment) === quick;
+  }
+  return true;
+}
+
+function isAppointmentHistoryEntry(appointment = {}) {
+  return ["completed", "expired", "cancelled", "no_show"].includes(appointmentStatus(appointment));
+}
+
+function appointmentPatientDisplay(appointment) {
+  const savedTime = Date.parse(appointment.scheduledAt || "");
+  const date = Number.isFinite(savedTime) ? new Date(savedTime + 8 * 3600000).toISOString().slice(0, 10) : appointment.appointmentDate || appointment.date;
+  appointment = { ...appointment, date };
+  const uid = String(appointment.userId || appointment.patientUserId || "");
+  const patient = uid ? (data.patients || []).find((row) => String(row.userId || "") === uid) : null;
+  if (!patient) return { ...appointment, phone: appointment.phone || appointment.contactNumber || appointment.contactPhone || appointment.guestPhone || "" };
+  return {
+    ...appointment,
+    patientName: patient.name || appointment.patientName,
+    patientNo: patient.patientNo || patient.id || appointment.patientNo,
+    phone: patient.contact || patient.phone || patient.contactNumber || appointment.phone,
+    email: patient.email || appointment.email,
+    homeServiceAddress: appointment.homeServiceAddress || patient.address || "",
+  };
+}
+
+function appointmentFilteredRows({ ignoreDate = false } = {}) {
+  state.appointmentQuickFilter = "all";
+  const view = ["mobile"].includes(state.appointmentView)
+    ? state.appointmentView
+    : "all";
+  const sourceFilter = ["mobile"].includes(state.appointmentSourceFilter)
+    ? state.appointmentSourceFilter
+    : "all";
+  const search = String(state.search || "").trim().toLowerCase();
+  return data.appointments
+    .map(appointmentPatientDisplay)
+    .filter((appointment) => appointmentSourceMatchesView(appointment, view))
+    .filter((appointment) =>
+      sourceFilter === "all"
+        ? true
+        : appointmentSourceMatchesView(appointment, sourceFilter),
+    )
+    .filter((appointment) => {
+      if (ignoreDate) return true;
+      const dateMode = state.appointmentDateMode || "all";
+      if (state.appointmentDateFilter) {
+        return appointment.date === state.appointmentDateFilter;
+      }
+      if (dateMode === "today") return appointment.date === bookingScheduleToday();
+      if (dateMode === "tomorrow") {
+        const tomorrow = new Date(bookingScheduleToday() + "T00:00:00Z");
+        tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        return appointment.date === tomorrow.toISOString().slice(0, 10);
+      }
+      if (dateMode === "this_week") {
+        const date = new Date(`${appointment.date}T00:00:00`);
+        if (Number.isNaN(date.getTime())) return false;
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 7);
+        return date >= start && date < end;
+      }
+      if (dateMode === "custom_date") {
+        return state.appointmentDateFrom
+          ? appointment.date === state.appointmentDateFrom
+          : true;
+      }
+      if (dateMode === "custom_range") {
+        const from = state.appointmentDateFrom || "0000-01-01";
+        const to = state.appointmentDateTo || "9999-12-31";
+        return appointment.date >= from && appointment.date <= to;
+      }
+      return true;
+    })
+    .filter((appointment) =>
+      state.appointmentBookedFilter
+        ? appointmentBookedDate(appointment) === state.appointmentBookedFilter
+        : true,
+    )
+    .filter((appointment) =>
+      state.appointmentStatusFilter === "all"
+        ? true
+        : appointmentStatus(appointment) === state.appointmentStatusFilter ||
+          state.appointmentStatusFilter === "scheduled" && isHomeServiceAppointment(appointment) && appointmentStatus(appointment) === "checked_in",
+    )
+    .filter((appointment) =>
+      state.appointmentServiceFilter === "all"
+        ? true
+        : appointmentServiceName(appointment) ===
+          state.appointmentServiceFilter,
+    )
+    .filter((appointment) =>
+      state.appointmentDoctorFilter === "all"
+        ? true
+        : String(appointment.doctor || "") === state.appointmentDoctorFilter,
+    )
+    .filter((appointment) =>
+      appointmentQuickFilterMatch(appointment, state.appointmentQuickFilter),
+    )
+    .filter((appointment) =>
+      search ? appointmentSearchText(appointment).includes(search) : true,
+    )
+    .sort((left, right) => {
+      const leftKey = `${left.date || ""} ${normalizeClockInput(appointmentStartTime(left))}`;
+      const rightKey = `${right.date || ""} ${normalizeClockInput(appointmentStartTime(right))}`;
+      return leftKey.localeCompare(rightKey);
+    })
+    .map((appointment) => ({
+      ...appointment,
+      time: appointmentTimeSlotLabel(appointment),
+      status: appointmentStatus(appointment),
+    }));
+}
+
+function uniqueAppointmentValues(fieldGetter) {
+  return [
+    ...new Set(
+      data.appointments
+        .map(fieldGetter)
+        .map((value) => String(value || "").trim())
+        .filter(Boolean),
+    ),
+  ].sort((left, right) => left.localeCompare(right));
+}
+
+function toast(message, type = "success", title = "") {
+  const node = document.createElement("div");
+  node.className = `toast ${type === "error" ? "error" : ""}`;
+  node.setAttribute("role", type === "error" ? "alert" : "status");
+  if (type !== "error") node.setAttribute("aria-live", "polite");
+  const heading = title || (type === "error" ? "Unable to complete" : "Success");
+  node.innerHTML = `<i class="fa-solid ${type === "error" ? "fa-circle-exclamation" : "fa-circle-check"}"></i><div><strong>${esc(heading)}</strong><span>${esc(message)}</span></div>`;
+  toastRegion.append(node);
+  setTimeout(() => node.classList.add("toast-leaving"), 3200);
+  setTimeout(() => node.remove(), 3700);
+}
+
+function showModal({ title, body, footer = "", wide = false, className = "" }) {
+  if (state.screen === "pin-lock") return;
+  delete state.appointmentContact;
+  if (!className.includes("appointment-manage-modal")) { delete state.appointmentDetailView; delete state.appointmentAction; }
+  if (!className.includes("inventory-detail-modal")) { delete state.inventoryDetailView; delete state.inventoryStockAction; }
+  state.lastFocused = document.activeElement;
+  const actions =
+    footer ||
+    '<button class="btn" data-close-modal><i class="fa-solid fa-check"></i> OK</button>';
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-modal-backdrop><section class="modal ${wide ? "wide" : ""} ${className}" role="dialog" aria-modal="true" aria-labelledby="activeModalTitle"><header class="modal-header"><h3 id="activeModalTitle">${title}</h3><button class="modal-close" data-close-modal aria-label="Close dialog"><i class="fa-solid fa-xmark"></i></button></header><div class="modal-body">${body}</div><footer class="modal-footer">${actions}</footer></section></div>`;
+  requestAnimationFrame(() => {
+    restoreVisibleFormDrafts();
+    const firstControl =
+      modalRoot.querySelector(
+        ".modal-body input:not([disabled]), .modal-body select:not([disabled]), .modal-body textarea:not([disabled])",
+      ) ||
+      modalRoot.querySelector(
+        ".modal-footer button:not([disabled]), .modal-close",
+      );
+    firstControl?.focus();
+  });
+}
+function closeModal({ preserveDraft = true, notificationNavigate = false } = {}) {
+  if (state.screen === "pin-lock") return;
+  if (state.inventoryStockAction && modalRoot.querySelector(".inventory-stock-layer")) { cancelInventoryStockAction(); return; }
+  if (!notificationNavigate && state.notificationDetailId && modalRoot.querySelector(".notification-modal")) { returnFromNotificationDetail(); return; }
+  if (state.appointmentContact && modalRoot.querySelector(".appointment-contact-layer")) { closeAppointmentContact(); return; }
+  if (state.appointmentAction && modalRoot.querySelector(".appointment-action-layer")) { cancelHomeAppointmentAction(); return; }
+  if (state.queueAction && modalRoot.querySelector(".queue-action-layer")) { cancelQueueActionConfirmation(); return; }
+  if (modalRoot.querySelector("#accountVerificationOtpForm") && ["verifying", "creating"].includes(state.pendingAccountVerification?.busy)) return;
+  const closingEmailChange = Boolean(
+    modalRoot.querySelector("#emailChangeOtpForm"),
+  );
+  const closingAccountVerification = Boolean(
+    modalRoot.querySelector("#accountVerificationOtpForm"),
+  );
+  const closingAccountDeletion = Boolean(
+    modalRoot.querySelector("#accountDeleteOtpForm"),
+  );
+  if (modalRoot.querySelector(".queue-detail-modal")) { delete state.queueDetailView; delete state.queueAction; }
+  if (modalRoot.querySelector(".appointment-manage-modal")) { delete state.appointmentDetailView; delete state.appointmentAction; delete state.appointmentContact; }
+  if (modalRoot.querySelector(".notification-modal")) delete state.notificationDetailId;
+  if (modalRoot.querySelector(".inventory-detail-modal")) { delete state.inventoryDetailView; delete state.inventoryStockAction; }
+  if (preserveDraft && state.formDirty) {
+    modalRoot.querySelectorAll("form").forEach((form) => {
+      if (DRAFT_FORM_IDS.has(form.id)) saveFormDraft(form);
+    });
+  }
+  modalRoot.innerHTML = "";
+  if (closingEmailChange) clearEmailChangeVerification();
+  if (closingAccountVerification) clearAccountVerification();
+  if (closingAccountDeletion) state.pendingAccountDeletion = null;
+  state.lastFocused?.focus?.();
+  state.lastFocused = null;
+}
+function confirmAction(
+  title,
+  copy,
+  callbackName,
+  id,
+  confirmText = "Confirm",
+  danger = false,
+) {
+  showModal({
+    title,
+    body: `<div class="confirm-icon"><i class="fa-solid fa-triangle-exclamation"></i></div><p class="confirm-copy">${copy}</p>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn ${danger ? "btn-danger" : ""}" data-confirm="${callbackName}" data-id="${id}">${confirmText}</button>`,
+  });
+}
+
+function showWorkspaceLogoutConfirmation() {
+  if (state.screen !== "app") return;
+  state.lastFocused = document.activeElement;
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-modal-backdrop><section class="modal account-logout-modal" role="dialog" aria-modal="true" aria-labelledby="accountLogoutTitle" aria-describedby="accountLogoutDescription">
+    <h2 id="accountLogoutTitle">Confirm logout</h2>
+    <p id="accountLogoutDescription">Are you sure you want to log out of your Alphastar account?</p>
+    <div class="pin-logout-actions"><button class="pin-logout-no" type="button" data-close-modal aria-label="No, stay logged in">No</button><button class="pin-logout-yes" type="button" data-confirm="logout" data-id="yes" aria-label="Yes, log out">Yes</button></div>
+  </section></div>`;
+  const cancel = modalRoot.querySelector("[data-close-modal]"), confirm = modalRoot.querySelector('[data-confirm="logout"]');
+  modalRoot.querySelector(".account-logout-modal").addEventListener("keydown", event => {
+    if (event.key !== "Tab") return;
+    if (event.shiftKey && document.activeElement === cancel || !event.shiftKey && document.activeElement === confirm) {
+      event.preventDefault(); (event.shiftKey ? confirm : cancel).focus();
+    }
+  });
+  cancel.focus();
+}
+
+function screenTransitionClass() {
+  return state.screenTransition ? ` ${state.screenTransition}` : "";
+}
+
+function clearRenderedScreenTransition() {
+  if (!state.screenTransition) return;
+  const transitionClass = state.screenTransition;
+  setTimeout(() => {
+    if (state.screenTransition === transitionClass) state.screenTransition = "";
+    document
+      .querySelectorAll(`.${transitionClass}`)
+      .forEach((node) => node.classList.remove(transitionClass));
+  }, 440);
+}
+
+function canRefreshDashboardInPlace(pageChanged) {
+  const pageContent = document.querySelector("#pageContent");
+  const tvDisplayMatches =
+    Boolean(document.querySelector(".tv-display")) === Boolean(state.tvDisplayOpen);
+  return (
+    state.screen === "app" &&
+    state.page === "dashboard" &&
+    !pageChanged &&
+    !state.tvDisplayOpen &&
+    pageContent?.querySelector(".dashboard-page")?.dataset.dashboardRole === state.role &&
+    tvDisplayMatches
+  );
+}
+
+function refreshDashboardInPlace() {
+  persistViewState();
+  refreshDashboardBlocksInPlace();
+  syncWorkspaceHeading();
+  syncWorkspaceSidebar();
+  syncThemeControls();
+  syncLogoImages();
+  syncNotificationBadge();
+  updateClock();
+  setTimeout(initPage, 0);
+  clearRenderedScreenTransition();
+}
+
+function refreshDashboardBlocksInPlace() {
+  const pageContent = document.querySelector("#pageContent");
+  if (!pageContent || state.page !== "dashboard") return;
+
+  const template = document.createElement("template");
+  template.innerHTML = renderDashboard();
+  refreshDashboardHistoryInPlace(template);
+  for (const selector of [".dashboard-welcome-sticky", ".dashboard-scroll-content > .metrics-grid", ".dashboard-today-activity", "[data-dashboard-performance]", "[data-dashboard-inventory]"]) {
+    const current = pageContent.querySelector(selector), next = template.content.querySelector(selector);
+    if (current && next) current.replaceWith(next);
+  }
+}
+
+function renderWithScreenTransition({ workspaceTop = false, afterRender, transitionClass = "screen-fade-in" } = {}) {
+  state.screenTransition = transitionClass;
+  if (workspaceTop) renderAtWorkspaceTop();
+  else render();
+  afterRender?.();
+}
+
+function enterWorkspaceSmoothly(applyState, options = {}) {
+  const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const previousScreen = app.querySelector(".auth-page, .pin-page");
+  let cover;
+  let cleanupTimer;
+  const removeCover = () => {
+    clearTimeout(cleanupTimer);
+    cover?.remove();
+  };
+
+  if (previousScreen && !reducedMotion) {
+    // Keep the existing login/OTP screen visible until the opaque workspace is painted.
+    // Move the surface instead of cloning credential fields or fading to the body.
+    cover = document.createElement("div");
+    cover.className = "workspace-transition-cover";
+    cover.setAttribute("aria-hidden", "true");
+    cover.setAttribute("inert", "");
+    previousScreen.classList.remove("screen-fade-in", "screen-fade-out", "fade-out");
+    cover.append(previousScreen);
+    document.body.append(cover);
+    cover.addEventListener("transitionend", (event) => {
+      if (event.target === cover) removeCover();
+    });
+    // Also clean up when a minimized window suspends animation frames.
+    cleanupTimer = setTimeout(removeCover, 500);
+  }
+
+  try {
+    applyState?.();
+    renderWithScreenTransition({
+      ...options,
+      transitionClass: reducedMotion ? "" : "workspace-enter",
+    });
+  } catch (error) {
+    removeCover();
+    throw error;
+  }
+
+  if (cover) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (cover.isConnected) cover.classList.add("is-leaving");
+    }));
+  }
+}
+
+function transitionScreen(applyState, options = {}) {
+  if (options.mode === "workspace") return enterWorkspaceSmoothly(applyState, options);
+  const surface = document.querySelector(".app-shell, .auth-page");
+  const finish = () => {
+    applyState?.();
+    renderWithScreenTransition(options);
+  };
+
+  if (!surface) {
+    finish();
+    return;
+  }
+
+  surface.classList.remove("screen-fade-in");
+  surface.classList.add("screen-fade-out");
+  setTimeout(finish, 260);
+}
+
+function render({ keepWorkspaceScroll = false } = {}) {
+  window.AlphaInventoryCalculator?.sync();
+  if (state.screen !== "app" || !state.tvDisplayOpen) resetTvExitControls();
+  if (state.screen === "pin-lock") { renderDesktopPinLock(); return; }
+  if (state.screen === "app" && state.pendingRemoteData) applyPendingRemoteData({ renderAfter: false });
+  const pageChanged = lastRenderedPage !== state.page;
+  lastRenderedPage = state.page;
+  if (canRefreshDashboardInPlace(pageChanged)) {
+    refreshDashboardInPlace();
+    return;
+  }
+  if (pageChanged || state.page !== "dashboard" || state.screen !== "app") {
+    destroyDashboardCharts();
+  }
+  if (state.screen === "login") renderFirebaseLogin();
+  else if (state.screen === "password-reset") renderPasswordReset();
+  else if (state.screen === "signup") renderSignup();
+  else if (state.screen === "otp") renderOtp();
+  else {
+    persistViewState();
+    renderShell();
+    syncNotificationBadge();
+  }
+  clearRenderedScreenTransition();
+  if (state.appointmentContact && !appointmentContactIsCurrent()) closeAppointmentContact();
+  if (state.screen === "app" && state.appointmentDetailView && !state.appointmentAction && !state.appointmentContact && modalRoot.querySelector(".appointment-manage-modal")) {
+    appointmentDetailsDialog(state.appointmentDetailView.id, { refresh: true });
+  }
+  if (state.screen === "app" && pageChanged) {
+    if (!keepWorkspaceScroll) resetWorkspaceScroll();
+    if (state.firebase?.idToken) {
+      scheduleRealtimePoll(1200);
+    }
+  }
+}
+
+function resetWorkspaceScroll() {
+  requestAnimationFrame(() => {
+    const behavior = "auto";
+    document.querySelector(".app-main")?.scrollTo?.({
+      top: 0,
+      left: 0,
+      behavior,
+    });
+    document.querySelector("#pageContent")?.scrollTo?.({
+      top: 0,
+      left: 0,
+      behavior,
+    });
+    window.scrollTo({ top: 0, left: 0, behavior });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  });
+}
+
+function renderAtWorkspaceTop() {
+  render();
+  resetWorkspaceScroll();
+}
+
+function renderFirebaseLogin() {
+  app.innerHTML = `<main class="auth-page${screenTransitionClass()}"><section class="auth-card"><img class="logo-mark" src="${authLogoSrc()}" alt="Alphastar Clinic" /><p class="auth-subtitle">${state.loginMode === "admin" ? "Administrator Portal" : "Staff Portal"}</p><form id="loginForm" autocomplete="off"><div class="form-group"><label>Email address</label><div class="input-wrap"><i class="fa-regular fa-envelope"></i><input id="loginEmail" type="email" value="${state.rememberMe ? esc(state.rememberedLoginEmail) : ""}" placeholder="Email address" autocomplete="off" required /></div></div><div class="form-group"><label>Password</label><div class="input-wrap"><i class="fa-solid fa-lock"></i><input id="loginPassword" type="password" value="" placeholder="Password" autocomplete="off" required /><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye"></i></button></div></div><div class="check-row"><label class="check-label"><input id="rememberLogin" type="checkbox" ${state.rememberMe ? "checked" : ""} /> Remember me</label><button class="link-btn" type="button" data-forgot-password>Forgot password?</button></div><button class="btn btn-teal btn-pill full-width" type="submit">Sign In <i class="fa-solid fa-arrow-right"></i></button><div id="loginError" class="auth-error"></div></form><p class="switch-mode">${state.loginMode === "admin" ? 'Not an administrator? <button class="link-btn" data-login-mode="staff">Staff Login</button>' : 'Authorized administrators can use <button class="link-btn" data-login-mode="admin">Admin Login</button>'}</p></section><span class="copyright">&copy; 2026 Alphastar Clinic</span></main>`;
+}
+
+let desktopPasswordReset = {};
+let desktopPasswordResetBusy = false;
+let desktopPasswordResetVersion = 0;
+let desktopPasswordResetTimer;
+function desktopResetStep() {
+  return desktopPasswordReset.resetToken ? "confirm" : desktopPasswordReset.challengeToken ? "verify" : "send";
+}
+
+function desktopResetIcon(name) {
+  const paths = {
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
+    lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    "eye-off": '<path d="m3 3 18 18M10 5.2a11 11 0 0 1 2-.2c6.5 0 10 7 10 7a20 20 0 0 1-3 3.7M6.3 6.3A20 20 0 0 0 2 12s3.5 7 10 7a12 12 0 0 0 5.7-1.7"/>',
+  };
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name] || paths.mail}</svg>`;
+}
+
+function desktopResetPasswordRules(password = "") {
+  return [
+    { id: "length", label: "8 characters minimum", met: password.length >= 8 },
+    { id: "number", label: "At least one number", met: /\d/.test(password) },
+    { id: "mixed-case", label: "Upper & lowercase letters", met: /[a-z]/.test(password) && /[A-Z]/.test(password) },
+    { id: "special", label: "At least one special character", met: /[^A-Za-z0-9]/.test(password) },
+  ];
+}
+
+function clinicAccountPasswordError(password = "", confirmPassword = "", { required = false } = {}) {
+  const nextPassword = String(password || "");
+  const nextConfirmation = String(confirmPassword || "");
+  if (!required && !nextPassword && !nextConfirmation) return "";
+  if (!nextPassword || !nextConfirmation) return "Complete both password fields.";
+  if (nextPassword.length < 8) return "The password must contain at least 8 characters.";
+  if (nextPassword.length > 128) return "The password cannot exceed 128 characters.";
+  if (!/\d/.test(nextPassword)) return "The password must contain at least one number.";
+  if (!/[a-z]/.test(nextPassword) || !/[A-Z]/.test(nextPassword))
+    return "The password must contain uppercase and lowercase letters.";
+  if (!/[^A-Za-z0-9]/.test(nextPassword))
+    return "The password must contain at least one special character.";
+  if (nextPassword !== nextConfirmation) return "Passwords do not match.";
+  return "";
+}
+
+function renderPasswordReset() {
+  const step = desktopResetStep(), stepNumber = step === "send" ? 1 : step === "verify" ? 2 : 3;
+  const email = esc(desktopPasswordReset.email || state.passwordResetEmail || "");
+  app.innerHTML = `<main class="auth-page reset-page"><section class="auth-card reset-card" data-reset-stage="${step}" aria-labelledby="resetTitle">
+    <header class="password-reset-header">
+    <img class="password-reset-logo" src="./assets/alphastarlogo.png" alt="Alphastar" />
+    <p class="reset-kicker">ACCOUNT RECOVERY</p>
+    <h1 id="resetTitle" class="reset-title">Reset your password</h1>
+    <p class="reset-step-count">STEP ${stepNumber} OF 3</p>
+    <div class="reset-steps" role="progressbar" aria-label="Password recovery" aria-valuemin="1" aria-valuemax="3" aria-valuenow="${stepNumber}" aria-valuetext="Step ${stepNumber} of 3: ${step === "send" ? "Email address" : step === "verify" ? "Verify OTP" : "New password"}">
+      ${["Email Address", "Verify OTP", "New Password"].map((label, index) => `<div class="reset-step${index + 1 === stepNumber ? " current" : ""}" data-reset-step="${index + 1}"><div class="reset-step-track" aria-hidden="true"><span class="reset-step-line${index > 0 && index < stepNumber ? " complete" : ""}${index === 0 ? " spacer" : ""}"></span><span class="reset-step-circle${index + 1 <= stepNumber ? " active" : ""}">${index + 1}</span><span class="reset-step-line${index + 1 < stepNumber ? " complete" : ""}${index === 2 ? " spacer" : ""}"></span></div><span class="reset-step-label">${label}</span></div>`).join("")}
+    </div>
+    </header>
+    <div class="password-reset-content">
+    <p class="reset-subtitle">${step === "send" ? "Enter your clinic account email to receive a one-time code." : step === "verify" ? "Enter the 6-digit code from your email. If it expires, request a new one." : "Create a strong password, then confirm it below."}</p>
+    <form id="passwordResetForm" autocomplete="off">
+      ${step === "send" ? `<div class="reset-field"><label class="reset-sr-only" for="passwordResetEmail">Email Address</label><div class="input-wrap">${desktopResetIcon("mail")}<input id="passwordResetEmail" name="email" type="email" value="${email}" placeholder="Email Address" autocomplete="email" required /></div></div>` : `<input id="passwordResetEmail" name="email" type="hidden" value="${email}" />`}
+      ${step === "verify" ? AlphaDesktopCodeEntry.field({ id: "resetOtp", name: "code", label: "6-digit verification code", describedBy: "resetOtpExpiry passwordResetError" }) + '<p id="resetOtpExpiry" class="reset-expiry"></p>' : ""}
+      ${step === "confirm" ? ["New", "Confirm"].map(label => `<div class="reset-field"><label class="reset-sr-only" for="reset${label}Password">${label} Password</label><div class="input-wrap password-field">${desktopResetIcon("lock")}<input id="reset${label}Password" name="${label === "New" ? "password" : "confirmPassword"}" type="password" placeholder="${label} Password" autocomplete="new-password" minlength="8" maxlength="128" required /><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false">${desktopResetIcon("eye")}</button></div></div>`).join("") + `<ul class="reset-password-rules">${desktopResetPasswordRules().map(rule => `<li data-reset-password-rule="${rule.id}"><span class="reset-rule-dot" aria-hidden="true"></span><span>${rule.label}</span></li>`).join("")}</ul>` : ""}
+      <button class="btn reset-primary full-width" type="submit">${step === "send" ? "Send OTP" : step === "verify" ? "Verify OTP" : "Save Password"}</button>
+      <div id="passwordResetError" class="auth-error" role="alert"></div>
+      ${step === "verify" ? '<button id="resetResendOtp" class="btn reset-resend full-width" type="button" data-reset-resend>Resend OTP</button>' : ""}
+    </form>
+    ${step === "send" ? "" : `<button class="link-btn reset-change-email" type="button" data-reset-start-over>${step === "verify" ? "Need to change your email?" : "Start over with another code"}</button>`}
+    </div>
+    <p class="reset-login-link">Remembered your password? <button class="link-btn" type="button" data-return-login>Back to Login</button></p>
+  </section></main>`;
+  if (state.screen === "password-reset") {
+    updateDesktopPasswordResetCountdown();
+    clearInterval(desktopPasswordResetTimer);
+    desktopPasswordResetTimer = step === "verify" ? setInterval(updateDesktopPasswordResetCountdown, 1000) : null;
+    app.querySelector(step === "send" ? "#passwordResetEmail" : step === "verify" ? "#resetOtp" : "#resetNewPassword")?.focus({ preventScroll: true });
+    AlphaDesktopCodeEntry.refresh(app);
+  }
+}
+
+function clearDesktopPasswordReset() {
+  desktopPasswordResetVersion++; desktopPasswordResetBusy = false;
+  clearInterval(desktopPasswordResetTimer); desktopPasswordResetTimer = null;
+  desktopPasswordReset = {};
+}
+
+function updateDesktopResetPasswordRules() {
+  const password = app.querySelector("#resetNewPassword")?.value || "";
+  for (const rule of desktopResetPasswordRules(password)) {
+    const row = app.querySelector(`[data-reset-password-rule="${rule.id}"]`);
+    row?.classList.toggle("met", rule.met);
+    row?.setAttribute("aria-label", rule.label + (rule.met ? ": met" : ": not met"));
+    if (row) row.querySelector(".reset-rule-dot").textContent = rule.met ? "✓" : "";
+  }
+}
+
+function updateDesktopPasswordResetCountdown() {
+  if (state.screen !== "password-reset" || desktopResetStep() !== "verify") { clearInterval(desktopPasswordResetTimer); return; }
+  const now = Date.now();
+  const expiry = app.querySelector("#resetOtpExpiry");
+  const seconds = Math.max(0, Math.ceil(((Date.parse(desktopPasswordReset.expiresAt) || 0) - now) / 1000));
+  const hasExpiry = Number.isFinite(Date.parse(desktopPasswordReset.expiresAt));
+  if (expiry) expiry.textContent = hasExpiry ? (seconds > 0 ? `OTP expires in ${formatTimer(seconds)}` : "OTP expired. Request a new code.") : "";
+  const resend = app.querySelector("#resetResendOtp");
+  const cooldown = Math.max(0, Math.ceil(((desktopPasswordReset.resendAt || 0) - now) / 1000));
+  if (resend) {
+    resend.disabled = desktopPasswordResetBusy || cooldown > 0;
+    resend.textContent = desktopPasswordResetBusy ? "Please wait..." : cooldown > 0 ? `Resend OTP (${formatTimer(cooldown)})` : "Resend OTP";
+  }
+  const submit = app.querySelector('#passwordResetForm button[type="submit"]');
+  if (submit) submit.disabled = desktopPasswordResetBusy || (hasExpiry && seconds <= 0);
+}
+
+async function submitDesktopPasswordReset(form, { resend = false } = {}) {
+  if (desktopPasswordResetBusy || state.screen !== "password-reset") return;
+  const stage = desktopResetStep();
+  if (resend && (stage !== "verify" || Date.now() < (desktopPasswordReset.resendAt || 0))) return;
+  const step = resend ? "send" : stage, email = normalizeEmail(form.querySelector("#passwordResetEmail").value);
+  const error = form.querySelector("#passwordResetError");
+  const values = Object.fromEntries(new FormData(form));
+  error.textContent = "";
+  if (!validEmail(email)) { error.textContent = "Enter a valid email address."; return; }
+  if (step === "verify" && !/^\d{6}$/.test(values.code || "")) { error.textContent = "Enter the complete 6-digit OTP."; return; }
+  if (step === "verify" && Date.parse(desktopPasswordReset.expiresAt) <= Date.now()) { error.textContent = "This OTP expired. Request a new code."; return; }
+  if (step === "confirm") {
+    if ((values.password || "").length > 128 || !desktopResetPasswordRules(values.password).every(rule => rule.met)) {
+      error.textContent = "Use at least 8 characters with upper and lowercase letters, a number, and a special character."; return;
+    }
+    if (values.password !== values.confirmPassword) { error.textContent = "Passwords do not match."; return; }
+  }
+  const version = desktopPasswordResetVersion;
+  const isCurrent = () => version === desktopPasswordResetVersion && state.screen === "password-reset" && form.isConnected;
+  desktopPasswordResetBusy = true; form.setAttribute("aria-busy", "true");
+  const buttons = form.querySelectorAll("button"); buttons.forEach(button => button.disabled = true);
+  const submit = form.querySelector('button[type="submit"]'); submit.textContent = "Please wait...";
+  app.querySelector("[data-reset-start-over]")?.setAttribute("disabled", "");
+  try {
+    // Send only the fields needed by each existing public recovery endpoint.
+    const payload = step === "send" ? { email } : step === "verify" ? { email, code: values.code, challengeToken: desktopPasswordReset.challengeToken } :
+      { email, password: values.password, confirmPassword: values.confirmPassword, resetToken: desktopPasswordReset.resetToken };
+    const result = await AlphaFirebase.passwordResetOtp(step, payload);
+    if (!isCurrent()) return;
+    if (step === "confirm") {
+      returnToLoginAfterPasswordResetSuccess();
+      toast("Password updated. Sign in with your new password.");
+    } else {
+      if (step === "send" && !result.challengeToken || step === "verify" && !result.resetToken) throw new Error("Recovery could not continue. Please try again.");
+      desktopPasswordReset = step === "send" ? { email, challengeToken: result.challengeToken, expiresAt: result.expiresAt,
+        resendAt: Date.now() + Math.max(0, Number(result.resendAfterSeconds ?? OTP_RESEND_SECONDS)) * 1000 } :
+        { ...desktopPasswordReset, resetToken: result.resetToken };
+      desktopPasswordResetBusy = false;
+      renderPasswordReset();
+    }
+  } catch (cause) {
+    if (!isCurrent()) return;
+    error.textContent = AlphaFirebase.friendlyError(cause).replace(/PIN code/gi, "OTP");
+    if (resend && Number.isFinite(Number(cause.resendAfterSeconds))) desktopPasswordReset.resendAt = Date.now() + Math.max(0, Number(cause.resendAfterSeconds)) * 1000;
+  } finally {
+    if (version === desktopPasswordResetVersion) desktopPasswordResetBusy = false;
+    if (isCurrent()) {
+      form.removeAttribute("aria-busy"); buttons.forEach(button => button.disabled = false);
+      submit.textContent = stage === "send" ? "Send OTP" : stage === "verify" ? "Verify OTP" : "Save Password";
+      app.querySelector("[data-reset-start-over]")?.removeAttribute("disabled");
+      updateDesktopPasswordResetCountdown();
+    }
+  }
+}
+function returnToLoginAfterPasswordResetSuccess() {
+  clearDesktopPasswordReset();
+  if (passwordResetRedirectTimer) {
+    clearTimeout(passwordResetRedirectTimer);
+    passwordResetRedirectTimer = null;
+  }
+  if (modalRoot.querySelector(".password-reset-success-modal")) {
+    closeModal({ preserveDraft: false });
+  }
+  state.passwordResetEmail = "";
+  state.screen = "login";
+  resetOtpSession();
+  clearFirebaseSession();
+  render();
+}
+
+function showPasswordResetSuccess(message) {
+  const resetMessage =
+    message || "Check your email for the Alphastar password reset link.";
+  showModal({
+    title: "Reset link sent",
+    className: "password-reset-success-modal",
+    body: `<div class="email-verify-box"><div class="verify-icon"><i class="fa-solid fa-envelope-circle-check"></i></div><p class="confirm-copy">${esc(resetMessage)}</p></div>`,
+    footer:
+      '<button class="btn" type="button" data-password-reset-login><i class="fa-solid fa-check"></i> OK</button>',
+  });
+  if (passwordResetRedirectTimer) clearTimeout(passwordResetRedirectTimer);
+  passwordResetRedirectTimer = null;
+}
+
+function desktopPinMarkup({ setup = false, locked = false, lockReason = "inactivity" } = {}) {
+  const email = esc(state.firebase?.email || "");
+  return `<main class="auth-page pin-page"><section class="auth-card pin-card" aria-labelledby="pinTitle">
+    <img class="pin-logo" src="./assets/alphastarlogo.png" alt="Alphastar" />
+    <h1 id="pinTitle" class="pin-title">${setup ? "Create your PIN" : "Login to Alphastar"}</h1>
+    <p class="pin-email">${email}</p>
+    <form id="otpForm" autocomplete="off">
+      ${setup ? '<p class="pin-prompt">Create a 6-digit PIN for your account.</p><div class="form-group account-floating-field"><input id="staffLoginPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" autocomplete="off" placeholder=" " required><label for="staffLoginPin">Create PIN</label></div><div class="form-group account-floating-field"><input id="staffLoginConfirmPin" name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" autocomplete="off" placeholder=" " required><label for="staffLoginConfirmPin">Confirm PIN</label></div>' : `<label class="pin-prompt" for="staffLoginPin">Enter your 6-digit PIN</label><div class="pin-entry"><input id="staffLoginPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" autocomplete="off" aria-describedby="pinCount otpError" required><div class="pin-slots" aria-hidden="true">${Array.from({ length: 6 }, (_, index) => `<span class="pin-slot" data-pin-slot="${index}"></span>`).join("")}</div></div><p id="pinCount" class="pin-count" role="status">0 of 6 digits entered</p>`}
+      <div id="otpError" class="auth-error" role="alert"></div>
+      <button class="${setup ? "btn btn-teal btn-pill full-width" : "pin-auto-submit"}" type="submit" ${setup ? "" : 'tabindex="-1"'}>${setup ? "Save PIN and Continue" : "Unlock"}</button>
+    </form>
+    ${setup ? "" : '<button class="pin-link pin-forgot" type="button" data-pin-help>Forgot PIN?</button>'}
+    ${locked ? `<p class="pin-idle-note">${lockReason === "tv-exit" ? "Enter your PIN to return to the workspace." : "Locked after 10 minutes of inactivity."}</p>` : ""}
+    <div class="pin-help" data-pin-help-content></div>
+    <footer class="pin-footer">Need to change account? <button class="pin-link" type="button" data-pin-logout>Log out</button></footer>
+  </section></main>`;
+}
+
+function renderOtp() {
+  app.innerHTML = desktopPinMarkup({ setup: state.pinConfigured === false });
+  const input = document.querySelector("#staffLoginPin");
+  input?.focus();
+  if (input) syncDesktopPinSlots(input);
+}
+
+function syncDesktopPinSlots(input, focused = document.activeElement === input) {
+  const entry = input.closest?.(".pin-entry");
+  if (!entry) return;
+  const activeIndex = Math.min(5, Math.max(0, input.selectionStart ?? input.value.length));
+  entry.querySelectorAll(".pin-slot").forEach((slot, index) => {
+    slot.classList.toggle("filled", index < input.value.length);
+    slot.classList.toggle("current", focused && !input.disabled && !input.form?.inert && index === activeIndex);
+  });
+}
+
+function updateDesktopPinEntry(input) {
+  const digits = input.value.replace(/\D/g, "").slice(0, 6);
+  if (input.value !== digits) input.value = digits;
+  const form = input.closest("form");
+  syncDesktopPinSlots(input);
+  const count = form.querySelector("#pinCount");
+  if (count) count.textContent = `${input.value.length} of 6 digits entered`;
+  if (input.value.length === 6 && state.pinConfigured !== false && !state.pinVerifying) form.requestSubmit();
+}
+
+async function submitDesktopPin(form, submit) {
+  if (state.pinVerifying || !["otp", "pin-lock"].includes(state.screen)) return;
+  const input = form.querySelector("#staffLoginPin");
+  const confirmation = form.querySelector("#staffLoginConfirmPin");
+  const pin = input.value, confirmPin = confirmation?.value;
+  const error = form.querySelector("#otpError");
+  submit ||= form.querySelector('button[type="submit"]');
+  if (!/^\d{6}$/.test(pin)) { error.textContent = "Enter all 6 digits of your PIN."; input.focus(); return; }
+  if (state.pinConfigured === false && pin !== confirmPin) { error.textContent = "PINs do not match."; confirmation?.focus(); return; }
+  const locked = state.screen === "pin-lock", owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  const attemptRevision = (state.pinAttemptRevision || 0) + 1;
+  state.pinAttemptRevision = attemptRevision;
+  const isCurrent = () => owner && owner === state.firebase?.uid && generation === (state.syncGeneration || 0) &&
+    attemptRevision === state.pinAttemptRevision && state.screen === (locked ? "pin-lock" : "otp") && form.isConnected && !form.inert;
+  state.pinVerifying = true; submit.disabled = true; input.disabled = true;
+  error.textContent = ""; form.setAttribute("aria-busy", "true");
+  const count = form.querySelector("#pinCount");
+  if (count) count.textContent = "Checking PIN...";
+  try {
+    if (!(await ensureFirebaseSession())) throw new Error("Please connect to the internet and try again.");
+    if (!isCurrent()) return;
+    if (state.pinConfigured === null) {
+      const status = await AlphaFirebase.startStaffTwoFactor(state.firebase.idToken);
+      if (!isCurrent()) return;
+      state.pinConfigured = status.configured === true;
+      persistFirebaseSession({ ...state.firebase, desktopPinConfigured: state.pinConfigured });
+      if (!state.pinConfigured) { input.value = ""; renderOtp(); return; }
+    }
+    if (state.pinConfigured === false) {
+      await AlphaFirebase.createStaffPin(state.firebase.idToken, pin, confirmPin);
+      if (!isCurrent()) return;
+      state.pinConfigured = true;
+      persistFirebaseSession({ ...state.firebase, desktopPinConfigured: true });
+    }
+    const desktopDeviceId = getDesktopDeviceId();
+    const verified = await AlphaFirebase.verifyStaffTwoFactor(state.firebase.idToken, "", pin, desktopDeviceId);
+    if (!isCurrent()) return;
+    const secureSession = verified.customToken
+      ? await AlphaFirebase.signInWithCustomToken(verified.customToken)
+      : { email: state.firebase.email, idToken: state.firebase.idToken, refreshToken: state.firebase.refreshToken,
+          uid: state.firebase.uid, expiresIn: Math.max(1, Math.ceil(((state.firebase.expiresAt || Date.now() + 3600000) - Date.now()) / 1000)) };
+    if (!isCurrent()) return;
+    if (secureSession.uid !== owner) throw new Error("The account changed. Please sign in again.");
+    persistFirebaseSession({ ...state.firebase, ...secureSession, desktopDeviceId: verified.deviceId || desktopDeviceId,
+      desktopSessionId: verified.sessionId || "", desktopTwoFactor: true, expiresAt: Date.now() + secureSession.expiresIn * 1000 });
+    input.value = ""; if (confirmation) confirmation.value = "";
+    if (locked) finishDesktopPinUnlock();
+    else {
+      await refreshCanonicalOwnProfile(); if (!isCurrent()) return;
+      await loadFirebaseData({ silent: true }); if (!isCurrent()) return;
+      startSession();
+    }
+  } catch (cause) {
+    if (!isCurrent()) return;
+    if (desktopPinAuthenticationRevoked(cause)) {
+      clearAppSession(); clearFirebaseSession(); state.screen = "login";
+      render(); toast("Your account session expired. Please sign in again.", "error");
+      return;
+    }
+    error.textContent = AlphaFirebase.friendlyError(cause);
+    input.value = ""; if (confirmation) confirmation.value = "";
+    syncDesktopPinSlots(input);
+    if (count) count.textContent = "0 of 6 digits entered";
+  } finally {
+    if (form.isConnected && attemptRevision === state.pinAttemptRevision) {
+      submit.disabled = false; input.disabled = false; form.removeAttribute("aria-busy");
+      submit.textContent = state.pinConfigured === false ? "Save PIN and Continue" : "Unlock";
+      if (isCurrent()) { input.focus(); syncDesktopPinSlots(input); }
+    }
+    // Ignore verification responses from a previous account.
+    if (owner === state.firebase?.uid && generation === (state.syncGeneration || 0) && attemptRevision === state.pinAttemptRevision) state.pinVerifying = false;
+  }
+}
+function formatTimer(seconds) {
+  return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+let otpTimer;
+let emailChangeOtpTimer;
+let accountVerificationOtpTimer;
+let passwordResetRedirectTimer;
+function resetOtpSession() {
+  state.otpSenderEmail = "";
+  state.otpSeconds = OTP_DURATION_SECONDS;
+  state.otpResendSeconds = 0;
+  state.otpCode = "";
+  state.otpChallengeToken = "";
+  state.otpDeliveryMessage = `Sending PIN code from ${verificationSenderEmail()}...`;
+  state.otpDeliveryError = false;
+}
+function verificationSenderEmail() {
+  return validEmail(state.otpSenderEmail) ? state.otpSenderEmail : OTP_SENDER_EMAIL;
+}
+function rememberVerificationSender(result) {
+  if (!validEmail(result?.senderEmail)) return;
+  state.otpSenderEmail = normalizeEmail(result.senderEmail);
+  document.querySelectorAll("[data-verification-sender]").forEach((label) => {
+    label.textContent = verificationSenderEmail();
+  });
+}
+function pinCodeMessage(message) {
+  // Older cloud backends may still return OTP wording; the challenge protocol is unchanged.
+  return String(message || "").replace(/\b(?:account verification OTP|security verification code|security code|verification code|OTP)\b/gi, "PIN code");
+}
+function updateOtpDeliveryStatus(message, isError = false) {
+  message = pinCodeMessage(message);
+  state.otpDeliveryMessage = message;
+  state.otpDeliveryError = isError;
+  const status = document.querySelector("#otpSendStatus");
+  if (status) {
+    status.textContent = message;
+    status.classList.toggle("error", isError);
+  }
+}
+function updateOtpCountdown() {
+  const countdown = document.querySelector("#countdown");
+  if (countdown) {
+    countdown.innerHTML = state.otpSeconds
+      ? `PIN code expires in <strong>${formatTimer(state.otpSeconds)}</strong>`
+      : "Request a new PIN code to continue.";
+    countdown.classList.toggle("expiring", state.otpSeconds < 60);
+  }
+  const resend = document.querySelector("#resendOtp");
+  if (resend) {
+    resend.disabled = state.otpResendSeconds > 0;
+    resend.textContent = state.otpResendSeconds
+      ? `Resend PIN Code (${formatTimer(state.otpResendSeconds)})`
+      : "Resend PIN Code";
+  }
+}
+async function sendCurrentOtpEmail() {
+  if (!state.firebase?.idToken || !window.AlphaFirebase?.startStaffTwoFactor) throw new Error("Please sign in again.");
+  const result = await AlphaFirebase.startStaffTwoFactor(state.firebase.idToken);
+  state.pinConfigured = result.configured === true;
+  persistFirebaseSession({ ...state.firebase, desktopPinConfigured: state.pinConfigured });
+  state.otpChallengeToken = "";
+  state.otpDeliveryMessage = "";
+  clearInterval(otpTimer);
+  if (state.screen === "otp") render();
+  return result;
+}
+function startOtpTimer() {
+  clearInterval(otpTimer);
+  otpTimer = setInterval(() => {
+    if (state.screen !== "otp") return clearInterval(otpTimer);
+    state.otpSeconds = Math.max(0, state.otpSeconds - 1);
+    state.otpResendSeconds = Math.max(0, state.otpResendSeconds - 1);
+    updateOtpCountdown();
+    if (!state.otpSeconds && !state.otpResendSeconds) clearInterval(otpTimer);
+  }, 1000);
+}
+
+function normalizeEmail(email = "") {
+  return String(email || "").trim().toLowerCase();
+}
+
+function validEmail(email = "") {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email));
+}
+
+function didEmailChange(oldEmail = "", newEmail = "") {
+  return normalizeEmail(oldEmail) !== normalizeEmail(newEmail);
+}
+
+function clearEmailChangeVerification() {
+  clearInterval(emailChangeOtpTimer);
+  emailChangeOtpTimer = null;
+  state.pendingEmailChange = null;
+}
+
+function emailChangeStatus(message, isError = false) {
+  message = pinCodeMessage(message);
+  const pending = state.pendingEmailChange;
+  if (pending) {
+    pending.deliveryMessage = message;
+    pending.deliveryError = isError;
+  }
+  const status = document.querySelector("#emailChangeStatus");
+  if (status) {
+    status.textContent = message;
+    status.classList.toggle("error", isError);
+  }
+}
+
+function updateEmailChangeCountdown() {
+  const pending = state.pendingEmailChange;
+  if (!pending) return;
+  const countdown = document.querySelector("#emailChangeCountdown");
+  if (countdown) {
+    countdown.innerHTML = `PIN code expires in <strong>${formatTimer(pending.seconds)}</strong>`;
+    countdown.classList.toggle("expiring", pending.seconds < 60);
+  }
+  const resend = document.querySelector("#resendEmailChangeOtp");
+  if (resend) {
+    resend.disabled = pending.resendSeconds > 0;
+    resend.textContent = pending.resendSeconds
+      ? `Resend PIN Code (${formatTimer(pending.resendSeconds)})`
+      : "Resend PIN Code";
+  }
+}
+
+function startEmailChangeTimer() {
+  clearInterval(emailChangeOtpTimer);
+  emailChangeOtpTimer = setInterval(() => {
+    const pending = state.pendingEmailChange;
+    if (!pending || !document.querySelector("#emailChangeOtpForm")) {
+      clearInterval(emailChangeOtpTimer);
+      emailChangeOtpTimer = null;
+      return;
+    }
+    pending.seconds = Math.max(0, pending.seconds - 1);
+    pending.resendSeconds = Math.max(0, pending.resendSeconds - 1);
+    updateEmailChangeCountdown();
+    if (!pending.seconds && !pending.resendSeconds) {
+      clearInterval(emailChangeOtpTimer);
+      emailChangeOtpTimer = null;
+    }
+  }, 1000);
+}
+
+async function sendEmailChangeOtp({ showToast = false } = {}) {
+  const pending = state.pendingEmailChange;
+  if (!pending) return false;
+
+  if (
+    !state.firebase?.idToken ||
+    !window.AlphaFirebase?.startStaffEmailChange
+  ) {
+    emailChangeStatus(
+      "Secure email verification is unavailable. Sign in again and retry.",
+      true,
+    );
+    return false;
+  }
+
+  try {
+    await ensureFirebaseSession();
+    pending.resendSeconds = OTP_RESEND_SECONDS;
+    updateEmailChangeCountdown();
+    emailChangeStatus(`Sending PIN code from ${verificationSenderEmail()}...`);
+    const result = await AlphaFirebase.startStaffEmailChange(
+      state.firebase.idToken,
+      pending.newEmail,
+      pending.targetUserId,
+    );
+    rememberVerificationSender(result);
+    pending.challengeToken = result.challengeToken;
+    const expiresAt = new Date(result.expiresAt).getTime();
+    pending.seconds = Number.isFinite(expiresAt)
+      ? Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000))
+      : OTP_DURATION_SECONDS;
+    pending.resendSeconds = Math.max(
+      0,
+      Math.ceil(Number(result.resendAfterSeconds || OTP_RESEND_SECONDS)),
+    );
+    emailChangeStatus(
+      result.message || `PIN code sent to ${pending.newEmail}.`,
+    );
+    updateEmailChangeCountdown();
+    startEmailChangeTimer();
+    if (showToast) toast(`PIN code sent to ${pending.newEmail}.`);
+    return true;
+  } catch (error) {
+    const message = AlphaFirebase.friendlyError(error);
+    pending.resendSeconds = Math.max(
+      0,
+      Math.ceil(Number(error?.resendAfterSeconds || 0)),
+    );
+    updateEmailChangeCountdown();
+    emailChangeStatus(message, true);
+    if (showToast) toast(message, "error");
+    return false;
+  }
+}
+
+function showEmailChangeModal() {
+  const pending = state.pendingEmailChange;
+  if (!pending) return;
+  showModal({
+    title: "Verify new email",
+    body: `<div class="email-verify-box"><div class="verify-icon"><i class="fa-solid fa-envelope-circle-check"></i></div><p class="confirm-copy">Enter the 6-digit PIN code sent to<br><strong>${esc(pending.newEmail)}</strong>.</p><p id="emailChangeStatus" class="otp-send-status ${pending.deliveryError ? "error" : ""}">${esc(pending.deliveryMessage || `Sending PIN code from ${verificationSenderEmail()}...`)}</p><form id="emailChangeOtpForm"><div class="otp-inputs email-change-inputs">${Array.from({ length: 6 }, (_, i) => `<input class="otp-input email-change-otp-input" inputmode="numeric" maxlength="1" aria-label="Email PIN code digit ${i + 1}" />`).join("")}</div><p class="countdown" id="emailChangeCountdown">PIN code expires in <strong>${formatTimer(pending.seconds)}</strong></p><div id="emailChangeError" class="auth-error"></div></form><p class="demo-hint"><i class="fa-solid fa-circle-info"></i> Sender: <strong data-verification-sender>${esc(verificationSenderEmail())}</strong></p></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn btn-secondary" id="resendEmailChangeOtp" type="button" ${pending.resendSeconds > 0 ? "disabled" : ""}>Resend PIN Code</button><button class="btn" form="emailChangeOtpForm"><i class="fa-solid fa-shield-check"></i> Verify Email</button>`,
+  });
+  document.querySelector(".email-change-otp-input")?.focus();
+  startEmailChangeTimer();
+}
+
+async function beginEmailChangeVerification(options) {
+  const newEmail = normalizeEmail(options.newEmail);
+  if (!validEmail(newEmail)) {
+    toast("Please enter a valid new email address.", "error");
+    return false;
+  }
+  state.pendingEmailChange = {
+    ...options,
+    newEmail,
+    oldEmail: normalizeEmail(options.oldEmail),
+    challengeToken: "",
+    seconds: OTP_DURATION_SECONDS,
+    resendSeconds: 0,
+    deliveryMessage: `Sending PIN code from ${verificationSenderEmail()}...`,
+    deliveryError: false,
+  };
+  showEmailChangeModal();
+  await sendEmailChangeOtp();
+  return true;
+}
+
+function clearAccountVerification() {
+  clearInterval(accountVerificationOtpTimer);
+  accountVerificationOtpTimer = null;
+  state.pendingAccountVerification = null;
+}
+
+async function beginStaffAccountDeletion(accountId) {
+  const account = data.staff.find((staff) => String(staff.id) === String(accountId));
+  if (!account?.userId) {
+    toast("Reload the account list before deleting this account.", "error");
+    return;
+  }
+  if (account.userId === state.firebase?.uid || account.accountRole === "admin") {
+    toast("Administrator accounts and the account currently signed in cannot be deleted.", "error");
+    return;
+  }
+  if (!state.firebase?.idToken || !window.AlphaFirebase?.startStaffAccountDeletion) {
+    toast("The secure clinic account session is unavailable. Please sign in again and retry.", "error");
+    return;
+  }
+  try {
+    await renewSecureDesktopSession();
+    const result = await AlphaFirebase.startStaffAccountDeletion(
+      state.firebase.idToken,
+      account.userId,
+    );
+    state.pendingAccountDeletion = {
+      accountId: account.id,
+      challengeToken: result.challengeToken,
+      email: result.maskedEmail || "your administrator email",
+      name: account.name || "this account",
+      userId: account.userId,
+    };
+    showModal({
+      title: "Confirm account deletion",
+      body: `<div class="confirm-icon"><i class="fa-solid fa-triangle-exclamation"></i></div><p class="confirm-copy">Enter the 6-digit PIN code sent to <strong>${esc(state.pendingAccountDeletion.email)}</strong> to permanently delete <strong>${esc(state.pendingAccountDeletion.name)}</strong>.</p><form id="accountDeleteOtpForm"><div class="otp-inputs email-change-inputs">${Array.from({ length: 6 }, (_, index) => `<input class="otp-input account-delete-otp-input" inputmode="numeric" maxlength="1" aria-label="Deletion PIN code digit ${index + 1}" />`).join("")}</div><p id="accountDeleteError" class="auth-error" role="alert"></p></form>`,
+      footer: '<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn btn-danger" form="accountDeleteOtpForm"><i class="fa-solid fa-trash"></i> Delete Account</button>',
+    });
+  } catch (error) {
+    console.warn(error);
+    toast(AlphaFirebase.friendlyError(error), "error");
+  }
+}
+
+function accountVerificationStatus(message, isError = false) {
+  message = String(message || "").replace(/PIN code/gi, "OTP");
+  const pending = state.pendingAccountVerification;
+  if (pending) {
+    pending.deliveryMessage = message;
+    pending.deliveryError = isError;
+  }
+  const status = document.querySelector("#accountVerificationStatus");
+  if (status) {
+    status.textContent = message;
+    status.classList.toggle("error", isError);
+  }
+}
+
+function updateAccountVerificationCountdown() {
+  const pending = state.pendingAccountVerification;
+  if (!pending) return;
+  if (pending.expiresAt) pending.seconds = Math.max(0, Math.ceil((pending.expiresAt - Date.now()) / 1000));
+  if (pending.resendAt) pending.resendSeconds = Math.max(0, Math.ceil((pending.resendAt - Date.now()) / 1000));
+  const countdown = document.querySelector("#accountVerificationCountdown");
+  if (countdown) {
+    countdown.innerHTML = pending.seconds
+      ? `OTP expires in <strong>${formatTimer(pending.seconds)}</strong>`
+      : pending.challengeToken ? "OTP expired. Request a new code." : "";
+    countdown.classList.toggle("expiring", pending.seconds < 60);
+  }
+  const resend = document.querySelector("#resendAccountVerificationOtp");
+  if (resend) {
+    resend.disabled = Boolean(pending.busy) || pending.resendSeconds > 0;
+    resend.textContent = pending.resendSeconds
+      ? `Resend OTP (${formatTimer(pending.resendSeconds)})`
+      : "Resend OTP";
+  }
+  syncAccountVerificationControls();
+}
+
+function syncAccountVerificationControls() {
+  const pending = state.pendingAccountVerification, form = document.querySelector("#accountVerificationOtpForm");
+  if (!pending || !form) return;
+  const busy = Boolean(pending.busy);
+  const code = [...form.querySelectorAll(".account-verification-otp-input")].map(input => input.value).join("");
+  const submit = document.querySelector('[form="accountVerificationOtpForm"]');
+  if (submit) {
+    submit.disabled = busy || !pending.challengeToken || !pending.seconds || !/^\d{6}$/.test(code);
+    submit.textContent = pending.busy === "creating" ? "Creating account..." : pending.busy === "verifying" ? "Verifying..." : "Verify OTP";
+  }
+  form.setAttribute("aria-busy", String(busy));
+  form.querySelectorAll("input").forEach(input => { input.disabled = busy; });
+  const modal = form.closest(".modal");
+  modal?.querySelectorAll("[data-close-modal]").forEach(button => { button.disabled = ["verifying", "creating"].includes(pending.busy); });
+  const resend = document.querySelector("#resendAccountVerificationOtp");
+  if (resend) resend.disabled = busy || pending.resendSeconds > 0;
+}
+
+function startAccountVerificationTimer() {
+  clearInterval(accountVerificationOtpTimer);
+  accountVerificationOtpTimer = setInterval(() => {
+    const pending = state.pendingAccountVerification;
+    if (!pending || !document.querySelector("#accountVerificationOtpForm")) {
+      clearInterval(accountVerificationOtpTimer);
+      accountVerificationOtpTimer = null;
+      return;
+    }
+    if (!pending.expiresAt) pending.seconds = Math.max(0, pending.seconds - 1);
+    if (!pending.resendAt) pending.resendSeconds = Math.max(0, pending.resendSeconds - 1);
+    updateAccountVerificationCountdown();
+    if (!pending.seconds && !pending.resendSeconds) {
+      clearInterval(accountVerificationOtpTimer);
+      accountVerificationOtpTimer = null;
+    }
+  }, 1000);
+}
+
+async function sendAccountVerificationOtp() {
+  const pending = state.pendingAccountVerification;
+  if (!pending || pending.busy || pending.resendSeconds > 0) return false;
+  const isCurrent = () => state.pendingAccountVerification === pending && pending.owner === state.firebase?.uid;
+
+  if (
+    !state.firebase?.idToken ||
+    !window.AlphaFirebase?.startStaffAccountVerification
+  ) {
+    accountVerificationStatus(
+      "Secure account verification is unavailable. Sign in again and retry.",
+      true,
+    );
+    return false;
+  }
+
+  pending.busy = "sending";
+  pending.challengeToken = "";
+  pending.registrationToken = "";
+  pending.seconds = 0;
+  pending.expiresAt = 0;
+  document.querySelectorAll(".account-verification-otp-input").forEach(input => { input.value = ""; });
+  const inlineError = document.querySelector("#accountVerificationError");
+  if (inlineError) inlineError.textContent = "";
+  accountVerificationStatus("Sending OTP to the account email...");
+  syncAccountVerificationControls();
+  try {
+    await ensureFirebaseSession();
+    if (!isCurrent()) return false;
+    const result = await AlphaFirebase.startStaffAccountVerification(
+      state.firebase.idToken,
+      {
+        accountType: pending.formData.role,
+        email: pending.email,
+        name: pending.name,
+      },
+    );
+    if (!isCurrent()) return false;
+    rememberVerificationSender(result);
+    if (!result.challengeToken) throw new Error("The verification request could not be started. Please try again.");
+    pending.challengeToken = result.challengeToken;
+    const expiresAt = new Date(result.expiresAt).getTime();
+    pending.expiresAt = Number.isFinite(expiresAt) ? expiresAt : Date.now() + OTP_DURATION_SECONDS * 1000;
+    pending.resendSeconds = Math.max(
+      0,
+      Math.ceil(Number(result.resendAfterSeconds ?? OTP_RESEND_SECONDS)),
+    );
+    pending.resendAt = Date.now() + pending.resendSeconds * 1000;
+    accountVerificationStatus(
+      result.message || "OTP sent. Check your inbox or spam folder.",
+    );
+    updateAccountVerificationCountdown();
+    startAccountVerificationTimer();
+    return true;
+  } catch (error) {
+    if (!isCurrent()) return false;
+    const message = AlphaFirebase.friendlyError(error);
+    pending.resendSeconds = Math.max(
+      0,
+      Math.ceil(Number(error?.resendAfterSeconds || 0)),
+    );
+    pending.resendAt = Date.now() + pending.resendSeconds * 1000;
+    updateAccountVerificationCountdown();
+    accountVerificationStatus(message, true);
+    return false;
+  } finally {
+    if (isCurrent()) {
+      pending.busy = "";
+      updateAccountVerificationCountdown();
+      startAccountVerificationTimer();
+      if (pending.challengeToken) document.querySelector(".account-verification-otp-input")?.focus();
+    }
+  }
+}
+
+function showAccountVerificationModal() {
+  const pending = state.pendingAccountVerification;
+  if (!pending) return;
+  showModal({
+    title: "Verify account email",
+    className: "account-verification-modal",
+    body: `<div class="account-verification-content"><img class="account-verification-logo" src="${esc(authLogoSrc())}" alt="Alphastar Laboratory"><p class="account-verification-instruction">Enter the 6-digit OTP sent to</p><strong class="account-verification-email">${esc(pending.email)}</strong><p id="accountVerificationStatus" class="otp-send-status" role="status" aria-live="polite">Sending OTP...</p><form id="accountVerificationOtpForm" autocomplete="off"><div class="otp-inputs account-verification-inputs" role="group" aria-label="6-digit email OTP">${Array.from({ length: 6 }, (_, i) => `<input class="otp-input account-verification-otp-input" type="text" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="${i === 0 ? "one-time-code" : "off"}" aria-label="OTP digit ${i + 1}" aria-describedby="accountVerificationError" required>`).join("")}</div><p class="countdown" id="accountVerificationCountdown"></p><div id="accountVerificationError" class="auth-error" role="alert"></div></form><p class="account-verification-sender">Sender: <span data-verification-sender>${esc(verificationSenderEmail())}</span></p></div>`,
+    footer: '<button class="btn" type="submit" form="accountVerificationOtpForm" disabled>Verify OTP</button><button class="btn btn-secondary" id="resendAccountVerificationOtp" type="button">Resend OTP</button><button class="account-verification-cancel" type="button" data-close-modal>Cancel</button>',
+  });
+  syncAccountVerificationControls();
+  startAccountVerificationTimer();
+  trapClinicAccountDialogFocus();
+}
+
+async function beginAccountCreationVerification({ formData, email, name }) {
+  if (state.pendingAccountVerification) return false;
+  if (state.role !== "admin" || !state.firebase?.uid) { toast("Only an administrator can add clinic accounts.", "error"); return false; }
+  const normalizedEmail = normalizeEmail(email);
+  if (!validEmail(normalizedEmail)) {
+    toast("Please enter a valid staff email address.", "error");
+    return false;
+  }
+  state.pendingAccountVerification = {
+    owner: state.firebase.uid,
+    email: normalizedEmail,
+    name: String(name || "").trim(),
+    formData: cleanStaffFormData(formData),
+    challengeToken: "",
+    seconds: 0,
+    resendSeconds: 0,
+    deliveryMessage: "Sending OTP...",
+    deliveryError: false,
+  };
+  showAccountVerificationModal();
+  await sendAccountVerificationOtp();
+  return true;
+}
+
+async function submitAccountCreationOtp(formElement) {
+  const pending = state.pendingAccountVerification;
+  if (!pending || pending.busy) return false;
+  const isCurrent = () => state.pendingAccountVerification === pending && pending.owner === state.firebase?.uid && formElement.isConnected && state.screen === "app";
+  if (!isCurrent()) return false;
+  updateAccountVerificationCountdown();
+  const error = formElement.querySelector("#accountVerificationError");
+  const code = [...formElement.querySelectorAll(".account-verification-otp-input")].map(input => input.value).join("");
+  if (!pending.challengeToken || !pending.seconds) { error.textContent = "Request a new OTP before continuing."; return false; }
+  if (!/^\d{6}$/.test(code)) { error.textContent = "Enter the complete 6-digit OTP."; return false; }
+  pending.busy = "verifying";
+  error.textContent = "";
+  syncAccountVerificationControls();
+  try {
+    await ensureFirebaseSession();
+    if (!isCurrent()) return false;
+    const verified = await AlphaFirebase.verifyStaffAccountVerification(state.firebase.idToken, {
+      challengeToken: pending.challengeToken, code, email: pending.email,
+    });
+    if (!isCurrent()) return false;
+    if (!verified.registrationToken) throw new Error("The email verification could not be completed. Request a new OTP.");
+    pending.registrationToken = verified.registrationToken;
+    pending.busy = "creating";
+    syncAccountVerificationControls();
+    let createError;
+    const created = await createClinicAccount(pending.formData, pending.registrationToken, { onError: cause => { createError = cause; } });
+    if (!created && isCurrent()) {
+      // A proof is single-use; a failed/uncertain create must not silently replay it.
+      pending.registrationToken = pending.challengeToken = "";
+      pending.seconds = pending.expiresAt = 0;
+      formElement.querySelectorAll("input").forEach(input => { input.value = ""; });
+      error.textContent = `${String(createError?.message || "The account could not be created.").replace(/PIN code/gi, "OTP")} Request a new OTP before retrying.`;
+    }
+    return created;
+  } catch (cause) {
+    if (isCurrent()) error.textContent = AlphaFirebase.friendlyError(cause).replace(/PIN code/gi, "OTP");
+    return false;
+  } finally {
+    if (isCurrent()) { pending.busy = ""; updateAccountVerificationCountdown(); }
+  }
+}
+
+function showClinicAccountCreatedModal(account, formData) {
+  const type = clinicAccountTypeLabel(account || { accountType: formData.role });
+  showModal({ title: "Congrats!", className: "account-created-modal",
+    body: `<p class="account-created-copy">The Alphastar account was successfully created as <strong>${esc(type)}</strong>.</p><p class="account-created-identity"><strong>${esc(account?.fullName || formData.name)}</strong><span>${esc(account?.email || formData.email)}</span>${account?.publicId ? `<span>${esc(account.publicId)}</span>` : ""}</p>`,
+    footer: '<button class="btn" type="button" data-close-modal>OK</button>',
+  });
+  trapClinicAccountDialogFocus();
+}
+
+function trapClinicAccountDialogFocus() {
+  const modal = document.querySelector(".account-verification-modal, .account-created-modal");
+  modal?.addEventListener("keydown", event => {
+    if (event.key !== "Tab") return;
+    const controls = [...modal.querySelectorAll("input:not([disabled]), button:not([disabled])")].filter(control => control.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
+      event.preventDefault(); (event.shiftKey ? last : first)?.focus();
+    }
+  });
+}
+
+function recordEmailChangeLog({ targetType, targetId, targetName, oldEmail, newEmail }) {
+  const createdAt = new Date().toISOString();
+  const actor = activeProfile();
+  data.auditLogs ||= [];
+  data.auditLogs.push({
+    id: `LOG-${Date.now()}`,
+    type: "email_verified_changed",
+    action: "update",
+    actorName: actor?.name || state.firebase?.name || "Alpha Star User",
+    actorEmail: actor?.email || state.firebase?.email || "",
+    actorRole: state.role,
+    source: "desktop",
+    targetCollection: targetType === "staff" ? "staff" : "users",
+    targetId: targetId || state.firebase?.uid || "current-user",
+    summary: `${targetName || cap(targetType)} email changed from ${oldEmail || "none"} to ${newEmail}.`,
+    details: {
+      oldEmail,
+      newEmail,
+      targetType,
+      verifiedByEmailOtp: true,
+    },
+    createdAt,
+  });
+  data.notifications ||= [];
+  data.notifications.push({
+    id: `NOTIF-${Date.now()}`,
+    type: "system",
+    title: "Verified email change",
+    message: `${targetName || cap(targetType)} email was verified and updated.`,
+    read: state.role !== "admin",
+    refCollection: targetType === "staff" ? "staff" : "users",
+    refId: targetId || state.firebase?.uid || "current-user",
+    createdAt,
+  });
+}
+
+async function updateCurrentFirebaseEmail(newEmail, displayName = "") {
+  if (!state.firebase?.idToken) {
+    return true;
+  }
+
+  const nextSession = {
+    ...state.firebase,
+    email: newEmail,
+    name: displayName || state.firebase.name,
+  };
+
+  persistFirebaseSession(nextSession);
+
+  if (window.AlphaFirebase?.updateUserProfileEmail && nextSession.uid) {
+    try {
+      await AlphaFirebase.updateUserProfileEmail(
+        nextSession.uid,
+        nextSession.idToken || state.firebase.idToken,
+        newEmail,
+        displayName,
+      );
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+  return true;
+}
+
+function cleanStaffFormData(raw = {}) {
+  return {
+    ...raw,
+    name: String(raw.name || "").trim(),
+    email: normalizeEmail(raw.email),
+    contact: String(raw.contact || "").trim(),
+    role: String(raw.role || "").trim(),
+    schedule: String(raw.schedule || "").trim(),
+    status: String(raw.status || "active").trim() || "active",
+    username: raw.username ? String(raw.username).trim() : raw.username,
+    // Passwords must stay exactly as the administrator entered them. Do not
+    // trim or normalize them because that would silently change credentials.
+    password: typeof raw.password === "string" ? raw.password : "",
+    confirmPassword:
+      typeof raw.confirmPassword === "string" ? raw.confirmPassword : "",
+  };
+}
+
+async function createClinicAccount(formData, registrationToken = "", { onError } = {}) {
+  const fd = cleanStaffFormData(formData);
+  const owner = state.firebase?.uid;
+  if (!state.firebase?.idToken || !window.AlphaFirebase?.createStaffAccount) {
+    toast(
+      "The secure clinic account session is unavailable. Please sign in again and retry.",
+      "error",
+    );
+    return false;
+  }
+
+  if (!registrationToken) { toast("Verify the new account's email OTP before creating the account.", "error"); return false; }
+
+  if (!fd.password || fd.password.length < 8 || fd.password.length > 128) {
+    toast("Enter a password with 8–128 characters.", "error");
+    return false;
+  }
+  if (fd.password !== fd.confirmPassword) {
+    toast("Passwords do not match.", "error");
+    return false;
+  }
+
+  if (!/^\d{6}$/.test(fd.pin || "") || fd.pin !== fd.confirmPin) {
+    toast("Create and confirm the same 6-digit PIN.", "error");
+    return false;
+  }
+
+  try {
+    await ensureFirebaseSession();
+    if (owner !== state.firebase?.uid) return false;
+    const result = await AlphaFirebase.createStaffAccount(
+      state.firebase.idToken,
+      {
+        accountType: fd.role,
+        pin: fd.pin,
+        confirmPin: fd.confirmPin,
+        contact: fd.contact,
+        email: fd.email,
+        jobTitle: clinicJobTitleForAccountType(fd.role),
+        name: fd.name,
+        password: fd.password,
+        schedule: fd.schedule,
+        registrationToken,
+      },
+    );
+    if (owner !== state.firebase?.uid) return false;
+    const createdAccountId =
+      result?.account?.publicId || result?.account?.staff?.publicId || "";
+    const confirmationEmailSent = result?.account?.confirmationEmailSent === true;
+    const accountLabel = createdAccountId || "The account";
+    const successMessage = confirmationEmailSent
+      ? `${accountLabel} created successfully. A Staff Portal confirmation email was sent to ${fd.email}.`
+      : `${accountLabel} created successfully, but the confirmation email could not be sent. The account can still sign in with the password and PIN set by the administrator.`;
+
+    const formElement = document.querySelector("#staffForm");
+    formElement?.reset();
+    if (formElement) clearFormDraft(formElement);
+    state.subview = "list";
+    state.selectedId = null;
+    state.formDirty = false;
+    state.filter = "all";
+    state.accountTypeFilter = "all";
+    state.search = "";
+    const refreshed = await loadFirebaseData({
+      renderAfter: false,
+      silent: true,
+    });
+    // A refresh may have started before creation. Keep the server-confirmed
+    // record visible even when that otherwise successful refresh is stale.
+    rememberCreatedClinicAccount(result.account, fd);
+    save({ sync: false });
+    if (refreshed) setSyncStatus("live", "Account saved");
+    toast(
+      successMessage,
+      "success",
+      confirmationEmailSent ? "Account created" : "Account saved",
+    );
+    render();
+    if (state.pendingAccountVerification) state.pendingAccountVerification.busy = "";
+    closeModal({ preserveDraft: false });
+    showClinicAccountCreatedModal(result.account, fd);
+    return true;
+  } catch (createError) {
+    console.warn(createError);
+    if (onError) onError(createError); else toast(AlphaFirebase.friendlyError(createError), "error");
+    return false;
+  }
+}
+
+function rememberCreatedClinicAccount(account = {}, formData = {}) {
+  const profile = account.staff || {};
+  const accountId = account.publicId || profile.publicId || "";
+  const userId = account.userId || profile.userId || "";
+  if (!accountId || !userId) return;
+  const accountType = profile.accountType || formData.role;
+  const record = {
+    ...profile,
+    accountId,
+    accountRole: account.role || (clinicAccountTypeLabel({ accountType }) === "Admin" ? "admin" : "staff"),
+    accountType,
+    active: account.accountStatus !== "inactive",
+    contact: profile.contact ?? formData.contact ?? "",
+    email: account.email || profile.email || formData.email || "",
+    id: accountId,
+    name: profile.name || account.fullName || formData.name || "",
+    photoURL: profile.photoURL || "",
+    role: profile.jobTitle || clinicJobTitleForAccountType(accountType),
+    schedule: profile.schedule ?? formData.schedule ?? "",
+    status: account.accountStatus === "inactive" ? "inactive" : "active",
+    userId,
+  };
+  const existing = data.staff.find((staff) => staff.userId === userId || staff.id === accountId);
+  if (existing) Object.assign(existing, record);
+  else data.staff.push(record);
+}
+
+async function applyStaffFormData(
+  formData,
+  { selectedId = state.selectedId, emailVerified = false, oldEmail = "" } = {},
+) {
+  const fd = cleanStaffFormData(formData);
+  const activeFormElement = document.querySelector("#staffForm");
+  const found = data.staff.find((staff) => staff.id === selectedId);
+
+  const passwordError = clinicAccountPasswordError(fd.password, fd.confirmPassword);
+  if (passwordError) {
+    toast(passwordError, "error");
+    return;
+  }
+
+  if (!found) {
+    toast("Reload the staff account before editing it.", "error");
+    return;
+  }
+
+  if (didEmailChange(found.email, fd.email)) {
+    toast("The sign-in email cannot be changed from account management. Reload this account's saved details.", "error");
+    return;
+  }
+
+  if (found.userId === state.firebase?.uid && emailVerified) {
+    await updateCurrentFirebaseEmail(fd.email, fd.name);
+  }
+
+  if (emailVerified) {
+    recordEmailChangeLog({
+      targetType: "staff",
+      targetId: found.id,
+      targetName: fd.name,
+      oldEmail,
+      newEmail: fd.email,
+    });
+  }
+
+  if (
+    !found.userId ||
+    !state.firebase?.idToken ||
+    !window.AlphaFirebase?.updateStaffAccount
+  ) {
+    toast(
+      "The secure clinic account session is unavailable. Please reload and try again.",
+      "error",
+    );
+    return;
+  }
+
+  try {
+    await renewSecureDesktopSession();
+    const accountType = clinicAccountTypeLabel(found);
+    const result = await AlphaFirebase.updateStaffAccount(
+      state.firebase.idToken,
+      found.userId,
+      {
+        address: found.address || "",
+        contact: fd.contact,
+        jobTitle: clinicJobTitleForAccountType(accountType),
+        name: fd.name,
+        photoURL: found.photoURL || "",
+        status: fd.status,
+        ...(fd.password ? { password: fd.password } : {}),
+      },
+    );
+    const savedProfile = result?.profile || {};
+    Object.assign(found, {
+      accountId:
+        savedProfile.publicId ||
+        savedProfile.accountId ||
+        savedProfile.adminId ||
+        savedProfile.doctorId ||
+        savedProfile.nurseId ||
+        savedProfile.staffId ||
+        found.accountId ||
+        found.id,
+      address: savedProfile.address ?? found.address ?? "",
+      contact: savedProfile.contact ?? fd.contact,
+      email: result?.user?.email || savedProfile.email || (emailVerified ? fd.email : found.email),
+      name: savedProfile.name ?? fd.name,
+      photoURL: savedProfile.photoURL ?? found.photoURL ?? "",
+      role: savedProfile.jobTitle ?? found.role,
+      accountType: savedProfile.accountType ?? found.accountType,
+      accountRole: savedProfile.role ?? found.accountRole,
+      schedule: savedProfile.schedule ?? found.schedule ?? "",
+      status:
+        savedProfile.status === "inactive" || savedProfile.active === false
+          ? "inactive"
+          : fd.status,
+    });
+    save({ sync: false });
+    setSyncStatus("live", "Account saved");
+  } catch (error) {
+    console.warn(error);
+    toast(AlphaFirebase.friendlyError(error), "error");
+    return;
+  }
+
+  if (activeFormElement) clearFormDraft(activeFormElement);
+  state.subview = "list";
+  state.formDirty = false;
+  toast(
+    emailVerified
+      ? "New email verified and saved."
+      : "Clinic account updated and saved.",
+  );
+  render();
+  scheduleRealtimePoll(250);
+}
+
+function clinicAccountEditSecurityNames(section) {
+  return section === "password" ? ["password", "confirmPassword"] : ["currentPin", "pin", "confirmPin"];
+}
+function resetClinicAccountEditConfirmation(form, section) {
+  if (!form || !["password", "pin"].includes(section)) return;
+  if (form.accountEditConfirmations) delete form.accountEditConfirmations[section];
+  const panel = form.querySelector('[data-account-section="' + section + '"]');
+  const button = panel?.querySelector("[data-account-edit-confirm]");
+  if (!button) return;
+  panel.dataset.confirmed = "false";
+  button.innerHTML = "Confirm"; button.classList.remove("confirmed");
+  button.setAttribute("aria-pressed", "false");
+  button.disabled = Boolean(form.dataset.accountSaveBusy);
+  button.setAttribute("aria-label", section === "password" ? "Confirm password change" : "Confirm account PIN");
+  const status = panel.querySelector("[data-account-edit-status]");
+  if (status) { status.textContent = ""; status.classList.remove("success", "error"); }
+}
+function syncClinicAccountEditSaveState(form) {
+  if (!form || form.classList.contains("account-create-form")) return false;
+  const account = data.staff.find(item => item.id === state.selectedId);
+  const values = cleanStaffFormData(Object.fromEntries(new FormData(form)));
+  const dirty = Boolean(account && (values.name !== account.name || values.contact !== account.contact ||
+    ["password", "pin"].some(section => clinicAccountEditSecurityNames(section).some(name => values[name]))));
+  const button = form.querySelector("[data-account-edit-save]");
+  if (button) { button.disabled = Boolean(form.dataset.accountSaveBusy) || !dirty; button.setAttribute("aria-disabled", String(button.disabled)); }
+  state.formDirty = dirty;
+  return dirty;
+}
+function confirmClinicAccountEditSection(form, section) {
+  if (!form?.isConnected || form.dataset.accountSaveBusy || form.classList.contains("account-create-form") || state.role !== "admin" || !["password", "pin"].includes(section)) return false;
+  const account = data.staff.find(item => item.id === state.selectedId);
+  if (!account?.userId || !state.firebase?.uid) return false;
+  resetClinicAccountEditConfirmation(form, section);
+  const values = cleanStaffFormData(Object.fromEntries(new FormData(form)));
+  const error = section === "password" ? clinicAccountPasswordError(values.password, values.confirmPassword, { required: true }) :
+    !/^\d{6}$/.test(values.currentPin || "") ? "Enter your current 6-digit administrator PIN." : clinicAccountCreationSectionError("pin", values);
+  const panel = form.querySelector('[data-account-section="' + section + '"]'), status = panel.querySelector("[data-account-edit-status]");
+  if (error) { status.textContent = error; status.classList.add("error"); toast(error, "error"); return false; }
+  // Local requirement checks only. Backend PIN authorization still happens on Save.
+  form.accountEditConfirmations ||= {};
+  form.accountEditConfirmations[section] = { owner: state.firebase.uid, target: account.userId,
+    values: clinicAccountEditSecurityNames(section).map(name => values[name]) };
+  panel.dataset.confirmed = "true";
+  const button = panel.querySelector("[data-account-edit-confirm]");
+  button.innerHTML = '<svg class="profile-confirm-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg> Verified';
+  button.classList.add("confirmed"); button.setAttribute("aria-pressed", "true"); button.disabled = true;
+  button.setAttribute("aria-label", (section === "password" ? "Password requirements" : "PIN requirements") + " verified. Not saved yet.");
+  status.textContent = "Requirements verified. Click Save Changes to apply."; status.classList.add("success");
+  syncClinicAccountEditSaveState(form);
+  return true;
+}
+async function submitClinicAccountEditSection(form, section = "details") {
+  if (section !== "details") return confirmClinicAccountEditSection(form, section);
+  if (!form?.isConnected || form.dataset.accountSaveBusy || form.classList.contains("account-create-form") || state.role !== "admin") return false;
+  if (!syncClinicAccountEditSaveState(form)) return false;
+  const account = data.staff.find(item => item.id === state.selectedId), owner = state.firebase?.uid;
+  const target = account?.userId, selected = state.selectedId, generation = state.syncGeneration || 0;
+  const sameAccount = () => Boolean(owner && state.firebase?.uid === owner && state.role === "admin" && (state.syncGeneration || 0) === generation);
+  const currentForm = () => sameAccount() && state.selectedId === selected && account.userId === target && form.isConnected;
+  if (!target || !owner || !state.firebase?.idToken) { toast("The secure clinic account session is unavailable. Please reload and try again.", "error"); return false; }
+  const values = cleanStaffFormData(Object.fromEntries(new FormData(form)));
+  for (const name of ["name", "email", "contact"]) if (!form.elements.namedItem(name).reportValidity()) return false;
+  if (!values.name || !validEmail(values.email) || !values.contact || didEmailChange(account.email, values.email)) {
+    toast("Complete the personal details without changing the registered sign-in email.", "error"); return false;
+  }
+  const sections = ["pin", "password"].filter(key => clinicAccountEditSecurityNames(key).some(name => values[name]));
+  for (const key of sections) {
+    const checked = form.accountEditConfirmations?.[key];
+    if (!checked || checked.owner !== owner || checked.target !== target || !clinicAccountEditSecurityNames(key).every((name, index) => checked.values[index] === values[name])) {
+      resetClinicAccountEditConfirmation(form, key);
+      toast("Confirm " + (key === "password" ? "Change Password" : "Account PIN") + " before saving.", "error");
+      form.querySelector('[data-account-edit-confirm="' + key + '"]').focus({ preventScroll: true });
+      return false;
+    }
+  }
+  const controls = [...form.querySelectorAll("input,select,button")].map(control => ({ control, disabled: control.disabled }));
+  const button = form.querySelector("[data-account-edit-save]"), completed = [];
+  form.dataset.accountSaveBusy = "true"; form.setAttribute("aria-busy", "true");
+  controls.forEach(({ control }) => { control.disabled = true; }); button.textContent = "Saving...";
+  const clearSection = key => {
+    for (const name of clinicAccountEditSecurityNames(key)) {
+      const input = form.elements.namedItem(name); input.value = ""; input.type = "password";
+      const eye = input.parentElement.querySelector("[data-toggle-password]");
+      if (eye) { eye.setAttribute("aria-pressed", "false"); eye.setAttribute("aria-label", key === "pin" ? "Show PIN" : "Show password"); eye.innerHTML = desktopResetIcon("eye"); }
+    }
+    resetClinicAccountEditConfirmation(form, key);
+    if (key === "password") updateClinicAccountPasswordRules(form);
+  };
+  try {
+    await renewSecureDesktopSession();
+    if (!currentForm()) return false;
+    if (sections.includes("pin")) {
+      await AlphaFirebase.resetStaffAccountPin(state.firebase.idToken, target, values.currentPin, values.pin, values.confirmPin);
+      if (!sameAccount()) return false;
+      completed.push("Account PIN"); clearSection("pin");
+    }
+    if (sections.includes("password")) {
+      if (!currentForm()) return false;
+      await AlphaFirebase.updateStaffAccount(state.firebase.idToken, target, { password: values.password });
+      if (!sameAccount()) return false;
+      completed.push("Password"); clearSection("password");
+    }
+    if (!currentForm()) return false;
+    if (values.name !== account.name || values.contact !== account.contact) {
+      const result = await AlphaFirebase.updateStaffAccount(state.firebase.idToken, target, { name: values.name, contact: values.contact });
+      if (!sameAccount()) return false;
+      const saved = result?.profile || {};
+      account.name = saved.name ?? saved.fullName ?? values.name;
+      account.contact = saved.contact ?? saved.contactNumber ?? values.contact;
+      if (target === owner) Object.assign(activeProfile(), { name: account.name, contact: account.contact });
+      save({ sync: false }); completed.push("Personal information");
+      if (currentForm()) {
+        const identity = form.querySelector(".account-edit-summary");
+        if (identity?.querySelector("h3")) identity.querySelector("h3").textContent = account.name;
+        if (identity?.querySelector(".avatar")) identity.querySelector(".avatar").textContent = profileInitials(account.name) || "?";
+      }
+    }
+    if (!currentForm()) return false;
+    clearFormDraft(form);
+    toast("Your changes were saved."); scheduleRealtimePoll(250);
+    return true;
+  } catch (error) {
+    if (sameAccount()) toast((completed.length ? completed.join(" and ") + " saved. Remaining changes were not saved: " : "") + AlphaFirebase.friendlyError(error), "error");
+    return false;
+  } finally {
+    delete form.dataset.accountSaveBusy; form.removeAttribute("aria-busy");
+    controls.forEach(({ control, disabled }) => { control.disabled = disabled; });
+    button.textContent = "Save Changes";
+    if (currentForm()) {
+      for (const key of ["password", "pin"]) form.querySelector('[data-account-edit-confirm="' + key + '"]').disabled = Boolean(form.accountEditConfirmations?.[key]);
+      syncClinicAccountEditSaveState(form);
+      if (state.formDirty) saveFormDraft(form); else clearFormDraft(form);
+    }
+  }
+}
+
+function profilePasswordError(form) {
+  if (!(form.newPassword || form.confirmPassword || form.currentPassword)) {
+    return "";
+  }
+  if (!form.currentPassword || !form.newPassword || !form.confirmPassword)
+    return "Complete all three password fields.";
+  if (String(form.newPassword || "").length < 8)
+    return "The new password must contain at least 8 characters.";
+  if (!/[0-9]/.test(form.newPassword))
+    return "The new password must contain at least one number.";
+  if (!/[a-z]/.test(form.newPassword) || !/[A-Z]/.test(form.newPassword))
+    return "The new password must contain uppercase and lowercase letters.";
+  if (!/[^A-Za-z0-9]/.test(form.newPassword))
+    return "The new password must contain at least one special character.";
+  if (form.newPassword !== form.confirmPassword)
+    return "New password and confirmation do not match.";
+  return "";
+}
+
+function updateProfilePasswordRules(formElement = document.querySelector("#profileForm")) {
+  if (!formElement) return;
+  const password = formElement.querySelector("#profileNewPassword")?.value || "";
+  for (const rule of desktopResetPasswordRules(password)) {
+    const row = formElement.querySelector(`[data-profile-password-rule="${rule.id}"]`);
+    row?.classList.toggle("met", rule.met);
+    row?.setAttribute("aria-label", rule.label + (rule.met ? ": met" : ": not met"));
+    const dot = row?.querySelector(".reset-rule-dot");
+    if (dot) dot.textContent = rule.met ? "✓" : "";
+  }
+}
+
+function updateClinicAccountPasswordRules(formElement = document.querySelector("#staffForm")) {
+  if (!formElement) return;
+  const password = formElement.querySelector("#clinicAccountPassword")?.value || "";
+  for (const rule of desktopResetPasswordRules(password)) {
+    const row = formElement.querySelector(`[data-account-password-rule="${rule.id}"]`);
+    row?.classList.toggle("met", rule.met);
+    row?.setAttribute("aria-label", rule.label + (rule.met ? ": met" : ": not met"));
+    const dot = row?.querySelector(".reset-rule-dot");
+    if (dot) dot.textContent = rule.met ? "✓" : "";
+  }
+}
+
+function clinicAccountCreationSectionError(section, values = {}) {
+  if (section === "password") {
+    return clinicAccountPasswordError(values.password, values.confirmPassword, { required: true });
+  }
+  if (section === "pin") {
+    const pin = String(values.pin || "");
+    const confirmation = String(values.confirmPin || "");
+    if (!/^\d{6}$/.test(pin) || !/^\d{6}$/.test(confirmation)) {
+      return "Create and confirm a 6-digit PIN.";
+    }
+    if (pin !== confirmation) return "PINs do not match.";
+    return "";
+  }
+  return "This section cannot be confirmed.";
+}
+
+function syncClinicAccountCreationControls(formElement = document.querySelector("#staffForm")) {
+  if (!formElement?.classList.contains("account-create-form")) return false;
+  for (const section of ["password", "pin"]) {
+    const panel = formElement.querySelector(`[data-account-section="${section}"]`);
+    const button = panel?.querySelector(`[data-account-create-confirm="${section}"]`);
+    const confirmed = panel?.dataset.confirmed === "true";
+    if (!button) continue;
+    button.disabled = confirmed;
+    button.classList.toggle("confirmed", confirmed);
+    button.setAttribute("aria-pressed", String(confirmed));
+    button.innerHTML = confirmed
+      ? '<i class="fa-solid fa-check" aria-hidden="true"></i> Confirmed'
+      : "Confirm";
+  }
+  const ready = ["password", "pin"].every(
+    (section) => formElement.querySelector(`[data-account-section="${section}"]`)?.dataset.confirmed === "true",
+  );
+  const submit = formElement.querySelector("[data-account-create-submit]");
+  if (submit) {
+    submit.disabled = !ready;
+    submit.setAttribute("aria-disabled", String(!ready));
+  }
+  return ready;
+}
+
+function resetClinicAccountCreationConfirmation(formElement, section) {
+  if (!formElement?.classList.contains("account-create-form")) return;
+  const panel = formElement.querySelector(`[data-account-section="${section}"]`);
+  if (!panel) return;
+  panel.dataset.confirmed = "false";
+  const status = panel.querySelector(`[data-account-confirm-status="${section}"]`);
+  if (status) {
+    status.textContent = "";
+    status.classList.remove("success", "error");
+  }
+  syncClinicAccountCreationControls(formElement);
+}
+
+function confirmClinicAccountCreationSection(formElement, section) {
+  if (!formElement?.classList.contains("account-create-form")) return false;
+  const panel = formElement.querySelector(`[data-account-section="${section}"]`);
+  const status = panel?.querySelector(`[data-account-confirm-status="${section}"]`);
+  if (!panel || !status) return false;
+  const values = Object.fromEntries(new FormData(formElement));
+  const error = clinicAccountCreationSectionError(section, values);
+  if (error) {
+    panel.dataset.confirmed = "false";
+    status.textContent = error;
+    status.classList.remove("success");
+    status.classList.add("error");
+    syncClinicAccountCreationControls(formElement);
+    toast(error, "error");
+    return false;
+  }
+  panel.dataset.confirmed = "true";
+  status.textContent = section === "password"
+    ? "Password requirements are met and both passwords match."
+    : "The 6-digit PINs match.";
+  status.classList.remove("error");
+  status.classList.add("success");
+  syncClinicAccountCreationControls(formElement);
+  return true;
+}
+
+function profileFormValues(formElement = document.querySelector("#profileForm")) {
+  if (!formElement) return null;
+  const values = Object.fromEntries(new FormData(formElement));
+  values.name = String(values.name || "").trim();
+  values.email = normalizeEmail(values.email);
+  values.contact = String(values.contact || "").trim();
+  values.address = String(values.address || "").trim();
+  return values;
+}
+
+function syncProfileSaveState(formElement = document.querySelector("#profileForm")) {
+  if (!formElement) return false;
+  const button = formElement.querySelector("[data-profile-save]");
+  // Disabled inputs are omitted by FormData; keep the saved dirty state while busy.
+  if (formElement.dataset.profileBusy) {
+    if (button) { button.disabled = true; button.setAttribute("aria-disabled", "true"); }
+    return false;
+  }
+  const values = profileFormValues(formElement);
+  const changed = profileSaveSignature(values) !== profileSaveSignature(activeProfile()) ||
+    ["password", "pin"].some(section => profileSecurityNames(section).some(name => Boolean(values[name])));
+  state.formDirty = changed;
+  if (button) { button.disabled = !changed; button.setAttribute("aria-disabled", String(!changed)); }
+  return changed;
+}
+
+function profileSecurityNames(section) {
+  return section === "password" ? ["currentPassword", "newPassword", "confirmPassword"] : ["currentPin", "pin", "confirmPin"];
+}
+
+function profileSecurityError(section, values) {
+  if (section === "password") {
+    return !(values.currentPassword || values.newPassword || values.confirmPassword)
+      ? "Complete all three password fields." : profilePasswordError(values);
+  }
+  if (!/^\d{6}$/.test(values.pin || "") || values.pin !== values.confirmPin) return "Create and confirm the same 6-digit PIN.";
+  if ((state.pinConfigured || values.currentPin) && !/^\d{6}$/.test(values.currentPin || "")) return "Enter your current 6-digit PIN.";
+  return "";
+}
+
+function resetProfileConfirmation(formElement, section) {
+  if (!formElement || !["password", "pin"].includes(section)) return;
+  const panel = formElement.querySelector(`[data-profile-section="${section}"]`);
+  const button = panel?.querySelector("[data-profile-action]");
+  if (!panel || !button) return;
+  if (formElement.profileConfirmations) delete formElement.profileConfirmations[section];
+  panel.dataset.confirmed = "false";
+  button.innerHTML = "Confirm";
+  button.classList.remove("confirmed");
+  button.setAttribute("aria-pressed", "false");
+  button.disabled = Boolean(formElement.dataset.profileBusy);
+  button.setAttribute("aria-label", section === "password" ? "Confirm password change" : "Confirm account PIN");
+  const status = panel.querySelector("[data-profile-confirm-status]");
+  if (status) { status.textContent = ""; status.classList.remove("success", "error"); }
+}
+
+// Confirm checks staged values; the backend authorizes credentials only on Save Changes.
+function confirmProfileSection(formElement, section) {
+  if (!formElement || formElement.dataset.profileBusy || !["password", "pin"].includes(section)) return false;
+  const panel = formElement.querySelector(`[data-profile-section="${section}"]`);
+  const button = panel?.querySelector("[data-profile-action]");
+  if (!button) return false;
+  resetProfileConfirmation(formElement, section);
+  const values = profileFormValues(formElement), error = profileSecurityError(section, values);
+  const status = panel.querySelector("[data-profile-confirm-status]");
+  if (error) {
+    status.textContent = error; status.classList.add("error");
+    toast(error, "error");
+    return false;
+  }
+  // Keep confirmation only in this form's memory, never in drafts or browser storage.
+  formElement.profileConfirmations ||= {};
+  formElement.profileConfirmations[section] = { owner: state.firebase?.uid, values: profileSecurityNames(section).map(name => values[name]) };
+  panel.dataset.confirmed = "true";
+  button.innerHTML = '<svg class="profile-confirm-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg> Verified';
+  button.classList.add("confirmed");
+  button.setAttribute("aria-pressed", "true");
+  button.disabled = true;
+  button.setAttribute("aria-label", (section === "password" ? "Password requirements" : "PIN requirements") + " verified. Not saved yet.");
+  status.textContent = "Requirements verified. Click Save Changes to apply.";
+  status.classList.add("success");
+  syncProfileSaveState(formElement);
+  return true;
+}
+
+function cancelProfileChanges(formElement) {
+  if (!formElement || formElement.dataset.profileBusy) return false;
+  clearTimeout(formDraftSaveTimer);
+  clearTimeout(profileAutoSaveTimer); profileAutoSaveTimer = null;
+  clearFormDraft(formElement);
+  const profile = activeProfile();
+  for (const name of ["name", "email", "contact", "address"]) formElement.elements.namedItem(name).value = profile[name] || "";
+  for (const section of ["password", "pin"]) {
+    for (const name of profileSecurityNames(section)) formElement.elements.namedItem(name).value = "";
+    resetProfileConfirmation(formElement, section);
+  }
+  for (const button of formElement.querySelectorAll("[data-toggle-password]")) {
+    button.closest(".input-wrap").querySelector("input").type = "password";
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", `Show ${button.dataset.toggleLabel || "password"}`);
+    button.innerHTML = desktopResetIcon("eye");
+  }
+  updateProfilePasswordRules(formElement);
+  syncProfileSaveState(formElement);
+  return true;
+}
+
+async function submitProfileChanges(formElement) {
+  if (!formElement || formElement.dataset.profileBusy) return false;
+  if (!syncProfileSaveState(formElement)) return false;
+  const values = profileFormValues(formElement), profile = activeProfile();
+  const owner = state.firebase?.uid;
+  const sameAccount = () => Boolean(owner && state.firebase?.uid === owner);
+  const currentForm = () => sameAccount() && formElement.isConnected;
+  if (!owner || !state.firebase?.idToken) {
+    toast("Your secure profile session is unavailable. Please sign in again.", "error");
+    return false;
+  }
+  for (const name of ["name", "email", "contact", "address"]) {
+    if (!formElement.elements.namedItem(name).reportValidity()) return false;
+  }
+  if (!profileValuesAreComplete(values)) { toast("Please complete your profile information.", "error"); return false; }
+  if (didEmailChange(profile.email, values.email)) {
+    toast("The sign-in email stays linked to this registered account. Reload your saved profile before continuing.", "error");
+    return false;
+  }
+  const securitySections = ["pin", "password"].filter(section => profileSecurityNames(section).some(name => values[name]));
+  for (const section of securitySections) {
+    const error = profileSecurityError(section, values);
+    if (error) { toast(error, "error"); return false; }
+    const confirmed = formElement.profileConfirmations?.[section];
+    if (!confirmed || confirmed.owner !== owner || !profileSecurityNames(section).every((name, index) => confirmed.values[index] === values[name])) {
+      resetProfileConfirmation(formElement, section);
+      toast(`Confirm ${section === "password" ? "Change Password" : "Account PIN"} before saving.`, "error");
+      formElement.querySelector(`[data-profile-action="${section}"]`).focus({ preventScroll: true });
+      return false;
+    }
+  }
+  const button = formElement.querySelector("[data-profile-save]");
+  const controls = [...formElement.querySelectorAll("input, button")].map(control => ({ control, disabled: control.disabled }));
+  const completed = [];
+  formElement.dataset.profileBusy = "true";
+  formElement.setAttribute("aria-busy", "true");
+  for (const { control } of controls) control.disabled = true;
+  syncProfileSaveState(formElement);
+  button.textContent = "Saving...";
+  clearTimeout(profileAutoSaveTimer); profileAutoSaveTimer = null;
+  clearTimeout(formDraftSaveTimer);
+  try {
+    await ensureFirebaseSession();
+    if (!currentForm()) return false;
+    if (securitySections.includes("pin")) {
+      const status = await AlphaFirebase.startStaffTwoFactor(state.firebase.idToken);
+      if (!currentForm()) return false;
+      if (status.configured && !/^\d{6}$/.test(values.currentPin || "")) throw new Error("Enter your current 6-digit PIN.");
+      if (status.configured) await AlphaFirebase.changeStaffPin(state.firebase.idToken, values.currentPin, values.pin, values.confirmPin);
+      else await AlphaFirebase.createStaffPin(state.firebase.idToken, values.pin, values.confirmPin);
+      if (!sameAccount()) return false;
+      state.pinConfigured = true;
+      completed.push("Account PIN");
+      for (const name of profileSecurityNames("pin")) formElement.elements.namedItem(name).value = "";
+      resetProfileConfirmation(formElement, "pin");
+    }
+    if (securitySections.includes("password")) {
+      if (!currentForm()) return false;
+      const secureSession = await AlphaFirebase.changePassword(normalizeEmail(state.firebase.email || profile.email), values.currentPassword, values.newPassword, state.firebase.idToken, currentDesktopSession());
+      if (!sameAccount()) return false;
+      persistFirebaseSession({ ...state.firebase, ...secureSession, desktopTwoFactor: true, expiresAt: Date.now() + secureSession.expiresIn * 1000 });
+      startRealtimeSync();
+      completed.push("Password");
+      for (const name of profileSecurityNames("password")) formElement.elements.namedItem(name).value = "";
+      resetProfileConfirmation(formElement, "password");
+      updateProfilePasswordRules(formElement);
+    }
+    if (!currentForm()) return false;
+    if (profileSaveSignature(values) !== profileSaveSignature(activeProfile())) {
+      const saved = await applyProfileFormData({ name: values.name, email: values.email, contact: values.contact, address: values.address }, { allowPasswordChange: false, commitForm: false, renderAfter: false, notify: false, silent: true });
+      if (!currentForm()) return false;
+      if (!saved) throw new Error("Personal information could not be saved. Please try again.");
+      completed.push("Personal information");
+    }
+    const savedProfile = activeProfile(), user = currentUser();
+    const name = document.querySelector(".profile-inline-identity h3");
+    if (name) name.textContent = savedProfile.name;
+    const avatar = document.querySelector(".profile-inline-identity .avatar");
+    if (avatar) {
+      avatar.textContent = profileInitials(savedProfile.name) || "?";
+      avatar.setAttribute("aria-label", `${savedProfile.name || "Account"} initials`);
+    }
+    const headerName = document.querySelector(".profile-meta strong"), headerAvatar = document.querySelector(".topbar-profile .avatar");
+    if (headerName) headerName.textContent = user.shortName;
+    if (headerAvatar) headerAvatar.textContent = user.initials;
+    clearFormDraft(formElement);
+    toast(completed.length ? "Your changes were saved." : "No changes to save.");
+    return true;
+  } catch (cause) {
+    if (sameAccount()) {
+      const prefix = completed.length ? `${completed.join(" and ")} saved. Remaining changes were not saved: ` : "";
+      toast(prefix + AlphaFirebase.friendlyError(cause), "error");
+    }
+    return false;
+  } finally {
+    delete formElement.dataset.profileBusy;
+    formElement.removeAttribute("aria-busy");
+    for (const { control, disabled } of controls) control.disabled = disabled;
+    button.textContent = "Save Changes";
+    if (currentForm()) {
+      for (const section of ["password", "pin"]) {
+        const action = formElement.querySelector(`[data-profile-action="${section}"]`);
+        action.disabled = Boolean(formElement.profileConfirmations?.[section]);
+      }
+      const latest = profileFormValues(formElement);
+      const personalDirty = profileSaveSignature(latest) !== profileSaveSignature(activeProfile());
+      syncProfileSaveState(formElement);
+      if (personalDirty) saveFormDraft(formElement); else clearFormDraft(formElement);
+    }
+  }
+}
+
+function profileSaveSignature(values, photo = activeProfile().photo) {
+  if (!values) return "";
+  return JSON.stringify({
+    address: String(values.address || "").trim(),
+    contact: String(values.contact || "").trim(),
+    email: normalizeEmail(values.email),
+    name: String(values.name || "").trim(),
+    photo: String(photo || ""),
+  });
+}
+
+function profileValuesAreComplete(values) {
+  return Boolean(
+    values?.name &&
+      validEmail(values.email) &&
+      values.contact &&
+      values.address,
+  );
+}
+
+function loadProfileImage(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.addEventListener("load", () => resolve(image), { once: true });
+    image.addEventListener(
+      "error",
+      () => reject(new Error("The selected image could not be opened.")),
+      { once: true },
+    );
+    image.src = source;
+  });
+}
+
+function readProfilePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener(
+      "load",
+      () => {
+        const result = String(reader.result || "");
+        if (!result.startsWith("data:image/")) {
+          reject(new Error("The selected image could not be opened."));
+          return;
+        }
+        resolve(result);
+      },
+      { once: true },
+    );
+    reader.addEventListener(
+      "error",
+      () => reject(new Error("The selected image could not be read.")),
+      { once: true },
+    );
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressProfilePhoto(file) {
+  const supportedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+  if (!supportedTypes.has(file.type)) {
+    throw new Error("Choose a JPEG, PNG, or WebP profile photo.");
+  }
+  if (file.size > PROFILE_PHOTO_MAX_SOURCE_BYTES) {
+    throw new Error("Choose a profile photo smaller than 8 MB.");
+  }
+
+  const source = await readProfilePhoto(file);
+  const image = await loadProfileImage(source);
+  const attempts = [
+    [PROFILE_PHOTO_MAX_DIMENSION, 0.82],
+    [224, 0.72],
+    [192, 0.64],
+    [160, 0.56],
+  ];
+
+  for (const [maxDimension, quality] of attempts) {
+    const scale = Math.min(
+      1,
+      maxDimension / Math.max(image.naturalWidth, image.naturalHeight),
+    );
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("The profile photo could not be prepared.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
+    const result = canvas.toDataURL("image/jpeg", quality);
+    if (result.length <= PROFILE_PHOTO_MAX_DATA_URL_LENGTH) return result;
+  }
+
+  throw new Error("The profile photo is still too large after compression.");
+}
+
+function queueProfileUpdate(task) {
+  const update = profileUpdateQueue.catch(() => undefined).then(task);
+  profileUpdateQueue = update.catch(() => undefined);
+  return update;
+}
+
+async function applyProfileFormData(
+  form,
+  {
+    allowPasswordChange = true,
+    commitForm = true,
+    emailVerified = false,
+    notify = true,
+    oldEmail = "",
+    renderAfter = true,
+    silent = false,
+  } = {},
+) {
+  const profile = activeProfile();
+  const activeFormElement = document.querySelector("#profileForm");
+  const next = {
+    name: String(form.name || "").trim(),
+    email: normalizeEmail(form.email),
+    contact: String(form.contact || "").trim(),
+    address: String(form.address || "").trim(),
+  };
+
+  if (!profileValuesAreComplete(next)) {
+    if (!silent) toast("Please complete your profile information.", "error");
+    return false;
+  }
+
+  if (didEmailChange(state.firebase?.email || profile.email, next.email)) {
+    if (!silent) toast("The sign-in email stays linked to this registered account. Reload your saved profile before continuing.", "error");
+    return false;
+  }
+
+  const passwordValidationError = allowPasswordChange
+    ? String(form.passwordWarning || "")
+    : "";
+  const passwordChanged =
+    allowPasswordChange &&
+    !passwordValidationError &&
+    Boolean(
+      form.currentPassword &&
+        form.newPassword &&
+        form.confirmPassword,
+    );
+
+  if (!window.AlphaFirebase?.updateOwnProfile || !state.firebase?.idToken) {
+    if (!silent) {
+      toast(
+        "Your secure profile session is unavailable. Please sign in again.",
+        "error",
+      );
+    }
+    return false;
+  }
+
+  let savedProfile;
+  try {
+    const photo = String(profile.photo || "");
+    const result = await queueProfileUpdate(async () => {
+      await ensureFirebaseSession();
+      return AlphaFirebase.updateOwnProfile(state.firebase.idToken, {
+        address: next.address,
+        contact: next.contact,
+        name: next.name,
+        photoURL: photo,
+        ...(profile.schedule !== undefined
+          ? { schedule: profile.schedule }
+          : {}),
+      });
+    });
+    savedProfile = result?.profile || {};
+  } catch (error) {
+    console.warn(error);
+    if (!silent) toast(AlphaFirebase.friendlyError(error), "error");
+    return false;
+  }
+
+  let passwordUpdateError = passwordValidationError;
+  if (passwordChanged) {
+    try {
+      await ensureFirebaseSession();
+      const secureSession = await AlphaFirebase.changePassword(
+        next.email,
+        form.currentPassword,
+        form.newPassword,
+        state.firebase.idToken,
+        currentDesktopSession(),
+      );
+      persistFirebaseSession({
+        ...state.firebase,
+        ...secureSession,
+        desktopTwoFactor: true,
+        expiresAt: Date.now() + secureSession.expiresIn * 1000,
+      });
+      startRealtimeSync();
+    } catch (error) {
+      console.warn(error);
+      passwordUpdateError = AlphaFirebase.friendlyError(error);
+    }
+  }
+
+  clearTimeout(remoteSaveTimer);
+  Object.assign(profile, next, {
+    accountId:
+      savedProfile.publicId ||
+      savedProfile.accountId ||
+      savedProfile.adminId ||
+      savedProfile.doctorId ||
+      savedProfile.nurseId ||
+      savedProfile.staffId ||
+      profile.accountId,
+    accountType: savedProfile.accountType || profile.accountType,
+    accountRole: savedProfile.role || profile.accountRole || state.role,
+    address: savedProfile.address ?? next.address,
+    contact: savedProfile.contact ?? next.contact,
+    email: savedProfile.email || state.firebase?.email || profile.email,
+    jobTitle: savedProfile.jobTitle ?? profile.jobTitle,
+    name: savedProfile.name ?? next.name,
+    photo: savedProfile.photoURL ?? profile.photo,
+    schedule: savedProfile.schedule ?? profile.schedule,
+  });
+
+  const staffProfile = data.staff.find(
+    (staff) => staff.userId === state.firebase?.uid,
+  );
+  if (staffProfile) {
+    Object.assign(staffProfile, {
+      accountType: profile.accountType,
+      name: profile.name,
+      email: profile.email,
+      contact: profile.contact,
+      address: profile.address,
+      photoURL: profile.photo,
+      role: profile.jobTitle,
+      schedule: profile.schedule,
+    });
+  }
+
+  if (state.firebase) {
+    state.firebase.name = next.name;
+    state.firebase.email = next.email;
+    persistFirebaseSession(state.firebase);
+  }
+
+  if (emailVerified) {
+    recordEmailChangeLog({
+      targetType: state.role,
+      targetId: state.firebase?.linkedId || state.firebase?.uid,
+      targetName: next.name,
+      oldEmail,
+      newEmail: next.email,
+    });
+  }
+
+  save({ sync: false });
+  setSyncStatus("live", "Profile saved");
+  if (commitForm) {
+    if (activeFormElement) clearFormDraft(activeFormElement);
+    state.formDirty = false;
+  }
+  lastProfileAutoSaveSignature = profileSaveSignature(next, profile.photo);
+  if (notify) {
+    toast(
+      passwordUpdateError
+        ? `Profile information saved. Password was not changed: ${passwordUpdateError}`
+        : emailVerified
+          ? passwordChanged
+            ? "New email, profile, and password saved."
+            : "New email verified and saved."
+          : passwordChanged
+            ? "Profile and password updated."
+            : "Profile information updated.",
+    );
+  }
+  if (renderAfter) render();
+  scheduleRealtimePoll(250);
+  return true;
+}
+
+async function autoSaveProfileForm(formElement) {
+  // Manual-save profile forms must never be committed by an old queued timer.
+  if (formElement?.dataset.saveMode === "manual") return;
+  if (state.screen === "pin-lock") return;
+  clearTimeout(profileAutoSaveTimer);
+  profileAutoSaveTimer = null;
+
+  const activeFormElement = document.querySelector("#profileForm");
+  if (!activeFormElement || activeFormElement !== formElement) return;
+  if (activeFormElement.dataset.profileBusy) return;
+  const values = profileFormValues(activeFormElement);
+  const profile = activeProfile();
+  const emailChanged = didEmailChange(profile.email, values.email);
+  const valuesToSave = emailChanged
+    ? { ...values, email: profile.email }
+    : values;
+  const hasPasswordInput = ["currentPassword", "newPassword", "confirmPassword", "currentPin", "pin", "confirmPin"].some(name => values[name]);
+
+  if (!profileValuesAreComplete(valuesToSave) || hasPasswordInput) {
+    return;
+  }
+
+  const signature = profileSaveSignature(valuesToSave);
+  if (signature === lastProfileAutoSaveSignature) {
+    if (emailChanged) {
+      saveFormDraft(activeFormElement);
+      state.formDirty = true;
+      setSyncStatus("live", "Profile saved; email verification pending");
+    } else {
+      clearFormDraft(activeFormElement);
+      state.formDirty = false;
+    }
+    return;
+  }
+
+  if (profileAutoSaveInFlight) {
+    profileAutoSaveQueued = true;
+    return;
+  }
+
+  profileAutoSaveInFlight = true;
+  profileAutoSaveQueued = false;
+  setSyncStatus("saving", "Saving profile");
+  let saved = false;
+  try {
+    saved = await applyProfileFormData(valuesToSave, {
+      allowPasswordChange: false,
+      commitForm: false,
+      notify: false,
+      renderAfter: false,
+      silent: true,
+    });
+  } catch (error) {
+    console.warn("Profile autosave failed.", error);
+  } finally {
+    profileAutoSaveInFlight = false;
+  }
+
+  const latestForm = document.querySelector("#profileForm");
+  const latestValues = profileFormValues(latestForm);
+  const latestProfile = activeProfile();
+  const latestEmailChanged = Boolean(
+    latestValues && didEmailChange(latestProfile.email, latestValues.email),
+  );
+  const latestValuesToSave = latestEmailChanged
+    ? { ...latestValues, email: latestProfile.email }
+    : latestValues;
+  const latestSignature = profileSaveSignature(latestValuesToSave);
+  if (saved && latestSignature === signature) {
+    if (latestEmailChanged) {
+      saveFormDraft(latestForm);
+      state.formDirty = true;
+      setSyncStatus("live", "Profile saved; email verification pending");
+    } else {
+      clearFormDraft(latestForm);
+      state.formDirty = false;
+      setSyncStatus("live", "Profile saved");
+    }
+    profileAutoSaveErrorShown = false;
+  } else if (saved) {
+    profileAutoSaveQueued = true;
+  } else {
+    setSyncStatus("error", "Profile save failed");
+    if (!profileAutoSaveErrorShown) {
+      profileAutoSaveErrorShown = true;
+      toast(
+        "Profile changes are kept safely and will retry when you edit again.",
+        "error",
+        "Profile not saved",
+      );
+    }
+  }
+
+  if (profileAutoSaveQueued && latestForm) {
+    profileAutoSaveQueued = false;
+    profileAutoSaveTimer = setTimeout(
+      () => autoSaveProfileForm(latestForm),
+      120,
+    );
+  }
+}
+
+function scheduleProfileAutoSave(formElement) {
+  clearTimeout(profileAutoSaveTimer);
+  if (formElement?.dataset.saveMode === "manual") return;
+  profileAutoSaveTimer = setTimeout(
+    () => autoSaveProfileForm(formElement),
+    PROFILE_AUTO_SAVE_DELAY_MS,
+  );
+}
+
+async function saveProfileFieldsBeforeEmailChange(
+  form,
+  profile = activeProfile(),
+) {
+  const formElement = document.querySelector("#profileForm");
+  const saved = await applyProfileFormData(
+    {
+      ...form,
+      confirmPassword: "",
+      currentPassword: "",
+      email: profile.email,
+      newPassword: "",
+      passwordWarning: "",
+    },
+    {
+      allowPasswordChange: false,
+      commitForm: false,
+      notify: false,
+      renderAfter: false,
+    },
+  );
+
+  if (saved && formElement) {
+    saveFormDraft(formElement);
+    state.formDirty = true;
+  }
+  return saved;
+}
+
+async function saveProfilePhoto(photo, successMessage) {
+  clearTimeout(profileAutoSaveTimer);
+  profileAutoSaveTimer = null;
+  const formElement = document.querySelector("#profileForm");
+  const values = profileFormValues(formElement);
+  const profile = activeProfile();
+  const emailChanged = Boolean(
+    values && didEmailChange(profile.email, values.email),
+  );
+  const valuesToSave = emailChanged
+    ? { ...values, email: profile.email }
+    : values;
+
+  if (!valuesToSave || !profileValuesAreComplete(valuesToSave)) {
+    toast(
+      "Complete your profile information before changing the photo.",
+      "error",
+      "Photo not saved",
+    );
+    return false;
+  }
+  if (values.currentPassword || values.newPassword || values.confirmPassword) {
+    toast(
+      "Finish the password update before changing the photo.",
+      "error",
+      "Photo not saved",
+    );
+    return false;
+  }
+
+  const previousPhoto = profile.photo;
+  profile.photo = String(photo || "");
+  setSyncStatus("saving", "Saving profile photo");
+  const saved = await applyProfileFormData(valuesToSave, {
+    allowPasswordChange: false,
+    commitForm: false,
+    notify: false,
+    renderAfter: false,
+  });
+  if (!saved) {
+    profile.photo = previousPhoto;
+    if (emailChanged && formElement) saveFormDraft(formElement);
+    setSyncStatus("error", "Photo save failed");
+    render();
+    return false;
+  }
+
+  if (emailChanged) {
+    saveFormDraft(formElement);
+    state.formDirty = true;
+  } else {
+    clearFormDraft(formElement);
+    state.formDirty = false;
+  }
+  profileAutoSaveErrorShown = false;
+  setSyncStatus("live", "Profile photo saved");
+  toast(successMessage);
+  render();
+  return true;
+}
+
+async function saveDirtyProfileBeforeLogout() {
+  const profileForm = document.querySelector("#profileForm");
+  if (profileForm?.dataset.saveMode === "manual") {
+    if (profileForm.dataset.profileBusy) { toast("Please wait for Save Changes to finish before logging out.", "error"); return false; }
+    return cancelProfileChanges(profileForm);
+  }
+  if (!state.formDirty || !profileForm) return true;
+
+  const form = Object.fromEntries(new FormData(profileForm));
+  const profile = activeProfile();
+  const passwordError = profilePasswordError(form);
+  if (passwordError) {
+    form.passwordWarning = passwordError;
+    form.currentPassword = "";
+    form.newPassword = "";
+    form.confirmPassword = "";
+  }
+  form.email = normalizeEmail(form.email);
+
+  if (didEmailChange(profile.email, form.email)) {
+    toast("The sign-in email stays linked to this registered account. Reload your saved profile before continuing.", "error");
+    return false;
+  }
+
+  const saved = await applyProfileFormData(form, { allowPasswordChange: false });
+  if (!saved) {
+    saveFormDraft(profileForm);
+    toast(
+      "Your profile could not sync yet, so the unfinished changes were kept as a draft.",
+      "error",
+      "Profile not saved",
+    );
+    return false;
+  }
+  return true;
+}
+
+async function applyVerifiedEmailChange(pending) {
+  if (!pending) return;
+  if (pending.context === "staffForm") {
+    await applyStaffFormData(pending.formData, {
+      selectedId: pending.selectedId,
+      emailVerified: true,
+      oldEmail: pending.oldEmail,
+    });
+    return;
+  }
+  if (pending.context === "profileForm") {
+    await applyProfileFormData(pending.formData, {
+      emailVerified: true,
+      oldEmail: pending.oldEmail,
+    });
+  }
+}
+
+function activeProfile() {
+  if (state.role === "admin") {
+    data.adminProfile ||= structuredClone(cleanDefaults.adminProfile);
+    return data.adminProfile;
+  }
+  data.profile ||= structuredClone(cleanDefaults.profile);
+  return data.profile;
+}
+
+function profileInitials(name = "") {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  const names = parts.length > 1 ? [parts[0], parts.at(-1)] : parts;
+  return names.map((part) => Array.from(part)[0]).join("").toUpperCase();
+}
+
+function currentUser() {
+  const profile = activeProfile();
+  const fallback = state.role === "admin" ? "Administrator" : "Clinic staff";
+  const name = state.firebase?.name || profile.name || state.firebase?.email || fallback;
+  return {
+    name,
+    shortName: name.split(" ")[0] || fallback,
+    initials: profileInitials(name) || (state.role === "admin" ? "AD" : "CS"),
+    subtitle: state.role === "admin"
+      ? "Administrator"
+      : clinicJobTitleForAccountType(clinicAccountTypeLabel(profile)),
+  };
+}
+
+function welcomeUserName() {
+  const user = currentUser();
+  return user.shortName || user.name;
+}
+
+function unreadNotifications() {
+  return visibleNotifications().filter((notice) => !notice.read).length;
+}
+
+function maskEmail(email = "") {
+  const [name = "", domain = ""] = String(email).split("@");
+  if (!name || !domain) return "Email unavailable";
+  const visible = name.slice(0, 1);
+  return `${visible}${"•".repeat(Math.max(4, Math.min(8, name.length - 1)))}@${domain}`;
+}
+
+function notificationStorageId(notice = {}) {
+  return String(
+    notice.id ||
+      `${notice.type || "notice"}-${notice.createdAt || ""}-${notice.title || ""}-${notice.message || ""}`,
+  ).trim();
+}
+
+function notificationTimestampMs(notice = {}) {
+  const raw =
+    notice.createdAt ||
+    notice.timestamp ||
+    notice.dateTime ||
+    notice.date ||
+    0;
+  let value = raw;
+  if (typeof raw?.toMillis === "function") value = raw.toMillis();
+  else if (typeof raw?.seconds === "number") value = raw.seconds * 1000;
+  else if (typeof raw?._seconds === "number") value = raw._seconds * 1000;
+  const parsed = typeof value === "number" ? value : Date.parse(String(value || ""));
+  return Number.isFinite(parsed) && !Number.isNaN(new Date(parsed).getTime()) ? parsed : 0;
+}
+
+function notificationTimeLabel(notice = {}) {
+  const timestamp = notificationTimestampMs(notice);
+  if (!timestamp) return "Time unavailable";
+  const diffMs = Date.now() - timestamp;
+  const minute = 60 * 1000;
+  const hour = 60 * minute;
+  const dateTime = new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(timestamp);
+  if (diffMs >= 0 && diffMs < minute) return `Just now · ${dateTime}`;
+  if (diffMs >= minute && diffMs < hour) return `${Math.floor(diffMs / minute)} min ago · ${dateTime}`;
+  return dateTime;
+}
+
+function notificationRelativeTimeLabel(notice = {}) {
+  const timestamp = notificationTimestampMs(notice);
+  if (!timestamp) return "Time unavailable";
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+  if (minutes < 1) return "Now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila", month: "short", day: "numeric",
+  }).format(timestamp);
+}
+
+function notificationBadgeMarkup(unread) {
+  return unread > 0
+    ? `<span class="notification-badge" aria-hidden="true">${unread > 99 ? "99+" : unread}</span>`
+    : "";
+}
+
+function notificationButtonMarkup() {
+  const unread = unreadNotifications();
+  const label = unread ? `Notifications, ${unread} unread` : "Open notifications";
+  return `<button class="notification-btn has-tooltip ${unread ? "has-unread" : ""}" data-notifications data-tooltip="Notifications" aria-label="${label}"><i class="fa-regular fa-bell" aria-hidden="true"></i>${notificationBadgeMarkup(unread)}</button>`;
+}
+
+function relatedAppointmentForNotification(notice = {}) {
+  const referenceId = String(
+    notice.referenceId || notice.refId || notice.appointmentId || "",
+  );
+  if (!referenceId) return null;
+  return (
+    data.appointments.find((appointment) =>
+      [
+        appointment.id,
+        appointment.recordKey,
+        appointment.appointmentId,
+        appointment.referenceNo,
+        appointment.referenceNumber,
+        appointment.appointmentNumber,
+        appointment.ref,
+      ]
+        .filter(Boolean)
+        .map(String)
+        .includes(referenceId),
+    ) || null
+  );
+}
+
+function notificationSourceMeta(notice = {}) {
+  const appointment = relatedAppointmentForNotification(notice);
+  const text = `${notice.title || ""} ${notice.message || ""}`.toLowerCase();
+  const source = String(
+    appointment?.booking_source ||
+      appointment?.bookingSource ||
+      appointment?.source ||
+      "",
+  ).toLowerCase();
+
+  if (source === "website" || text.includes("website")) {
+    return { className: "website", icon: "fa-globe", label: "Website" };
+  }
+  if (source === "mobile" || text.includes("mobile app")) {
+    return { className: "mobile", icon: "fa-mobile-screen-button", label: "Mobile App" };
+  }
+  if (source === "walk_in" || source === "walk-in") {
+    return { className: "walkin", icon: "fa-hospital-user", label: "Walk-in" };
+  }
+  if (source === "desktop") {
+    return { className: "desktop", icon: "fa-desktop", label: "Desktop" };
+  }
+  return null;
+}
+
+function notificationTypeMeta(notice = {}) {
+  const type = String(notice.type || "").toLowerCase();
+  const referenceType = String(
+    notice.referenceType || notice.refCollection || "",
+  ).toLowerCase();
+  const text = `${type} ${referenceType} ${notice.title || ""} ${notice.message || ""}`.toLowerCase();
+  const reference = referenceType.replace(/[\s_-]/g, "");
+  if (["smpe", "medicalrecord", "medicalrecords", "patientmedicalrecord"].includes(reference)) {
+    return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: "SMPE" };
+  }
+  if (["appointment", "appointments", "homeserviceappointment"].includes(reference)) {
+    return { action: "Open this Appointment", className: "appointment", icon: "fa-calendar-check", label: "Appointment" };
+  }
+
+  if (text.includes("queue")) {
+    return { action: "Open queue", className: "queue", icon: "fa-list-ol", label: "Queue" };
+  }
+  if (text.includes("inventory") || text.includes("stock") || text.includes("medicine")) {
+    return { action: "Open inventory", className: "inventory", icon: "fa-pills", label: "Inventory" };
+  }
+  if (text.includes("smpe") || text.includes("medicalrecord") || text.includes("medical record") || text.includes("result")) {
+    return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: "SMPE" };
+  }
+  if (text.includes("account") || text.includes("email") || text.includes("profile")) {
+    return { action: "Open accounts", className: "account", icon: "fa-user-gear", label: "Account" };
+  }
+  if (text.includes("payment") || text.includes("invoice") || text.includes("billing")) {
+    return { action: "Open appointments", className: "billing", icon: "fa-receipt", label: "Billing" };
+  }
+  if (text.includes("appointment") || text.includes("schedule") || type === "reminder") {
+    return { action: "Open this Appointment", className: "appointment", icon: "fa-calendar-check", label: "Appointment" };
+  }
+  return { action: "Open", className: "general", icon: "fa-circle-info", label: "System" };
+}
+
+function notificationDestinationPage(notice = {}) {
+  const typeMeta = notificationTypeMeta(notice);
+  if (typeMeta.className === "queue") return "queue";
+  if (typeMeta.className === "inventory") return "inventory";
+  if (typeMeta.className === "record") return "records";
+  if (typeMeta.className === "account") {
+    return state.role === "admin" ? "accounts" : "access";
+  }
+  return "appointments";
+}
+
+function notificationIsDesktopRelevant(notice = {}) {
+  const userId = String(notice.userId || "").trim().toLowerCase();
+  const currentIds = new Set(
+    [state.firebase?.uid, activeProfile()?.userId, activeProfile()?.id]
+      .map((value) => String(value || "").trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  return (
+    !userId ||
+    userId === "desktop-staff" ||
+    userId === "desktop" ||
+    userId === "staff" ||
+    userId === "admin" ||
+    currentIds.has(userId)
+  );
+}
+
+function visibleNotifications() {
+  const deletedIds = readStoredIdSet(accountStorageKey(NOTIFICATION_DELETED_KEY_BASE));
+  const readIds = readStoredIdSet(accountStorageKey(NOTIFICATION_READ_KEY_BASE));
+
+  // Older mobile backends save only a patient-facing notification. Derive the
+  // staff alert from the synced booking; stored alerts with this ID take priority.
+  const appointmentNotices = (data.appointments || [])
+    .filter((appointment) => bookingSourceForAppointment(appointment) === "mobile")
+    .map((appointment) => ({
+      id: `appointment-${appointment.id}`,
+      userId: "desktop-staff", type: "appointment", source: "mobile",
+      referenceId: appointment.id, referenceType: "appointment",
+      createdAt: appointment.createdAt || appointment.bookedAt,
+      title: "New Mobile Appointment",
+      message: `${appointment.patientName || "A patient"} requested ${appointment.serviceName || appointment.reason || "a clinic appointment"}.`,
+      read: false,
+    }));
+  const smpeNotices = globalThis.AlphaSmpe?.submissionNotices(data.medicalRecords || [], data.patients || []) || [];
+  return [...new Map([...appointmentNotices, ...smpeNotices, ...(data.notifications || [])].map((notice) => [notificationStorageId(notice), notice])).values()]
+    .filter(notificationIsDesktopRelevant)
+    .filter((notice) => !deletedIds.has(notificationStorageId(notice)))
+    .map((notice) => ({
+      ...notice,
+      read: Boolean(
+        notice.read || notice.isRead || readIds.has(notificationStorageId(notice)),
+      ),
+    }))
+    .sort(
+      (left, right) =>
+        notificationTimestampMs(right) - notificationTimestampMs(left),
+    );
+}
+
+function markNotificationsReadInDesktop(notifications = visibleNotifications()) {
+  const readIds = readStoredIdSet(accountStorageKey(NOTIFICATION_READ_KEY_BASE));
+
+  notifications.forEach((notice) => {
+    const id = notificationStorageId(notice);
+    if (id) readIds.add(id);
+  });
+
+  writeStoredIdSet(accountStorageKey(NOTIFICATION_READ_KEY_BASE), readIds);
+  syncNotificationBadge();
+}
+
+async function syncDesktopNotificationReadAll() {
+  if (!state.firebase?.idToken || !window.AlphaFirebase?.markDesktopNotificationsRead) {
+    return;
+  }
+  try {
+    await ensureFirebaseSession();
+    await AlphaFirebase.markDesktopNotificationsRead(state.firebase.idToken);
+    scheduleRealtimePoll(250);
+  } catch (error) {
+    console.warn(error);
+    setSyncStatus("error", "Notification sync issue");
+  }
+}
+
+function notificationModalIsOpen() {
+  return Boolean(modalRoot.querySelector(".notification-modal"));
+}
+
+function notificationSectionMarkup(notifications = visibleNotifications()) {
+  const unread = notifications.filter((notice) => !notice.read).length;
+  return `<h4>Recent Updates</h4><button class="notification-mark-button" data-notifications-read ${unread ? "" : "disabled"}>Mark as Read</button>`;
+}
+
+function notificationFooterMarkup(notifications = visibleNotifications()) {
+  const notice = notifications.find(item => notificationStorageId(item) === state.notificationDetailId);
+  if (notice) {
+    const meta = notificationTypeMeta(notice);
+    const canOpen = ["record", "appointment"].includes(meta.className) && canAccessDesktopPage(meta.className === "record" ? "records" : "appointments");
+    return '<button type="button" class="btn btn-secondary" data-notification-detail-back>Close</button>' +
+      (canOpen ? `<button type="button" class="btn" data-notification-open-record="${esc(notificationStorageId(notice))}">${esc(meta.action)}</button>` : "");
+  }
+  return '<button class="btn" data-close-modal>Done</button>';
+}
+
+function returnFromNotificationDetail() {
+  if (!notificationModalIsOpen() || !state.notificationDetailId) return false;
+  const id = state.notificationDetailId;
+  delete state.notificationDetailId;
+  refreshNotificationsModal();
+  const list = modalRoot.querySelector(".notification-list");
+  if (list) list.scrollTop = state.notificationListScrollTop || 0;
+  const rows = [...modalRoot.querySelectorAll("[data-notice-open]")];
+  (rows.find(row => row.dataset.noticeOpen === id) || rows[0])?.focus({ preventScroll: true });
+  return true;
+}
+
+function openNotificationRecord(id) {
+  const notice = visibleNotifications().find(item => notificationStorageId(item) === id);
+  if (!notice || !notificationModalIsOpen() || state.notificationDetailId !== id) return false;
+  const meta = notificationTypeMeta(notice), page = meta.className === "record" ? "records" : meta.className === "appointment" ? "appointments" : "";
+  if (!page || !canAccessDesktopPage(page)) return false;
+  if (state.formDirty || state.smpeSaving || state.smpeSelection?.editDraft) { toast("Save or cancel your current edits first.", "error"); return false; }
+  const reference = String(notice.referenceId || notice.refId || (page === "appointments" ? notice.appointmentId : notice.medicalRecordId) || "");
+  const record = page === "appointments" ? relatedAppointmentForNotification(notice) : (data.medicalRecords || []).find(item =>
+    AlphaSmpe.isSmpe(item) && [item.recordKey, item.id, item.medicalRecordId].filter(Boolean).map(String).includes(reference));
+  if (reference && (!record || record.deleted || record.deletedAt)) { toast("This record is no longer available. Refresh Notifications.", "error"); return false; }
+  closeModal({ notificationNavigate: true });
+  if (page === "records") {
+    openMedicalRecordsView(record && AlphaSmpe.completed(record) ? "history" : "approval");
+    if (record) openSmpeForm(String(record.recordKey || record.id));
+  } else {
+    const historical = record && isAppointmentHistoryEntry(record);
+    openAppointmentsView(historical ? "history" : "mobile");
+    if (record) appointmentDetailsDialog(record.id, { readOnly: Boolean(historical) });
+  }
+  return true;
+}
+
+function notificationDetailMarkup(notice) {
+  const typeMeta = notificationTypeMeta(notice), sourceMeta = notificationSourceMeta(notice);
+  const appointment = relatedAppointmentForNotification(notice);
+  const appointmentDetails = appointment ? `<section class="notification-related-record"><h4>Related appointment</h4><dl>
+    <div><dt>Patient</dt><dd>${esc(appointment.patientName || "Patient")}</dd></div>
+    <div><dt>Service</dt><dd>${esc(appointmentServiceName(appointment))}</dd></div>
+    <div><dt>Date and time</dt><dd>${esc(appointment.appointmentDate || appointment.date ? fmtDate(appointment.appointmentDate || appointment.date) : "Not scheduled")} · ${esc(appointmentTimeSlotLabel(appointment))}</dd></div>
+    <div><dt>Status</dt><dd>${esc(cap(appointmentStatus(appointment).replaceAll("_", " ")))}</dd></div>
+  </dl></section>` : "";
+  return `<article class="notification-detail" aria-label="Notification details">
+    <div class="notification-detail-meta"><span class="notification-detail-type">${esc(typeMeta.label)}${sourceMeta ? ` · ${esc(sourceMeta.label)}` : ""}</span><time>${esc(notificationTimeLabel(notice))}</time></div>
+    <h3>${esc(notice.title || "Clinic update")}</h3><p>${esc(notice.message || "You have a clinic update.")}</p>
+    ${appointmentDetails}
+  </article>`;
+}
+
+function notificationRowsMarkup(notifications = visibleNotifications()) {
+  if (!notifications.length) {
+    return '<div class="notification-empty"><i class="fa-regular fa-bell" aria-hidden="true"></i><strong>No recent updates</strong><p>Appointment updates and clinic messages will appear here.</p></div>';
+  }
+
+  return notifications
+    .map((notice) => {
+      const typeMeta = notificationTypeMeta(notice);
+      const storageId = notificationStorageId(notice);
+      const unreadDot = notice.read
+        ? ""
+        : '<span class="notification-unread-dot" aria-hidden="true"></span>';
+      const title = notice.title || "Clinic update";
+      const message = notice.message || "You have a clinic update.";
+      const timestamp = notificationTimestampMs(notice);
+
+      return `<button class="notification-item notification-${typeMeta.className} ${notice.read ? "is-read" : "is-unread"}" data-notice-open="${esc(storageId)}" aria-label="${esc(`${typeMeta.action}: ${title}. ${message}${notice.read ? "" : " Unread."}`)}">
+        <span class="notification-icon" aria-hidden="true"><i class="fa-solid ${typeMeta.icon}"></i>${unreadDot}</span>
+        <span class="notification-copy">
+          <span class="notification-title-row"><strong title="${esc(title)}">${esc(title)}</strong>
+            <time class="notification-time" data-notification-relative data-notification-timestamp="${timestamp}" title="${esc(notificationTimeLabel(notice))}" ${timestamp ? `datetime="${new Date(timestamp).toISOString()}"` : ""}>${esc(notificationRelativeTimeLabel(notice))}</time>
+          </span>
+          <small class="notification-message" title="${esc(message)}">${esc(message)}</small>
+        </span>
+      </button>`;
+    })
+    .join("");
+}
+
+function refreshNotificationsModal() {
+  if (!notificationModalIsOpen()) return;
+  const notifications = visibleNotifications();
+  const selected = state.notificationDetailId ? notifications.find(notice => notificationStorageId(notice) === state.notificationDetailId) : null;
+  if (state.notificationDetailId && !selected) delete state.notificationDetailId;
+  const section = modalRoot.querySelector(".notification-section");
+  const list = modalRoot.querySelector(".notification-list");
+  const footer = modalRoot.querySelector(".notification-modal .modal-footer");
+
+  if (section) section.innerHTML = selected ? "<h4>Notification details</h4>" : notificationSectionMarkup(notifications);
+  if (list) list.innerHTML = selected ? notificationDetailMarkup(selected) : notificationRowsMarkup(notifications);
+  if (footer) footer.innerHTML = notificationFooterMarkup(notifications);
+  modalRoot.querySelector(".notification-modal .modal-close")?.setAttribute("aria-label", selected ? "Close notification details" : "Close Notifications");
+  syncNotificationBadge();
+}
+
+function showNotifications() {
+  delete state.notificationDetailId;
+  delete state.notificationListScrollTop;
+  const notifications = visibleNotifications();
+  showModal({
+    title: "Notifications",
+    body: `<div class="notification-section">${notificationSectionMarkup(notifications)}</div><div class="notification-list">${notificationRowsMarkup(notifications)}</div>`,
+    footer: notificationFooterMarkup(notifications),
+    className: "notification-modal",
+  });
+  modalRoot.querySelector(".notification-modal .modal-close")?.setAttribute("aria-label", "Close Notifications");
+}
+
+function openAccountAccess(view = "accounts") {
+  const destination = accessViewOptions().some(([id]) => id === view)
+    ? view
+    : "profile";
+  const page = destination === "profile" ? "access" : destination;
+  if (!isAccountAccessPage(page)) return;
+  if (state.formDirty) {
+    return confirmAction(
+      "Discard unsaved changes?",
+      "Leave this page and discard your unsaved edits?",
+      "accessViewDiscard",
+      destination,
+      "Leave Page",
+      true,
+    );
+  }
+  state.page = page;
+  state.filter = defaultFilterForPage(page);
+  state.search = "";
+  state.subview = "list";
+  state.selectedId = null;
+  state.formDirty = false;
+  state.accessMenuOpen = true;
+  state.recordsMenuOpen = false;
+  state.scheduleMenuOpen = false;
+  state.appointmentsMenuOpen = false;
+  state.queueMenuOpen = false;
+  state.profileOpen = false;
+  if (modalRoot.innerHTML) closeModal();
+  renderWorkspacePageInPlace();
+}
+
+function accessViewOptions() {
+  return [
+    ["accounts", "fa-user-gear", "Account Management"],
+    ["patients", "fa-hospital-user", "Patient Accounts"],
+    ["profile", "fa-user-pen", "Update Profile"],
+  ];
+}
+
+function openScheduleView(view = "doctors") {
+  state.page = "schedule";
+  state.filter = view;
+  state.search = "";
+  state.subview = "list";
+  state.formDirty = false;
+  state.scheduleMenuOpen = true;
+  state.recordsMenuOpen = false;
+  state.appointmentsMenuOpen = false;
+  state.profileOpen = false;
+  renderWorkspacePageInPlace();
+}
+
+function openQueueView(view = "ongoing") {
+  state.page = "queue";
+  state.filter = view === "history" ? "history" : "ongoing";
+  state.queueHistoryStatusFilter = "all";
+  state.queueHistoryServiceFilter = "all";
+  state.queueHistoryDateFilter = "";
+  state.search = "";
+  state.subview = "list";
+  state.formDirty = false;
+  state.queueMenuOpen = true;
+  state.recordsMenuOpen = false;
+  state.appointmentsMenuOpen = false;
+  state.scheduleMenuOpen = false;
+  state.accessMenuOpen = false;
+  state.profileOpen = false;
+  renderWorkspacePageInPlace();
+}
+
+function queueViewOptions() {
+  return [
+    ["ongoing", "fa-list-ol", "Ongoing Queue"],
+    ["history", "fa-clock-rotate-left", "Queue History"],
+  ];
+}
+
+function scheduleViewOptions() {
+  return [
+    ["doctors", "fa-user-doctor", "Doctor Schedules"],
+
+    ...(state.role === "admin"
+      ? [["availability", "fa-clock", "Manage Availability"]]
+      : []),
+  ];
+}
+
+function openAppointmentsView(view = "mobile") {
+  state.appointmentBookedFilter = "";
+  state.appointmentDoctorFilter = "all";
+  state.appointmentSourceFilter = "all";
+  state.page = "appointments";
+  state.appointmentView = view === "calendar" ? "calendar" : view === "slots" && state.role === "admin" ? "slots" : "mobile";
+  state.appointmentListView = view === "history" ? "history" : "ongoing";
+  state.filter = "all";
+  state.search = "";
+  state.subview = "list";
+  state.formDirty = false;
+  state.appointmentsMenuOpen = true;
+  state.recordsMenuOpen = false;
+  state.scheduleMenuOpen = false;
+  state.accessMenuOpen = false;
+  state.profileOpen = false;
+  renderWorkspacePageInPlace();
+}
+
+function appointmentViewOptions() {
+  return [
+    ["mobile", "fa-house-medical", "Home Service Appointments"],
+    ["history", "fa-clock-rotate-left", "Home Service History"],
+    ...(state.role === "admin" ? [["slots", "fa-clock", "Edit Appointment Schedule"]] : []),
+  ];
+}
+
+function sidebarNavItem([id, icon, label]) {
+  if (id === "records") {
+    const pageActive = state.page === "records";
+    const expanded = Boolean(state.recordsMenuOpen ?? pageActive);
+    const activeView = state.medicalRecordsView || "patients";
+    return `<li class="records-nav-item"><button type="button" class="nav-btn ${expanded ? "expanded" : ""}" data-nav="records" aria-expanded="${expanded}" aria-controls="medicalRecordsMenu"><i class="fa-solid ${icon}"></i>${label}<i class="fa-solid fa-chevron-down nav-chevron"></i></button><div id="medicalRecordsMenu" class="records-subnav ${expanded ? "open" : ""}" role="group" aria-label="Medical records sections">${medicalRecordsViewOptions().map(([view, viewIcon, viewLabel]) => `<button type="button" class="records-subnav-btn ${pageActive && activeView === view ? "active" : ""}" data-medical-records-view="${view}" aria-current="${pageActive && activeView === view ? "page" : "false"}"><i class="fa-solid ${viewIcon}" aria-hidden="true"></i><span>${viewLabel}</span></button>`).join("")}</div></li>`;
+  }
+  if (id !== "access" && id !== "schedule" && id !== "appointments" && id !== "queue") {
+    return `<li><button class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}"><i class="fa-solid ${icon}"></i>${label}</button></li>`;
+  }
+
+  const isAccess = id === "access";
+  const isAppointments = id === "appointments";
+  const isQueue = id === "queue";
+  const expanded = isAccess
+    ? Boolean(state.accessMenuOpen)
+    : isAppointments
+      ? Boolean(state.appointmentsMenuOpen)
+      : isQueue
+        ? Boolean(state.queueMenuOpen)
+        : Boolean(state.scheduleMenuOpen);
+  const optionSet = isAccess
+    ? accessViewOptions()
+    : isAppointments
+      ? appointmentViewOptions()
+      : isQueue
+        ? queueViewOptions()
+        : scheduleViewOptions();
+  const validViews = optionSet.map(([view]) => view);
+  const fallbackView = isAccess ? "accounts" : isAppointments ? "all" : isQueue ? "ongoing" : "doctors";
+  const currentView = isAccess
+    ? currentAccountAccessView()
+    : isAppointments
+      ? state.appointmentListView === "history" ? "history" : state.appointmentView
+      : state.filter;
+  const activeView = validViews.includes(currentView) ? currentView : fallbackView;
+  const viewDataset = isAccess
+    ? "data-access-view"
+    : isAppointments
+      ? "data-appointment-section"
+      : isQueue
+        ? "data-queue-view"
+        : "data-schedule-view";
+  const subnavClass = isAccess
+    ? "access-subnav"
+    : isAppointments
+      ? "appointments-subnav"
+      : isQueue
+        ? "queue-subnav"
+        : "schedule-subnav";
+  const subnavButtonClass = isAccess
+    ? "access-subnav-btn"
+    : isAppointments
+      ? "appointments-subnav-btn"
+      : isQueue
+        ? "queue-subnav-btn"
+        : "schedule-subnav-btn";
+  const itemClass = isAccess
+    ? "access-nav-item"
+    : isAppointments
+      ? "appointments-nav-item"
+      : isQueue
+        ? "queue-nav-item"
+        : "schedule-nav-item";
+  const pageName = isAccess ? "access" : isAppointments ? "appointments" : isQueue ? "queue" : "schedule";
+  const pageActive = isAccess ? isAccountAccessPage(state.page) : state.page === id;
+
+  return `<li class="${itemClass}"><button class="nav-btn ${expanded ? "expanded" : ""}" data-nav="${id}" aria-expanded="${expanded}"><i class="fa-solid ${icon}"></i>${label}<i class="fa-solid fa-chevron-down nav-chevron"></i></button><div class="${subnavClass} ${expanded ? "open" : ""}">${optionSet
+      .map(
+        ([id, icon, label]) => {
+          const count = "";
+          const active = activeView === id && (isAccess ? pageActive : state.page === pageName);
+          return `<button class="${subnavButtonClass} ${active ? "active" : ""}" ${viewDataset}="${id}"><i class="fa-solid ${icon}"></i><span>${label}</span>${count}</button>`;
+        },
+      )
+      .join("")}</div></li>`;
+}
+
+function renderShell() {
+  if (state.screen === "pin-lock") return;
+  const previousNavList = document.querySelector(".nav-list");
+  if (previousNavList) state.navScrollTop = previousNavList.scrollTop;
+  const nav = navByRole[state.role] || navByRole.staff;
+  const [title, sub] = workspacePageMeta();
+  const user = currentUser();
+  const avatar = esc(user.initials);
+  const topbarDateTime = "";
+  app.innerHTML = `<div class="app-shell${screenTransitionClass()}"><aside class="sidebar ${state.sidebarOpen ? "open" : ""}"><div class="sidebar-brand"><div class="brand-logo-wrap"><img class="brand-logo" src="${appLogoSrc()}" alt="Alpha Star Clinic" /></div></div><ul class="nav-list${state.accessMenuOpen || state.scheduleMenuOpen ? " has-open-subnav" : ""}">${nav.map(sidebarNavItem).join("")}</ul><div class="sidebar-spacer"></div><button class="nav-btn sidebar-logout" data-logout><i class="fa-solid fa-arrow-right-from-bracket"></i>Logout</button></aside><div class="sidebar-overlay ${state.sidebarOpen ? "open" : ""}" data-sidebar-close></div><main class="app-main"><header class="topbar"><button class="menu-toggle" data-menu-toggle aria-label="Open navigation"><i class="fa-solid fa-bars"></i><span class="topbar-action-text">Menu</span></button><div class="page-heading"><h1 title="${esc(title)}">${title}</h1><p>${sub}</p></div><div class="topbar-spacer"></div>${topbarDateTime}${notificationButtonMarkup()}<div class="topbar-profile-wrap"><button class="topbar-profile" data-profile-toggle aria-label="Open profile menu" aria-expanded="${state.profileOpen}"><div class="avatar small">${avatar}</div><div class="profile-meta"><strong>${esc(user.shortName)}</strong><span>${esc(user.subtitle)}</span></div><i class="fa-solid fa-chevron-down profile-chevron"></i></button>${state.profileOpen ? profileMenuMarkup() : ""}</div></header><section class="page-content" id="pageContent">${renderPage()}</section></main></div>${state.tvDisplayOpen ? renderTvDisplayMarkup() : ""}`;
+  syncTvExitControls();
+  const navList = document.querySelector(".nav-list");
+  if (navList) navList.scrollTop = state.navScrollTop || 0;
+  syncWorkspaceHeading();
+  updateClock();
+  setTimeout(initPage, 0);
+}
+
+function syncWorkspaceHeading() {
+  const [title, sub] = workspacePageMeta();
+  const heading = document.querySelector(".page-heading");
+  if (!heading) return;
+  heading.classList.toggle("appointment-workspace-heading", state.page === "appointments");
+  heading.classList.toggle("queue-workspace-heading", state.page === "queue");
+  const titleNode = heading.querySelector("h1");
+  const subNode = heading.querySelector("p");
+  if (titleNode) {
+    titleNode.textContent = title;
+    titleNode.title = title;
+  }
+  if (subNode) subNode.textContent = sub;
+}
+
+function themeUiState() {
+  const isDark = state.theme === "dark";
+  return {
+    isDark,
+    themeLabel: isDark ? "Light Mode" : "Dark Mode",
+    themeIcon: isDark ? "fa-sun" : "fa-moon",
+  };
+}
+
+function profileMenuMarkup() {
+  return `<div class="profile-menu"><button data-profile><i class="fa-regular fa-user"></i>My Profile</button><button data-logout><i class="fa-solid fa-arrow-right-from-bracket"></i>Logout</button></div>`;
+}
+
+function syncTopbarProfileMenu() {
+  const wrap = document.querySelector(".topbar-profile-wrap");
+  const button = wrap?.querySelector(".topbar-profile");
+  button?.setAttribute("aria-expanded", String(state.profileOpen));
+  wrap?.querySelector(".profile-menu")?.remove();
+  if (state.profileOpen && wrap) {
+    wrap.insertAdjacentHTML("beforeend", profileMenuMarkup());
+  }
+}
+
+function syncThemeControls() {
+  const { isDark, themeIcon, themeLabel } = themeUiState();
+  document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
+    button.setAttribute("aria-label", themeLabel);
+    button.setAttribute("aria-pressed", String(isDark));
+    button.dataset.tooltip = themeLabel;
+    const icon = button.querySelector("i");
+    if (icon) icon.className = `fa-regular ${themeIcon}`;
+    if (!button.classList.contains("theme-toggle")) {
+      button.innerHTML = `<i class="fa-regular ${themeIcon}"></i>${themeLabel}`;
+    }
+  });
+}
+
+function syncNotificationBadge() {
+  const button = document.querySelector(".notification-btn");
+  if (!button) return;
+  button.querySelector(".notification-badge")?.remove();
+  const unread = unreadNotifications();
+  button.classList.toggle("has-unread", unread > 0);
+  button.setAttribute("aria-label", unread ? `Notifications, ${unread} unread` : "Open notifications");
+  if (unread) {
+    button.insertAdjacentHTML(
+      "beforeend",
+      notificationBadgeMarkup(unread),
+    );
+  }
+}
+
+function syncSidebarOpen() {
+  document
+    .querySelector(".sidebar")
+    ?.classList.toggle("open", Boolean(state.sidebarOpen));
+  document
+    .querySelector(".sidebar-overlay")
+    ?.classList.toggle("open", Boolean(state.sidebarOpen));
+}
+
+function syncWorkspaceSidebar() {
+  const sidebarList = document.querySelector(".nav-list");
+  const previousScrollTop = sidebarList?.scrollTop || 0;
+  document.querySelectorAll(".nav-list [data-nav]").forEach((button) => {
+    const id = button.dataset.nav;
+    const expanded =
+      id === "access"
+        ? Boolean(state.accessMenuOpen)
+        : id === "schedule"
+          ? Boolean(state.scheduleMenuOpen)
+          : id === "appointments"
+            ? Boolean(state.appointmentsMenuOpen)
+            : id === "queue"
+              ? Boolean(state.queueMenuOpen)
+              : id === "records" ? Boolean(state.recordsMenuOpen ?? (state.page === "records")) : false;
+    button.classList.toggle("active", !["records", "access", "schedule", "appointments", "queue"].includes(id) && state.page === id);
+    button.classList.toggle("expanded", expanded);
+    if (["access", "schedule", "appointments", "queue", "records"].includes(id)) {
+      button.setAttribute("aria-expanded", String(expanded));
+    }
+  });
+  document
+    .querySelector(".access-subnav")
+    ?.classList.toggle("open", Boolean(state.accessMenuOpen));
+  document
+    .querySelector(".schedule-subnav")
+    ?.classList.toggle("open", Boolean(state.scheduleMenuOpen));
+  document
+    .querySelector(".appointments-subnav")
+    ?.classList.toggle("open", Boolean(state.appointmentsMenuOpen));
+  document
+    .querySelector(".queue-subnav")
+    ?.classList.toggle("open", Boolean(state.queueMenuOpen));
+  document.querySelector(".records-subnav")?.classList.toggle("open", Boolean(state.recordsMenuOpen ?? (state.page === "records")));
+  document.querySelectorAll("[data-medical-records-view]").forEach(button => {
+    const active = state.page === "records" && button.dataset.medicalRecordsView === (state.medicalRecordsView || "patients");
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
+  document.querySelectorAll("[data-access-view]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      isAccountAccessPage(state.page) && button.dataset.accessView === currentAccountAccessView(),
+    );
+  });
+  document.querySelectorAll("[data-schedule-view]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      state.page === "schedule" && button.dataset.scheduleView === state.filter,
+    );
+  });
+  document.querySelectorAll("[data-appointment-section]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      state.page === "appointments" &&
+        button.dataset.appointmentSection === (state.appointmentListView === "history" ? "history" : state.appointmentView),
+    );
+  });
+  document.querySelectorAll("[data-queue-view]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      state.page === "queue" && button.dataset.queueView === (state.filter === "history" ? "history" : "ongoing"),
+    );
+  });
+  document
+    .querySelector(".nav-list")
+    ?.classList.toggle(
+      "has-open-subnav",
+      Boolean(
+        state.accessMenuOpen ||
+          state.scheduleMenuOpen ||
+          state.appointmentsMenuOpen ||
+          state.queueMenuOpen ||
+          (state.recordsMenuOpen ?? (state.page === "records")),
+      ),
+    );
+  syncTopbarProfileMenu();
+  if (sidebarList) {
+    sidebarList.scrollTop = Math.min(previousScrollTop, Math.max(0, sidebarList.scrollHeight - sidebarList.clientHeight));
+    state.navScrollTop = sidebarList.scrollTop;
+  }
+}
+
+function renderWorkspacePageInPlace({ keepWorkspaceScroll = true } = {}) {
+  const shell = document.querySelector(".app-shell");
+  const pageContent = document.querySelector("#pageContent");
+  if (state.screen !== "app" || !shell || !pageContent) {
+    render({ keepWorkspaceScroll });
+    return;
+  }
+
+  const pageChanged = lastRenderedPage !== state.page;
+  lastRenderedPage = state.page;
+  if (canRefreshDashboardInPlace(pageChanged)) {
+    refreshDashboardInPlace();
+    return;
+  }
+  if (pageChanged || state.page !== "dashboard") {
+    destroyDashboardCharts();
+  }
+
+  const navList = document.querySelector(".nav-list");
+  const appMain = document.querySelector(".app-main");
+  const scrollState = {
+    navTop: navList?.scrollTop || 0,
+    mainTop: appMain?.scrollTop || 0,
+    windowTop: window.scrollY || document.documentElement.scrollTop || 0,
+  };
+
+  persistViewState();
+  syncWorkspaceHeading();
+  syncWorkspaceSidebar();
+  pageContent.innerHTML = renderPage();
+  updateClock();
+  setTimeout(initPage, 0);
+  clearRenderedScreenTransition();
+
+  if (keepWorkspaceScroll) {
+    requestAnimationFrame(() => {
+      if (navList) navList.scrollTop = scrollState.navTop;
+      appMain?.scrollTo?.({ top: scrollState.mainTop, left: 0, behavior: "auto" });
+      window.scrollTo({ top: scrollState.windowTop, left: 0, behavior: "auto" });
+    });
+  } else {
+    resetWorkspaceScroll();
+  }
+
+  if (pageChanged && state.firebase?.idToken) {
+    scheduleRealtimePoll(1200);
+  }
+}
+
+function renderPage() {
+  if (!canAccessDesktopPage(state.page)) return `<div class="empty card">This page is restricted to administrators.</div>`;
+  const pages = {
+    dashboard: renderDashboard,
+    accounts: renderAccounts,
+    records: renderRecords,
+    schedule: renderSchedule,
+    appointments: renderAppointments,
+    queue: renderQueue,
+    patients: renderPatients,
+    inventory: renderInventory,
+    logs: renderSystemLogs,
+    reports: () => renderClinicReports(),
+    access: renderAccess,
+  };
+  return (pages[state.page] || renderDashboard)();
+}
+
+function metric(icon, value, label, color, soft) {
+  return `<article class="metric-card" style="--metric:${color};--metric-soft:${soft}"><div class="metric-icon"><i class="fa-solid ${icon}"></i></div><strong class="metric-value">${value}</strong><span class="metric-label">${label}</span></article>`;
+}
+function dashboardList(title, rows) {
+  const content = rows.length
+    ? rows
+        .map(
+          ([num, name, status]) =>
+            `<div class="list-item${String(num || "").length > 8 ? " activity-wide-label" : ""}"><span class="mini-number">${esc(num || "—")}</span><div class="grow"><strong>${esc(name || "Patient")}</strong></div>${statusBadge(status)}</div>`,
+        )
+        .join("")
+    : '<div class="empty"><i class="fa-regular fa-folder-open"></i>No records yet.</div>';
+  return `<article class="card dashboard-activity-card"><header class="card-header"><h3>${esc(title)}</h3></header><div class="card-body"><div class="list-stack${rows.length ? "" : " is-empty"}">${content}</div></div></article>`;
+}
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good Morning" : h < 18 ? "Good Afternoon" : "Good Evening";
+}
+
+function renderAccountsLegacy() {
+  if (state.subview === "form") return renderStaffForm();
+  const rows = data.staff.filter(
+    (s) =>
+      (state.filter === "all" || s.status === state.filter) &&
+      `${s.name} ${s.id} ${s.email}`
+        .toLowerCase()
+        .includes(state.search.toLowerCase()),
+  );
+  return `<div class="section-head" style="margin-top:0"><div><h2>Staff Account Management</h2><p>${data.staff.length} registered team members</p></div><button class="btn" data-staff-create><i class="fa-solid fa-plus"></i> Create Staff Account</button></div><div class="toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search value="${state.search}" /></div><div class="tabs">${["all", "active", "inactive"].map((x) => `<button class="tab-btn ${state.filter === x ? "active" : ""}" data-filter="${x}">${cap(x)}</button>`).join("")}</div></div><article class="card table-card"><div class="table-scroll"><table><thead><tr><th>Staff ID</th><th>Full Name</th><th>Role</th><th>Email</th><th>Contact</th><th>Schedule</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map((s) => `<tr><td><strong>${s.id}</strong></td><td><div class="cell-title"><div class="avatar small">${initials(s.name)}</div><strong>${s.name}</strong></div></td><td>${s.role}</td><td>${s.email}</td><td>${s.contact}</td><td>${s.schedule}</td><td>${statusBadge(s.status)}</td><td><div class="actions"><button class="action-btn" title="Edit" data-staff-edit="${s.id}"><i class="fa-solid fa-pen"></i></button><button class="action-btn amber" title="Toggle status" data-staff-toggle="${s.id}"><i class="fa-solid fa-toggle-on"></i></button><button class="action-btn purple" title="Reset password" data-reset-password="${s.id}"><i class="fa-solid fa-key"></i></button><button class="action-btn red" title="Delete" data-staff-delete="${s.id}"><i class="fa-solid fa-trash"></i></button></div></td></tr>`).join("")}</tbody></table></div></article>`;
+}
+function renderStaffFormLegacy() {
+  const item = data.staff.find((s) => s.id === state.selectedId) || {};
+  return `<div class="section-head" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list><i class="fa-solid fa-arrow-left"></i> Back</button><h2 style="margin-top:15px">${item.id ? "Edit Staff Account" : "Create Staff Account"}</h2><p>Provide the team member’s account and work details.</p></div></div><form id="staffForm" class="card"><div class="card-body" style="padding-top:22px"><div class="form-row"><div class="form-group"><label>Full Name *</label><input name="name" value="${item.name || ""}" required /></div><div class="form-group"><label>Email Address *</label><input name="email" type="email" value="${item.email || ""}" required /></div></div><div class="form-row"><div class="form-group"><label>Contact Number *</label><input name="contact" value="${item.contact || ""}" required /></div><div class="form-group"><label>Role *</label><select name="role" required>${["Nurse", "Receptionist", "Medical Assistant", "Doctor", "Lab Technician"].map((r) => `<option ${item.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></div></div><div class="form-row"><div class="form-group"><label>Schedule *</label><select name="schedule">${["Morning • 7AM–3PM", "Afternoon • 3PM–11PM", "Night • 11PM–7AM"].map((r) => `<option ${item.schedule === r ? "selected" : ""}>${r}</option>`).join("")}</select></div><div class="form-group"><label>Account Status *</label><select name="status"><option value="active" ${item.status !== "inactive" ? "selected" : ""}>Active</option><option value="inactive" ${item.status === "inactive" ? "selected" : ""}>Inactive</option></select></div></div>${!item.id ? `<div class="form-row"><div class="form-group"><label>Username *</label><input name="username" required /></div><div class="form-group"><label>Temporary Password *</label><div class="input-wrap password-field"><input name="password" type="password" minlength="8" required /><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div></div>` : ""}<div style="display:flex;justify-content:flex-end;gap:9px"><button type="button" class="btn btn-secondary" data-back-list>Cancel</button><button class="btn">${item.id ? "Save Changes" : "Create Account"}</button></div></div></form>`;
+}
+
+function openClinicAccountCreation() {
+  if (state.role !== "admin") {
+    toast("Only an administrator can create clinic accounts.", "error");
+    return false;
+  }
+  state.subview = "form";
+  state.selectedId = null;
+  state.formDirty = false;
+  renderAtWorkspaceTop();
+  document.querySelector("#clinicAccountName")?.focus({ preventScroll: true });
+  return true;
+}
+
+function renderAccounts() {
+  if (state.role !== "admin") return `<div class="empty card">Administrator access required.</div>`;
+  if (state.subview === "form") return renderStaffForm();
+  const accountTypes = ["Admin", "Staff", "Doctor"];
+  const typeFilter = state.accountTypeFilter || "all";
+  const rows = data.staff.filter(
+    (staff) =>
+      (state.filter === "all" || staff.status === state.filter) &&
+      (typeFilter === "all" || clinicAccountTypeLabel(staff) === typeFilter) &&
+      `${staff.name} ${staff.id} ${staff.email} ${clinicAccountTypeLabel(staff)}`
+        .toLowerCase()
+        .includes(state.search.trim().toLowerCase()),
+  ).sort((left, right) => String(left.name || "").trim().localeCompare(String(right.name || "").trim(), "en", { sensitivity: "base", numeric: true }));
+  const tableRows = rows
+    .map((staff) => {
+      const isOwnAccount = staff.userId === state.firebase?.uid;
+      const canToggle =
+        staff.accountRole === "staff" &&
+        !isOwnAccount;
+      return `<tr><td><strong>${esc(staff.id)}</strong></td><td><div class="cell-title"><div class="avatar small">${esc(initials(staff.name))}</div><div><strong title="${esc(staff.name)}">${esc(staff.name)}</strong>${isOwnAccount ? '<small class="account-you">You · signed in</small>' : ""}</div></div></td><td>${statusBadge(clinicAccountTypeLabel(staff).toLowerCase())}</td><td title="${esc(staff.email)}">${esc(staff.email)}</td><td title="${esc(staff.contact || "—")}">${esc(staff.contact || "—")}</td><td>${statusBadge(staff.status)}</td><td class="account-actions-cell"><div class="actions"><button class="btn btn-secondary btn-sm account-edit-button" aria-label="Edit ${esc(staff.name)}" data-staff-edit="${esc(staff.id)}">Edit account</button></div></td></tr>`;
+    })
+    .join("");
+
+  const counts = accountTypes.map((type) => {
+    const count = data.staff.filter((staff) => clinicAccountTypeLabel(staff) === type).length;
+    return queueMetric(type === "Admin" ? "fa-user-shield" : type === "Doctor" ? "fa-user-doctor" : type === "Nurse" ? "fa-user-nurse" : "fa-users", count, type === "Staff" ? "Staff" : `${type}s`, type === "Admin" ? "#8b5cf6" : "#0f9f8f");
+  }).join("");
+  return `<div class="metrics-grid account-stats">${counts}</div>
+    <div class="toolbar accounts-toolbar">
+      <div class="accounts-toolbar-main">
+        <div class="account-search-bar" role="search" aria-label="Search and filter clinic accounts">
+          <div class="search-box"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input data-search aria-label="Search clinic accounts" placeholder="Search accounts" value="${esc(state.search)}" /></div>
+          <select data-filter-select data-account-status-filter aria-label="Filter account status">${[["all", "All statuses"], ["active", "Active"], ["inactive", "Inactive"]].map(([value, label]) => `<option value="${value}" ${state.filter === value ? "selected" : ""}>${label}</option>`).join("")}</select>
+        </div>
+        <select data-account-type-filter aria-label="Filter account type"><option value="all">All account types</option>${accountTypes.map((type) => `<option value="${type}" ${typeFilter === type ? "selected" : ""}>${type}</option>`).join("")}</select>
+        <button type="button" class="btn account-create-button" data-staff-create><span class="account-add-icon" aria-hidden="true">+</span><span>Add Account</span></button>
+      </div>
+    </div>
+    <p class="account-results muted">Showing ${rows.length} of ${data.staff.length} registered account${data.staff.length === 1 ? "" : "s"}.</p><article class="card table-card"><div class="table-scroll accounts-scroll" tabindex="0" role="region" aria-label="Registered accounts, scroll for more"><table class="accounts-table"><thead><tr><th>Account ID</th><th>Full Name</th><th>Account Type</th><th>Email</th><th>Contact</th><th>Status</th><th class="account-actions-heading">Actions</th></tr></thead><tbody>${tableRows || '<tr><td colspan="7"><div class="empty">No accounts match these filters. Clear the filters to see other accounts.</div></td></tr>'}</tbody></table></div></article>`;
+}
+
+function clinicAccountTypeLabel(account = {}) {
+  const canonicalRole = String(account.accountRole || "").trim().toLowerCase();
+  const rawValues = [
+    account.accountType,
+    account.accountRole,
+    account.role,
+    account.jobTitle,
+    account.type,
+  ].map((value) => String(value || "").trim().toLowerCase());
+  const rawType = rawValues.join(" ");
+
+  if (
+    canonicalRole === "admin" ||
+    (!canonicalRole && (
+      rawValues.includes("admin") ||
+      rawType.includes("administrator") ||
+      String(account.id || account.accountId || "").startsWith("ADM-")
+    ))
+  ) {
+    return "Admin";
+  }
+
+  if (rawValues.includes("doctor") || rawType.includes("physician")) {
+    return "Doctor";
+  }
+
+  if (rawValues.includes("nurse") || rawType.includes("nursing")) {
+    return "Nurse";
+  }
+
+  return "Staff";
+}
+
+function clinicJobTitleForAccountType(accountType) {
+  const label = clinicAccountTypeLabel({ accountType });
+  if (label === "Admin") return "System Administrator";
+  if (label === "Doctor") return "Doctor";
+  if (label === "Nurse") return "Nurse";
+  return "Staff";
+}
+
+function renderStaffForm() {
+  const item = data.staff.find((staff) => staff.id === state.selectedId) || {};
+  const editing = Boolean(item.id);
+  const accountType = clinicAccountTypeLabel(item);
+  const accountTypeOptions = editing ? [accountType] : ["Staff", "Doctor", "Admin"];
+  const canDelete =
+    editing &&
+    item.userId !== state.firebase?.uid &&
+    accountType !== "Admin";
+  const accountSummary = editing
+    ? `<div class="profile-inline-identity account-edit-summary" aria-label="Account being edited"><div class="avatar" aria-label="${esc(item.name || "Account")} initials">${esc(profileInitials(item.name) || "?")}</div><h3>${esc(item.name || "Clinic account")}</h3><p class="muted">${esc(accountType === "Admin" ? "Administrator" : clinicJobTitleForAccountType(accountType))} &middot; ${esc(item.id)}</p></div>`
+    : "";
+
+  return `${editing ? '<div class="account-edit-shell">' : '<div class="account-create-shell">'}<div class="section-head${editing ? "" : " account-create-heading"}" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list><i class="fa-solid fa-arrow-left"></i> Back to Accounts</button><h2 style="margin-top:15px">${editing ? "Edit Clinic Account" : "Add Account"}</h2></div></div>
+    ${editing ? '<div class="profile-layout profile-update-layout account-edit-layout">' : ""}
+    <form id="staffForm" class="card account-edit-form${editing ? "" : " account-create-form"}">${editing ? "" : '<div class="card-header"><h3 id="clinicAccountDetailsTitle">Personal Information</h3></div>'}<div class="card-body"><section class="profile-section" data-account-section="details" aria-labelledby="clinicAccountDetailsTitle">
+      ${editing ? accountSummary + '<h3 id="clinicAccountDetailsTitle" class="profile-section-title">Personal Information</h3>' : ""}
+      <div class="form-row"><div class="form-group account-floating-field"><input id="clinicAccountName" name="name" autocomplete="name" placeholder=" " value="${esc(item.name || "")}" required /><label for="clinicAccountName">Full Name</label></div><div class="form-group account-floating-field"><input id="clinicAccountEmail" name="email" type="email" autocomplete="email" placeholder=" " value="${esc(item.email || "")}" ${editing ? "readonly" : ""} required /><label for="clinicAccountEmail">Email Address</label>${editing ? '<small class="muted">The sign-in email stays linked to this registered account.</small>' : ""}</div></div>
+      <div class="form-row"><div class="form-group account-floating-field"><input id="clinicAccountContact" name="contact" type="tel" autocomplete="tel" placeholder=" " value="${esc(item.contact || "")}" required /><label for="clinicAccountContact">Contact Number</label></div><div class="form-group account-floating-field"><select id="clinicAccountType" name="role" required ${editing ? "disabled" : ""}>${accountTypeOptions.map((role) => `<option ${accountType === role ? "selected" : ""}>${role}</option>`).join("")}</select><label for="clinicAccountType">Account Type</label>${editing ? `<input type="hidden" name="role" value="${accountType}" />` : ""}</div></div>
+      <input type="hidden" name="status" value="${esc(item.status || "active")}" />
+      </section>
+      <section class="profile-section" data-account-section="password" ${editing ? "" : 'data-confirmed="false"'} aria-labelledby="clinicAccountPasswordTitle"><h2 class="account-security-title">Security Settings</h2><h3 id="clinicAccountPasswordTitle" class="profile-section-title">${editing ? "Change Password" : "Create Password"}</h3>
+      <div class="form-row"><div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="clinicAccountPassword" name="password" type="password" autocomplete="new-password" placeholder=" " aria-describedby="clinicAccountPasswordRules" minlength="8" maxlength="128" ${editing ? "" : "required"} /><label for="clinicAccountPassword">${editing ? "New Password" : "Password"}</label><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div><div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="clinicAccountConfirmPassword" name="confirmPassword" type="password" autocomplete="new-password" placeholder=" " minlength="8" maxlength="128" ${editing ? "" : "required"} /><label for="clinicAccountConfirmPassword">Confirm Password</label><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div></div>
+      <ul id="clinicAccountPasswordRules" class="reset-password-rules profile-password-rules account-password-rules" aria-label="Password requirements">${desktopResetPasswordRules().map((rule) => `<li data-account-password-rule="${rule.id}" aria-label="${esc(rule.label)}: not met"><span class="reset-rule-dot" aria-hidden="true"></span><span>${esc(rule.label)}</span></li>`).join("")}</ul>${editing ? '<div class="profile-section-actions account-edit-section-actions"><p class="account-confirm-status" data-account-edit-status aria-live="polite"></p><button class="btn" type="button" data-account-edit-confirm="password" aria-pressed="false" aria-label="Confirm password change">Confirm</button></div>' : '<div class="profile-section-actions account-create-section-actions"><p class="account-confirm-status" data-account-confirm-status="password" aria-live="polite"></p><button class="btn" type="button" data-account-create-confirm="password" aria-describedby="clinicAccountPasswordRules" aria-pressed="false">Confirm</button></div>'}
+      </section>
+      <section class="profile-section" data-account-section="pin" ${editing ? "" : 'data-confirmed="false"'} aria-labelledby="clinicAccountPinTitle">
+      <h3 id="clinicAccountPinTitle" class="profile-section-title">Account PIN</h3>
+      <div class="form-row ${editing ? "three" : ""}">
+        ${editing ? `<div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="clinicAccountCurrentPin" name="currentPin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" placeholder=" "><label for="clinicAccountCurrentPin">Your Admin PIN</label><button class="eye-btn" type="button" data-toggle-password data-toggle-label="PIN" aria-label="Show PIN" aria-pressed="false">${desktopResetIcon("eye")}</button></div></div>` : ""}
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="clinicAccountPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" placeholder=" " ${editing ? "" : "required"}><label for="clinicAccountPin">Create PIN</label><button class="eye-btn" type="button" data-toggle-password data-toggle-label="PIN" aria-label="Show PIN" aria-pressed="false">${editing ? desktopResetIcon("eye") : '<i class="fa-regular fa-eye" aria-hidden="true"></i>'}</button></div></div>
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="clinicAccountConfirmPin" name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" placeholder=" " ${editing ? "" : "required"}><label for="clinicAccountConfirmPin">Confirm PIN</label><button class="eye-btn" type="button" data-toggle-password data-toggle-label="PIN" aria-label="Show PIN" aria-pressed="false">${editing ? desktopResetIcon("eye") : '<i class="fa-regular fa-eye" aria-hidden="true"></i>'}</button></div></div>
+      </div>${editing ? '<div class="profile-section-actions account-edit-section-actions"><p class="account-confirm-status" data-account-edit-status aria-live="polite"></p><button class="btn" type="button" data-account-edit-confirm="pin" aria-pressed="false" aria-label="Confirm account PIN">Confirm</button></div>' : '<div class="profile-section-actions account-create-section-actions"><p class="account-confirm-status" data-account-confirm-status="pin" aria-live="polite"></p><button class="btn" type="button" data-account-create-confirm="pin" aria-pressed="false">Confirm</button></div>'}
+      </section>
+      <div class="form-actions account-edit-actions">${canDelete ? `<button type="button" class="btn btn-danger" data-staff-delete="${esc(item.id)}"><i class="fa-solid fa-trash"></i> Delete Account</button>` : ""}<span class="toolbar-spacer"></span><div class="account-edit-save-actions"><button type="button" class="btn btn-secondary" data-back-list>Cancel</button><button type="submit" class="btn${editing ? "" : " account-create-submit"}"${editing ? ' data-account-edit-save formnovalidate' : ' data-account-create-submit aria-disabled="true" disabled'}>${editing ? "Save Changes" : "Add Account"}</button></div></div>
+    </div></form>${editing ? "</div></div>" : "</div>"}`;
+}
+
+function renderQueueLegacy() {
+  const statuses = [
+    "all",
+    "waiting",
+    "called",
+    "in_consultation",
+    "completed",
+    "skipped",
+    "cancelled",
+  ];
+  const rows = data.queue.filter(
+    (q) => state.filter === "all" || q.status === state.filter,
+  );
+  const serving = data.queue.filter(isQueueEntryServing);
+  const next = nextAvailableQueueEntry();
+  return `<div class="toolbar"><button class="btn" data-queue-add-patient><i class="fa-solid fa-user-plus"></i> Add Patient</button><button class="btn" data-tv-display><i class="fa-solid fa-tv"></i> TV Display</button><span class="toolbar-spacer"></span></div><div class="metrics-grid queue-stats">${queueMetric("fa-stethoscope", serving.length, "Patients Serving", "#2563eb")}${queueMetric("fa-forward", next?.queueNo || "—", "Next Available", "#06b6d4")}${queueMetric("fa-hourglass-half", queueCount("waiting"), "Total Waiting", "#f59e0b")}${queueMetric("fa-circle-check", queueCount("completed"), "Completed", "#22c55e")}${queueMetric("fa-forward-step", queueCount("skipped"), "Skipped", "#64748b")}</div><div class="section-head"><div><h2>Patient Queue</h2></div></div><div class="tabs" style="margin-bottom:14px">${statuses.map((x) => `<button class="tab-btn ${state.filter === x ? "active" : ""}" data-filter="${x}">${cap(x)}${x !== "all" ? ` (${queueCount(x)})` : ""}</button>`).join("")}</div><article class="card table-card queue-table-card"><div class="table-scroll queue-table-scroll"><table class="queue-table"><colgroup><col class="queue-number-col"><col class="queue-patient-col"><col class="queue-service-col"><col class="queue-floor-col"><col class="queue-room-col"><col class="queue-status-col"><col class="queue-actions-col"></colgroup><thead><tr><th>Queue No.</th><th>Patient Name</th><th>Current Service</th><th>Current Floor</th><th>Room / Department</th><th>Status</th><th class="queue-actions-heading">Actions</th></tr></thead><tbody>${rows.length ? rows.map((q) => `<tr><td><span class="mini-number">${q.queueNo}</span></td><td><strong>${q.patientName}</strong></td><td>${esc(q.serviceName || "Clinic visit")}</td><td><strong>${esc(q.floor || "Unassigned")}</strong></td><td>${esc(q.room || q.department || "—")}</td><td>${statusBadge(q.journeyStatus || q.status)}</td><td class="queue-actions-cell"><div class="actions">${queueActions(q)}</div></td></tr>`).join("") : '<tr><td colspan="7"><div class="empty">No patients in this queue.</div></td></tr>'}</tbody></table></div></article>`;
+}
+function renderQueue() {
+  const queueView = state.filter === "history" ? "history" : "ongoing";
+  const ongoingRows = queueRowsForView("ongoing");
+  const historyRows = queueRowsForView("history");
+  const isHistoryView = queueView === "history";
+  const services = isHistoryView ? queueHistoryServiceOptions(historyRows) : [];
+  if (isHistoryView) {
+    if (!["all", "completed", "cancelled"].includes(state.queueHistoryStatusFilter)) state.queueHistoryStatusFilter = "all";
+    if (!["all", ...services].includes(state.queueHistoryServiceFilter)) state.queueHistoryServiceFilter = "all";
+  }
+  const rows = isHistoryView
+    ? queueHistoryRows(historyRows)
+    : ongoingRows;
+  const serving = data.queue.filter(isQueueEntryServing);
+  const called = data.queue.filter((entry) => entry.status === "called" || entry.status === "waiting" && entry.journeyStatus === "proceed_to_floor").length;
+  const waiting = data.queue.filter((entry) => entry.status === "waiting" && entry.journeyStatus !== "proceed_to_floor").length;
+  const emptyMessage = isHistoryView
+    ? "No matching completed or cancelled queue entries."
+    : "No patients are currently in the queue.";
+  const tableRows = rows.length
+    ? rows.map((q) => {
+      const date = isHistoryView ? queueHistoryDateKey(q) : "";
+      const dateCell = isHistoryView ? `<td class="queue-date-cell" data-label="Queue date">${date ? `<time datetime="${esc(date)}">${esc(AlphaHistoryActivity.dayLabel(date))}</time>` : '<span class="queue-date-empty">Not recorded</span>'}</td>` : "";
+      return `<tr><td data-label="Queue No."><span class="mini-number">${esc(q.queueNo)}</span></td><td data-label="Patient Name"><strong>${esc(q.patientName)}</strong></td>${dateCell}<td data-label="Current Service">${esc(q.serviceName || "Clinic visit")}</td><td data-label="Current Floor"><strong>${esc(q.floor || "Unassigned")}</strong></td><td data-label="Room">${esc(q.room || q.department || "—")}</td><td data-label="Status">${statusBadge(isHistoryView ? queueHistoryEntryStatus(q) : queueDisplayStatus(q))}</td><td class="queue-actions-cell" data-label="${isHistoryView ? "Details" : "Actions"}"><div class="actions">${queueActions(q)}</div></td></tr>`;
+    }).join("")
+    : `<tr class="queue-empty-row"><td colspan="${isHistoryView ? 8 : 7}"><div class="empty">${emptyMessage}</div></td></tr>`;
+
+  const exportActions = isHistoryView
+    ? '<div class="system-logs-export-actions queue-history-export-actions" role="group" aria-label="Export filtered queue history">' + [["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => '<button type="button" class="system-log-export-button" data-queue-history-export="' + format + '" ' + (state.queueHistoryExportBusy || !rows.length ? "disabled" : "") + ' aria-busy="' + (state.queueHistoryExportBusy === format) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>' + (state.queueHistoryExportBusy === format ? "Saving..." : "Export to " + label) + '</span></button>').join("") + '</div>'
+    : "";
+  const topControls = isHistoryView
+    ? `<div class="toolbar queue-history-toolbar">
+        <div class="queue-history-filter-field queue-history-search"><label for="queueHistorySearch">Search queue history</label><div class="search-box"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="queueHistorySearch" data-search aria-label="Search queue history" placeholder="Search patient, queue number or service..." value="${esc(state.search)}"></div></div>
+        <div class="queue-history-filter-field"><label for="queueHistoryStatus">Status</label><select id="queueHistoryStatus" data-queue-history-filter="status"><option value="all">All statuses</option><option value="completed" ${state.queueHistoryStatusFilter === "completed" ? "selected" : ""}>Completed</option><option value="cancelled" ${state.queueHistoryStatusFilter === "cancelled" ? "selected" : ""}>Cancelled</option></select></div>
+        <div class="queue-history-filter-field"><label for="queueHistoryService">Service</label><select id="queueHistoryService" data-queue-history-filter="service"><option value="all">All services</option>${services.map(service => `<option value="${esc(service)}" ${state.queueHistoryServiceFilter === service ? "selected" : ""}>${esc(service)}</option>`).join("")}</select></div>
+        <div class="queue-history-filter-field"><label for="queueHistoryDate">Queue date</label><input id="queueHistoryDate" type="date" data-queue-history-filter="date" aria-label="Queue date (Asia/Manila)" title="Queue/check-in date (Asia/Manila)" min="0001-01-01" max="9999-12-31" value="${esc(state.queueHistoryDateFilter || "")}"></div>
+      </div>`
+    : `<div class="queue-page-actions" role="group" aria-label="Queue actions"><button class="btn" data-queue-add-patient>Add Patient</button><button class="btn" data-tv-display>TV Display</button></div><div class="metrics-grid queue-stats">${queueMetric("fa-stethoscope", serving.length, "Patients Serving", "#2563eb")}${queueMetric("fa-bullhorn", called, "Patients Called", "#06b6d4")}${queueMetric("fa-hourglass-half", waiting, "Total Waiting", "#f59e0b")}${queueMetric("fa-circle-check", queueCount("completed"), "Completed", "#22c55e")}${queueMetric("fa-ban", queueCount("cancelled"), "Cancelled", "#64748b")}</div>`;
+  return `${exportActions}${topControls}<article class="card table-card queue-table-card ${isHistoryView ? "queue-history-table" : ""}"><div class="table-scroll queue-table-scroll"><table class="queue-table"><colgroup><col class="queue-number-col"><col class="queue-patient-col">${isHistoryView ? '<col class="queue-date-col">' : ""}<col class="queue-service-col"><col class="queue-floor-col"><col class="queue-room-col"><col class="queue-status-col"><col class="queue-actions-col"></colgroup><thead><tr><th>Queue No.</th><th>Patient Name</th>${isHistoryView ? '<th scope="col" class="queue-date-heading">Queue date</th>' : ""}<th>Current Service</th><th>Current Floor</th><th>Room / Department</th><th>Status</th><th class="queue-actions-heading">${isHistoryView ? "Details" : "Actions"}</th></tr></thead><tbody>${tableRows}</tbody></table></div></article>`;
+}
+
+function queueMetric(icon, value, label, color) {
+  return `<article class="card queue-stat"><div class="metric-icon" style="--metric:${color};--metric-soft:${color}15"><i class="fa-solid ${icon}"></i></div><div><strong class="metric-value">${value}</strong><span class="metric-label">${label}</span></div></article>`;
+}
+
+async function serviceLocationsDialog() {
+  if (state.role !== "admin") return;
+  try {
+    const result = await AlphaFirebase.serviceCatalog(state.firebase.idToken);
+    const rows = result.services || [];
+    showModal({title:"Service Locations",wide:true,body:'<p>Select a service to edit its floor and room, or add a service.</p><div class="form-group"><label>Existing service</label><select id="locationExisting"><option value="">Add a service</option>'+rows.map(row=>'<option value="'+esc(row.service_id)+'">'+esc(row.service_name)+'</option>').join('')+'</select></div><form id="serviceLocationForm"><input type="hidden" name="service_id"><div class="form-row">'+[['service_name','Service name'],['floor','Floor'],['room','Room'],['department','Department']].map(([name,label])=>'<div class="form-group"><label>'+label+'</label><input name="'+name+'" required maxlength="160"></div>').join('')+'</div><div class="form-row"><div class="form-group"><label>Estimated duration (minutes)</label><input name="estimated_duration" type="number" min="1" max="480" value="30" required></div><div class="form-group"><label>Status</label><select name="status"><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div><p id="locationError" role="alert"></p></form>',footer:'<button class="btn btn-secondary" data-close-modal>Close</button><button class="btn" type="submit" form="serviceLocationForm">Save Location</button>'});
+    document.querySelector('#locationExisting').onchange = event => {
+      const row = rows.find(item=>item.service_id === event.target.value) || {};
+      const form=document.querySelector('#serviceLocationForm');
+      ['service_id','service_name','floor','room','department','estimated_duration','status'].forEach(key=>form.elements.namedItem(key).value = row[key] || (key === 'status' ? 'active' : key === 'estimated_duration' ? 30 : ''));
+    };
+    document.querySelector('#serviceLocationForm').onsubmit = async event => {
+      event.preventDefault(); event.stopImmediatePropagation();
+      const values=Object.fromEntries(new FormData(event.target));
+      const button=document.querySelector('[form="serviceLocationForm"]'); button.disabled=true;
+      try { await AlphaFirebase.saveServiceLocation(state.firebase.idToken,values.service_id || uid('service'),values); toast('Service location saved.'); await serviceLocationsDialog(); }
+      catch(error) { document.querySelector('#locationError').textContent=AlphaFirebase.friendlyError(error); }
+      finally {button.disabled=false;}
+    };
+  } catch(error) { toast(AlphaFirebase.friendlyError(error),'error'); }
+}
+
+function queueActions(q) {
+  if (queueHistoryEntryStatus(q) === "skipped") return "";
+  const label = isQueueHistoryEntry(q) ? "View" : "Manage";
+  return `<button class="btn btn-secondary btn-sm queue-manage-button" data-queue-manage="${esc(q.id)}">${label}</button>`;
+}
+
+function queueActionOptions(q) {
+  if (["skipped", "cancelled", "canceled", "completed", "done"].includes(q.status)) return [];
+  const destinationBusy = isQueueDestinationOccupied(q);
+  if (q.appointmentServiceId) {
+    return q.status === "in_consultation" ? [["completed", q.nextService ? "Complete & Send to Next Service" : "Complete Visit", "btn-success", "fa-circle-check"]]
+      : q.status === "called" ? (destinationBusy ? [] : [["proceed_to_floor", "Proceed to Floor"], ["in_consultation", "Start Service"]])
+      : q.journeyStatus === "proceed_to_floor" ? (destinationBusy ? [] : [["in_consultation", "Start Service"]])
+      : q.status === "waiting" ? (destinationBusy ? [] : [["called", "Call Patient", "btn-warning", "fa-bullhorn"]]) : [];
+  }
+  if (q.status === "waiting") return destinationBusy ? [] : [["called", "Call Patient", "btn-warning", "fa-bullhorn"], ["cancelled", "Cancel Queue", "btn-danger", "fa-ban"]];
+  if (q.status === "called") return destinationBusy ? [] : [["in_consultation", "Start Service", "btn-success", "fa-stethoscope"]];
+  if (q.status === "in_consultation") return [["completed", "Complete Visit", "btn-success", "fa-circle-check"]];
+  return [];
+}
+
+function queueDisplayStatus(q) {
+  const status = String(q.status || q._canonicalStatus || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["in_service", "serving", "in_progress", "being_served", "in_consultation"].includes(status)) return "in_consultation";
+  if (["completed", "done"].includes(status)) return "completed";
+  if (["cancelled", "canceled"].includes(status)) return "cancelled";
+  if (["waiting", "called"].includes(status) && ["proceed_to_floor", "transferred_to_next_service"].includes(q.journeyStatus)) return q.journeyStatus;
+  return status || q.journeyStatus || "";
+}
+function queueDetailData(q) {
+  // Check-in/creation timestamps describe this ticket, not the current time or
+  // its most recent status update. A date-only legacy record has no known time.
+  const recordedAt = [q.checkedInAt, q.createdAt].find(value =>
+    (typeof value === "number" && value > 0 || typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) && Number.isFinite(new Date(value).getTime()));
+  const timestamp = recordedAt ? new Date(recordedAt) : null;
+  const legacyDate = typeof q.queueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(q.queueDate) ? new Date(q.queueDate + "T00:00:00Z") : null;
+  const validLegacyDate = legacyDate && Number.isFinite(legacyDate.getTime()) && legacyDate.toISOString().slice(0, 10) === q.queueDate;
+  const date = timestamp ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" }).format(timestamp)
+    : validLegacyDate ? new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(legacyDate) : "Not recorded";
+  const time = timestamp ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hour12: true }).format(timestamp) : "Not recorded";
+  const wait = Number(q.estimatedWaitMinutes || 0);
+  return { queueNo: String(q.queueNo || "—"), patientName: String(q.patientName || "Patient"), service: String(q.serviceName || "Clinic service"),
+    status: cap(queueDisplayStatus(q)), estimatedWait: Number.isFinite(wait) && wait >= 0 ? `${wait} minutes` : "Not recorded",
+    date, time, floor: String(q.floor || "Not assigned"), room: String(q.room || q.department || "Not assigned"), nextService: String(q.nextService || "No next service") };
+}
+function syncQueueDetailPdfControl() {
+  const button = modalRoot.querySelector("[data-queue-detail-pdf]");
+  if (!button) return;
+  button.disabled = Boolean(state.queueDetailPdfBusy);
+  button.setAttribute("aria-busy", String(Boolean(state.queueDetailPdfBusy)));
+  button.textContent = state.queueDetailPdfBusy ? "Saving..." : "Export PDF";
+}
+async function exportQueueDetailPdf(id) {
+  const view = state.queueDetailView;
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role) || state.queueDetailPdfBusy || !view?.allowPdf || view.id !== String(id) || !modalRoot.querySelector(".queue-detail-modal")) return false;
+  const owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  if (!owner || !state.firebase?.idToken || view.owner !== owner || view.generation !== generation) { toast("Sign in and reopen the queue details before exporting.", "error"); return false; }
+  if (!window.desktopBridge?.exportQueueDetailPdf) { toast("Restart Alphastar Desktop to load queue detail PDF exports.", "error"); return false; }
+  const operation = {}; state.queueDetailPdfOperation = operation; state.queueDetailPdfBusy = true; syncQueueDetailPdfControl();
+  const isCurrent = () => state.screen === "app" && owner === state.firebase?.uid && generation === (state.syncGeneration || 0) && ["admin", "staff"].includes(state.role) && state.queueDetailView === view;
+  try {
+    const result = await window.desktopBridge.exportQueueDetailPdf({ record: { ...view.record } });
+    if (!isCurrent() || result?.canceled) return false;
+    if (!result?.ok) throw Error(result?.error || "Queue details could not be saved.");
+    toast("PDF saved: " + result.filename); return true;
+  } catch (error) { if (isCurrent()) toast(error.message || "Queue details could not be saved.", "error"); return false; }
+  finally { if (state.queueDetailPdfOperation === operation) { state.queueDetailPdfBusy = false; delete state.queueDetailPdfOperation; syncQueueDetailPdfControl(); } }
+}
+function queueManagementDialog(id, { readOnly = false, refresh = false } = {}) {
+  const q = data.queue.find((entry) => String(entry.id) === String(id));
+  if (!q) return toast("Queue entry was not found. Refresh the queue and try again.", "error");
+  const existing = refresh && state.queueDetailView?.id === String(id) ? modalRoot.querySelector(".queue-detail-modal") : null;
+  if (existing) readOnly = state.queueDetailView.allowPdf;
+  const actions = readOnly ? [] : queueActionOptions(q);
+  const destinationBusy = isQueueDestinationOccupied(q);
+  const status = queueDisplayStatus(q);
+  const detail = queueDetailData(q);
+  if (existing) state.queueDetailView.record = detail;
+  else { delete state.queueAction; state.queueDetailView = { id: String(q.id), record: detail, allowPdf: readOnly, owner: state.firebase?.uid || "", generation: state.syncGeneration || 0 }; }
+  const actionButtons = actions.map(([nextStatus, label]) => `<button type="button" class="btn queue-detail-action" data-queue-status="${esc(q.id)}" data-status="${nextStatus}">${esc(label)}</button>`).join("");
+  const pdfButton = readOnly ? `<button type="button" class="btn btn-secondary" data-queue-detail-pdf="${esc(q.id)}" ${state.queueDetailPdfBusy ? 'disabled aria-busy="true"' : 'aria-busy="false"'}>${state.queueDetailPdfBusy ? "Saving..." : "Export PDF"}</button>` : "";
+  const actionNote = !readOnly && destinationBusy && ["waiting", "called"].includes(q.status)
+    ? `<p class="queue-modal-note"><i class="fa-solid fa-circle-info"></i> ${esc(queueDestinationLabel(q))} is currently in use. Choose another destination or wait until it is available.</p>`
+    : "";
+  const content = {
+    title: `Queue ${esc(q.queueNo || "Details")}`,
+    wide: true,
+    className: "queue-detail-modal",
+    body: `<div class="queue-detail-hero"><div><span class="portal-kicker">QUEUE MONITORING</span><h3>${esc(detail.patientName)}</h3><p>${esc(detail.service)}</p></div>${statusBadge(status)}</div><div class="detail-grid">${infoBlock("Queue", [["Queue number", esc(detail.queueNo)], ["Current status", esc(detail.status)], ["Date", esc(detail.date)], ["Time", esc(detail.time)], ["Estimated wait", esc(detail.estimatedWait)]])}${infoBlock("Destination", [["Floor", esc(detail.floor)], ["Room / department", esc(detail.room)], ["Next service", esc(detail.nextService)]])}</div>${actionNote}`,
+    footer: `<div class="queue-modal-footer-actions">${pdfButton}${actionButtons}</div><button type="button" class="btn btn-secondary queue-detail-cancel" data-close-modal>Cancel</button>`,
+  };
+  if (existing) {
+    existing.querySelector(".modal-body").innerHTML = content.body;
+    existing.querySelector(".modal-footer").innerHTML = content.footer;
+    existing.querySelector(".modal-header h3").textContent = `Queue ${q.queueNo || "Details"}`;
+  } else showModal(content);
+}
+
+function beginQueueActionConfirmation(id, status) {
+  const view = state.queueDetailView, modal = modalRoot.querySelector(".queue-detail-modal");
+  const entry = data.queue.find(row => String(row.id) === String(id));
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role) || !modal || !view || view.allowPdf || view.id !== String(id) || state.queueAction || !entry) return false;
+  if (view.owner !== state.firebase?.uid || view.generation !== (state.syncGeneration || 0)) return false;
+  const option = queueActionOptions(entry).find(([next]) => next === status);
+  if (!option) { toast("This queue action is no longer available. Refresh the queue.", "error"); return false; }
+  state.queueAction = { id: String(id), status, label: option[1], view, owner: state.firebase?.uid, generation: state.syncGeneration || 0,
+    beforeStatus: entry.status, serviceId: entry.appointmentServiceId || "", saving: false, error: "" };
+  const layer = document.createElement("div"); layer.className = "queue-action-layer";
+  modal.append(layer); modal.setAttribute("aria-modal", "false");
+  for (const child of modal.children) if (child !== layer) child.inert = true;
+  layer.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelQueueActionConfirmation(); }
+    if (event.key !== "Tab") return;
+    const buttons = [...layer.querySelectorAll("button:not([disabled])")];
+    if (!buttons.length) { event.preventDefault(); event.stopPropagation(); return; }
+    const index = buttons.indexOf(document.activeElement);
+    if (event.shiftKey && index <= 0 || !event.shiftKey && (index < 0 || index === buttons.length - 1)) {
+      event.preventDefault(); buttons[event.shiftKey ? buttons.length - 1 : 0].focus();
+    }
+    event.stopPropagation();
+  });
+  renderQueueActionConfirmation(); return true;
+}
+function renderQueueActionConfirmation() {
+  const action = state.queueAction, layer = modalRoot.querySelector(".queue-action-layer");
+  if (!action || !layer) return;
+  const copy = action.status === "completed" && action.label !== "Complete Visit" ? "Complete this service and send the patient to the next service?"
+    : { called: "Call this patient now?", cancelled: "Cancel this patient's queue entry?", in_consultation: "Start this patient's service?", completed: "Complete this patient's visit?", proceed_to_floor: "Send this patient to the assigned floor?" }[action.status];
+  layer.innerHTML = `<section class="queue-action-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="queueActionTitle" aria-describedby="queueActionDescription" aria-busy="${action.saving}" tabindex="-1"><h3 id="queueActionTitle">${esc(action.label)}</h3><p id="queueActionDescription">${esc(copy)}</p>${action.error ? `<p class="queue-action-error" role="alert">${esc(action.error)}</p>` : ""}<div class="queue-action-confirm-buttons"><button type="button" class="btn btn-secondary" data-queue-action-cancel ${action.saving ? "disabled" : ""}>Cancel</button><button type="button" class="btn" data-queue-action-confirm ${action.saving ? "disabled" : ""}>${action.saving ? "Updating..." : "Confirm"}</button></div></section>`;
+  (layer.querySelector("[data-queue-action-cancel]:not([disabled])") || layer.querySelector(".queue-action-confirmation")).focus();
+}
+function cancelQueueActionConfirmation({ force = false } = {}) {
+  const action = state.queueAction, modal = modalRoot.querySelector(".queue-detail-modal");
+  if (!action || action.saving && !force || !modal) return false;
+  modal.querySelector(".queue-action-layer")?.remove();
+  for (const child of modal.children) child.inert = false;
+  modal.setAttribute("aria-modal", "true"); delete state.queueAction;
+  if (state.queueDetailView === action.view && data.queue.some(row => String(row.id) === action.id)) queueManagementDialog(action.id, { refresh: true });
+  (modal.querySelector(`[data-status="${action.status}"]`) || modal.querySelector("[data-queue-status]") || modal.querySelector(".queue-detail-cancel")).focus();
+  return true;
+}
+async function submitQueueActionConfirmation() {
+  const action = state.queueAction;
+  if (!action || action.saving) return false;
+  const isCurrent = () => state.screen === "app" && ["admin", "staff"].includes(state.role) && state.queueAction === action && state.queueDetailView === action.view && action.owner === state.firebase?.uid && action.generation === (state.syncGeneration || 0) && Boolean(modalRoot.querySelector(".queue-action-layer"));
+  if (!isCurrent()) return false;
+  action.saving = true; action.error = ""; renderQueueActionConfirmation();
+  try {
+    if (!state.firebase?.idToken || !window.AlphaFirebase?.updateQueueEntry) throw new Error("The secure queue session is unavailable. Sign in again and retry.");
+    await renewSecureDesktopSession();
+    if (!isCurrent()) return false;
+    const entry = data.queue.find(row => String(row.id) === action.id);
+    if (!entry || entry.status !== action.beforeStatus || (entry.appointmentServiceId || "") !== action.serviceId || !queueActionOptions(entry).some(([status]) => status === action.status)) throw new Error("This queue changed. Cancel this confirmation to view its latest status.");
+    setSyncStatus("saving", "Updating queue");
+    const result = await AlphaFirebase.updateQueueEntry(state.firebase.idToken, action.id, {
+      estimatedWaitMinutes: Number(entry.estimatedWaitMinutes || 0), status: queueStatusToApi(action.status), appointmentServiceId: entry.appointmentServiceId,
+    });
+    if (!isCurrent()) return false;
+    const saved = result?.queueEntry || result?.entry;
+    if (result?.ok === false || !saved || !["waiting", "called", "in_service", "serving", "in_consultation", "proceed_to_floor", "done", "completed", "cancelled", "canceled"].includes(saved.status)) throw new Error("The server did not confirm the queue update. Cancel and refresh before retrying.");
+    // The authenticated PATCH path uses the canonical record key; legacy
+    // records can still return a different embedded id in the saved object.
+    const confirmed = { ...entry, ...saved, id: action.id, recordKey: action.id };
+    applyAddedQueueEntry(confirmed); save({ sync: false });
+    try { await loadFirebaseData({ renderAfter: false, silent: true }); } catch (error) { console.warn(error); }
+    if (!isCurrent()) return false;
+    applyAddedQueueEntry(confirmed); save({ sync: false });
+    setSyncStatus("live", "Queue updated");
+    cancelQueueActionConfirmation({ force: true });
+    render({ keepWorkspaceScroll: true });
+    state.lastFocused = [...document.querySelectorAll("[data-queue-manage]")].find(button => button.dataset.queueManage === action.id) || document.querySelector("[data-queue-add-patient]") || state.lastFocused;
+    toast(`Queue status: ${cap(queueDisplayStatus(data.queue.find(row => String(row.id) === action.id) || confirmed))}.`);
+    scheduleRealtimePoll(250); return true;
+  } catch (error) {
+    if (isCurrent()) { action.error = AlphaFirebase.friendlyError(error); action.saving = false; setSyncStatus("error", "Queue update failed"); renderQueueActionConfirmation(); }
+    return false;
+  } finally {
+    action.saving = false;
+  }
+}
+
+function queueStatusToApi(status) {
+  if (status === "in_consultation") return "in_service";
+  if (status === "completed") return "done";
+  return status;
+}
+
+function availableQueueAppointments() {
+  const activeQueueStatuses = new Set([
+    "waiting",
+    "called",
+    "in_consultation",
+  ]);
+  const activeAppointmentIds = new Set();
+
+  data.queue.forEach((entry) => {
+    if (!activeQueueStatuses.has(entry.status)) return;
+    [entry.appointmentInternalId, entry.appointmentId]
+      .filter(Boolean)
+      .forEach((value) => activeAppointmentIds.add(String(value)));
+  });
+
+  return data.appointments
+    .filter(
+      (appointment) =>
+        !isHomeServiceAppointment(appointment) &&
+        appointmentStatus(appointment) === "scheduled" &&
+        !activeAppointmentIds.has(String(appointment.id)) &&
+        !activeAppointmentIds.has(String(appointment.ref)),
+    )
+    .sort((left, right) =>
+      `${left.date || ""} ${left.time || ""}`.localeCompare(
+        `${right.date || ""} ${right.time || ""}`,
+      ),
+    );
+}
+
+function queueAppointmentOptionLabel(appointment) {
+  const dateLabel = appointment.date ? fmtDate(appointment.date) : "No date";
+  const timeLabel = appointmentTimeSlotLabel(appointment) || "No time";
+  return `${appointment.ref || appointment.id} · ${appointment.patientName || "Patient"} · ${appointment.reason || "Clinic visit"} · ${dateLabel} ${timeLabel}`;
+}
+
+function makeRandomQueueNo() {
+  const queueNumber = Math.max(
+    0,
+    ...data.queue.map((entry) =>
+      Number(entry.queueNumber) || Number(String(entry.queueNo || "").match(/\d+$/)?.[0]) || 0,
+    ),
+  ) + 1;
+  return `A-${String(queueNumber).padStart(3, "0")}`;
+}
+
+function queuePatientForSelection(value) {
+  if (!value) return null;
+  return (data.patients || []).find(patient => patient.userId ? patient.userId === value : patient.clinicRecordId && `clinic:${patient.clinicRecordId}` === value) || null;
+}
+function queuePatientNameKey(value) {
+  return String(value || "").normalize("NFKC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160).toLowerCase();
+}
+function queueAddPatientConflict(input) {
+  const patient = queuePatientForSelection(String(input.userId || ""));
+  const name = queuePatientNameKey(input.patientName);
+  const entries = patient ? patientQueueVisits(patient) : name ? (data.queue || []).filter(entry => entry && queuePatientNameKey(entry.patientName) === name) : [];
+  const entry = entries.find(entry => !entry.deleted && !entry.deletedAt && ["waiting", "queued", "pending", "checked_in", "called", "next", "in_consultation", "in_service", "in_progress", "serving", "being_served", "proceed_to_floor", "transferred_to_next_service"].includes(String(entry.status || entry._canonicalStatus || "waiting").trim().toLowerCase().replace(/[\s-]+/g, "_")));
+  if (!entry) return null;
+  const reference = entry.queueNo ? ` (${entry.queueNo})` : "";
+  return { entry, message: patient
+    ? `This patient already has an ongoing queue entry${reference}. Complete or cancel it before adding another.`
+    : `A patient with this name already has an ongoing queue entry${reference}. If this is a different patient, select their saved patient record.` };
+}
+function syncQueueAddPatientAvailability(form, { reset = false, serverConflict = "" } = {}) {
+  if (!form) return false;
+  if (reset) delete form.dataset.queueConflict;
+  if (serverConflict) form.dataset.queueConflict = serverConflict;
+  const conflict = queueAddPatientConflict(Object.fromEntries(new FormData(form)));
+  const message = conflict?.message || form.dataset.queueConflict || "";
+  const warning = form.querySelector("#queueAddPatientError");
+  if (warning) { warning.textContent = message; warning.hidden = !message; if (serverConflict) warning.scrollIntoView({ block: "nearest" }); }
+  const field = form.elements.namedItem(form.elements.namedItem("userId")?.value ? "userId" : "patientName");
+  for (const name of ["userId", "patientName"]) form.elements.namedItem(name)?.removeAttribute("aria-invalid");
+  if (message) field?.setAttribute("aria-invalid", "true");
+  const submit = document.querySelector('button[form="queueAddForm"]');
+  if (submit) submit.disabled = Boolean(message) || form.dataset.queueSaving === "true";
+  return Boolean(message);
+}
+function queueAddPatientDialog() {
+  const patients = [...new Map((data.patients || []).filter(patient => patient.userId || patient.clinicRecordId).map(patient => [patient.userId || `clinic:${patient.clinicRecordId}`, patient])).values()]
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base", numeric: true }));
+  const patientField = `<div class="form-group account-floating-field"><select id="queueRegisteredPatient" name="userId" aria-describedby="queueAddPatientError"><option value=""></option>${patients.map(patient => `<option value="${esc(patient.userId || `clinic:${patient.clinicRecordId}`)}">${esc(patient.name)} (${esc(patient.id)})</option>`).join("")}</select><label for="queueRegisteredPatient">Registered patient</label></div>`;
+  const services = [...new Set([...patientBookingServices, ...(data.services || []).map((service) => service.name || service.serviceName).filter(Boolean)])];
+  const body = `<form id="queueAddForm" class="form-stack"><input type="hidden" name="queueRequestId" value="queue_${createLocalDesktopId()}" />${patientField}<div class="form-group account-floating-field"><input id="queuePatientName" name="patientName" aria-describedby="queueAddPatientError" autocomplete="name" placeholder=" " required /><label for="queuePatientName">Patient name</label></div><p id="queueAddPatientError" class="queue-add-error" role="alert" hidden></p><div class="form-group account-floating-field"><select id="queueSelectedService" name="serviceName" required><option value=""></option>${services.map(service => `<option value="${esc(service)}">${esc(service)}</option>`).join("")}</select><label for="queueSelectedService">Selected service</label></div><div class="form-row"><div class="form-group account-floating-field"><select id="queueDestinationFloor" name="floor" required><option value=""></option>${["1st Floor", "2nd Floor", "3rd Floor"].map(floor => `<option value="${floor}">${floor}</option>`).join("")}</select><label for="queueDestinationFloor">Destination floor</label></div><div class="form-group account-floating-field"><input id="queueDestinationRoom" name="room" required maxlength="160" placeholder=" " /><label for="queueDestinationRoom">Destination room</label></div></div></form>`;
+
+  showModal({
+    title: "Add patient to queue",
+    className: "queue-add-modal",
+    body,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" type="submit" form="queueAddForm">Add Patient</button>`,
+  });
+}
+
+function applyAddedQueueEntry(entry) {
+  data.queue ||= [];
+  const id = entry.recordKey || entry.id;
+  const existing = data.queue.find((row) => row.id === id);
+  if (existing && Date.parse(existing.updatedAt || "") > Date.parse(entry.updatedAt || "")) return;
+  const row = {
+    ...entry, id, _canonicalStatus: entry.status,
+    appointmentInternalId: entry.appointmentId || "",
+    appointmentId: entry.appointmentNumber || "",
+    status: { in_service: "in_consultation", serving: "in_consultation", done: "completed" }[entry.status] || entry.status || "waiting",
+  };
+  if (existing) Object.assign(existing, row);
+  else data.queue.push(row);
+}
+
+function smpeData() {
+  return AlphaSmpe.collect(data.medicalRecords || [], data.patients || []);
+}
+function smpeStatusBadge(record) {
+  const status = String(record.status || "Pending Review");
+  const color = status.toLowerCase() === "rejected" ? "danger" : AlphaSmpe.completed(record) ? "success" : "warning";
+  return '<span class="badge badge-' + color + '">' + esc(status) + "</span>";
+}
+function renderRecords() {
+  if (state.subview === "smpe_detail") return renderSmpeDetail();
+  if (["detail", "add", "edit"].includes(state.subview)) return renderPatientRecordsDirectory();
+  if (["approval", "history"].includes(state.medicalRecordsView)) return renderSmpeDirectory();
+  return renderPatientRecordsDirectory();
+}
+function smpeDirectoryDateKey(value) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return "";
+  const calendar = raw.match(/^\d{4}-\d{2}-\d{2}(?=$|T| )/)?.[0];
+  if (calendar) {
+    const day = new Date(calendar + "T00:00:00Z");
+    if (calendar.startsWith("0000-") || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== calendar) return "";
+    if (raw === calendar) return calendar;
+  }
+  const parsed = new Date(raw);
+  if (!Number.isFinite(parsed.getTime())) return "";
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(parsed).map(part => [part.type, part.value]));
+  return parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day;
+}
+function filteredSmpeDirectory({ ignoreDate = false } = {}) {
+  const history = state.medicalRecordsView === "history";
+  const forms = smpeData();
+  const search = state.search.trim().toLowerCase();
+  const date = ignoreDate ? "" : (history ? state.smpeHistoryDateFilter : state.smpeApprovalDateFilter) || "";
+  return forms[history ? "history" : "pending"].filter(item =>
+    (!date || smpeDirectoryDateKey(history ? item.record.reviewedAt : AlphaSmpe.submittedAt(item.record)) === date) &&
+    [item.patientName, item.patientNo, item.record.medicalRecordId, item.record.status, item.record.reviewerName].join(" ").toLowerCase().includes(search))
+    .sort((left, right) => String(left.patientName || "").trim().localeCompare(String(right.patientName || "").trim(), "en", { sensitivity: "base", numeric: true }));
+}
+function applySmpeDirectoryDateFilter(input) {
+  if (state.page !== "records" || !["admin", "staff"].includes(state.role) || !["approval", "history"].includes(state.medicalRecordsView) || !input?.isConnected || input.dataset.smpeDateFilter !== state.medicalRecordsView) return false;
+  const body = document.querySelector("#pageContent .smpe-directory tbody");
+  if (!body) return false;
+  const value = input.value || "";
+  if (!input.validity.valid || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || smpeDirectoryDateKey(value) !== value))) {
+    input.setAttribute("aria-invalid", "true");
+    return false;
+  }
+  input.removeAttribute("aria-invalid");
+  const key = state.medicalRecordsView === "history" ? "smpeHistoryDateFilter" : "smpeApprovalDateFilter";
+  if ((state[key] || "") === value) return true;
+  state[key] = value;
+  // Native date inputs emit changes while typing individual date segments.
+  // Update only the results so the calendar, year segment and focus stay intact.
+  const next = document.createElement("template");
+  next.innerHTML = renderSmpeDirectory();
+  body.replaceChildren(...next.content.querySelector(".smpe-directory tbody").childNodes);
+  const empty = !filteredSmpeDirectory().length;
+  document.querySelectorAll("[data-smpe-history-export]").forEach(button => {
+    button.disabled = Boolean(state.smpeHistoryExportBusy) || empty;
+  });
+  return true;
+}
+function smpeHistoryExportPayload(format) {
+  return { format, filters: { search: String(state.search || ""), date: state.smpeHistoryDateFilter || "" },
+    rows: filteredSmpeDirectory().map(item => ({ patientName: item.patientName, patientNo: item.patientNo,
+      recordId: String(item.record.medicalRecordId || item.key), revision: AlphaSmpe.revision(item.record),
+      submittedAt: AlphaSmpe.submittedAt(item.record), reviewedAt: String(item.record.reviewedAt || ""),
+      reviewer: String(item.record.reviewerName || ""), status: String(item.record.status || "") })) };
+}
+async function downloadSmpeHistory(format) {
+  if (state.page !== "records" || state.medicalRecordsView !== "history" || !["admin", "staff"].includes(state.role) || !["xlsx", "pdf"].includes(format) || state.smpeHistoryExportBusy) return false;
+  const payload = smpeHistoryExportPayload(format), owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  if (!payload.rows.length) { toast("No matching SMPE history to export.", "error"); return false; }
+  if (!window.desktopBridge?.downloadSmpeHistory) { toast("Restart Alphastar Desktop to load SMPE history exports.", "error"); return false; }
+  const operation = {}; state.smpeHistoryExportOperation = operation; state.smpeHistoryExportBusy = format;
+  const syncControls = () => document.querySelectorAll("[data-smpe-history-export]").forEach(button => {
+    button.disabled = Boolean(state.smpeHistoryExportBusy) || !filteredSmpeDirectory().length;
+    button.setAttribute("aria-busy", String(state.smpeHistoryExportBusy === button.dataset.smpeHistoryExport));
+    button.querySelector("span").textContent = state.smpeHistoryExportBusy === button.dataset.smpeHistoryExport ? "Saving..." : button.dataset.smpeHistoryExport === "xlsx" ? "Export to Excel" : "Export to PDF";
+  });
+  syncControls();
+  try {
+    const result = await window.desktopBridge.downloadSmpeHistory(payload);
+    if (state.firebase?.uid !== owner || (state.syncGeneration || 0) !== generation) return false;
+    if (result?.canceled) return false;
+    if (!result?.ok) throw new Error(result?.error || "SMPE history could not be saved.");
+    toast((format === "xlsx" ? "Excel" : "PDF") + " saved: " + result.filename); return true;
+  } catch (error) {
+    if (state.firebase?.uid === owner && (state.syncGeneration || 0) === generation) toast(error.message || "SMPE history could not be saved.", "error");
+    return false;
+  } finally {
+    if (state.smpeHistoryExportOperation === operation) { state.smpeHistoryExportBusy = ""; delete state.smpeHistoryExportOperation; syncControls(); }
+  }
+}
+function renderSmpeDirectory() {
+  const history = state.medicalRecordsView === "history", search = state.search.trim();
+  const rows = filteredSmpeDirectory(), date = (history ? state.smpeHistoryDateFilter : state.smpeApprovalDateFilter) || "";
+  const exports = history ? '<div class="system-logs-export-actions smpe-history-export-actions" role="group" aria-label="Export filtered SMPE history">' + [["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => '<button type="button" class="system-log-export-button" data-smpe-history-export="' + format + '" ' + (state.smpeHistoryExportBusy || !rows.length ? "disabled" : "") + ' aria-busy="' + (state.smpeHistoryExportBusy === format) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>' + (state.smpeHistoryExportBusy === format ? "Saving..." : "Export to " + label) + '</span></button>').join("") + '</div>' : "";
+  return exports + '<div class="toolbar smpe-directory-toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search SMPE forms" placeholder="Search patient, record ID or status" value="' + esc(state.search) +
+    '"></div><input class="smpe-directory-date" type="date" data-smpe-date-filter="' + (history ? 'history' : 'approval') + '" aria-label="' + (history ? 'Completed review date' : 'Submitted date') + ' (Asia/Manila)" title="' + (history ? 'Completed review date' : 'Submitted date') + ' (Asia/Manila)" value="' + esc(date) + '"></div>' +
+    '<article class="card table-card"><div class="table-scroll smpe-directory-scroll" role="region" aria-label="SMPE forms" tabindex="0"><table class="smpe-directory"><thead><tr><th>Patient</th><th>SMPE Record</th><th>Submitted</th>' +
+    (history ? "<th>Completed Review</th>" : "") + "<th>Status</th><th>Actions</th></tr></thead><tbody>" +
+    (rows.length ? rows.map(item => '<tr><td><strong>' + esc(item.patientName) + '</strong><small>' + esc(item.patientNo) +
+      '</small></td><td><strong>' + esc(item.record.medicalRecordId || item.key) + "</strong><small>Revision " + AlphaSmpe.revision(item.record) +
+      '</small></td><td>' + esc(AlphaSmpe.date(AlphaSmpe.submittedAt(item.record))) + "</td>" +
+      (history ? "<td>" + esc(AlphaSmpe.date(item.record.reviewedAt)) + "<small>" + esc(item.record.reviewerName || "Reviewer not recorded") + "</small></td>" : "") +
+      "<td>" + smpeStatusBadge(item.record) + '</td><td><button class="btn btn-secondary btn-sm" data-smpe-open="' + esc(item.key) +
+      '" data-smpe-version="' + esc(history ? item.ref : "") + '"><i class="fa-solid fa-eye"></i> ' + (history ? "View & Export" : "Review Form") + "</button></td></tr>").join("") :
+      '<tr><td colspan="' + (history ? 6 : 5) + '"><div class="empty"><i class="fa-solid fa-file-medical"></i>' +
+      (search || date ? "No matching SMPE forms." : history ? "No completed SMPE reviews yet." : "No SMPE forms are waiting for review.") + "</div></td></tr>") + "</tbody></table></div></article>";
+}
+function renderPatientSmpeCards(patient) {
+  const records = (data.medicalRecords || patient.submittedMedicalRecords || []).filter(record => record.userId === patient.userId && AlphaSmpe.isSmpe(record));
+  if (!records.length) return '<div class="empty card"><i class="fa-solid fa-file-medical"></i>No patient-submitted SMPE form yet.</div>';
+  const history = AlphaSmpe.collect(records, [patient]).history;
+  return '<div class="smpe-patient-cards">' + records.map(record => '<article class="card"><div class="card-body"><h3>Student Medical &amp; Physical Examination</h3><p class="muted">' +
+    esc(record.medicalRecordId || record.recordKey || record.id) + " - Revision " + AlphaSmpe.revision(record) + "</p>" + smpeStatusBadge(record) +
+    '<p>Submitted: ' + esc(AlphaSmpe.date(AlphaSmpe.submittedAt(record))) + '</p><div class="actions"><button class="btn btn-sm" data-smpe-open="' +
+    esc(record.recordKey || record.id) + '">View SMPE Form</button>' +
+    history.filter(item => item.key === (record.recordKey || record.id) && item.ref !== AlphaSmpe.versionRef(record)).map(item =>
+      '<button class="btn btn-secondary btn-sm" data-smpe-open="' + esc(item.key) + '" data-smpe-version="' + esc(item.ref) + '">Reviewed revision ' + AlphaSmpe.revision(item.record) + "</button>").join("") +
+    "</div></div></article>").join("") + "</div>";
+}
+function openSmpeForm(key, version = "") {
+  if (state.smpeSaving) return toast("Please wait for the SMPE save to finish.");
+  if (state.smpeSelection?.editDraft) return toast("Save or cancel your SMPE edits before opening another version.");
+  const forms = smpeData();
+  const item = version ? forms.history.find(item => item.key === key && item.ref === version) :
+    forms.pending.find(item => item.key === key) || forms.history.find(item => item.key === key && item.ref === AlphaSmpe.versionRef((data.medicalRecords || []).find(record => record.recordKey === key || record.id === key)));
+  if (!item) return toast("This SMPE form is no longer available. Refresh the records.", "error");
+  state.smpeSelection = JSON.parse(JSON.stringify({ ...item, historical: Boolean(version) || AlphaSmpe.completed(item.record) }));
+  state.page = "records";
+  state.subview = "smpe_detail";
+  state.search = "";
+  return renderAtWorkspaceTop();
+}
+function renderSmpeDetail() {
+  const item = state.smpeSelection;
+  if (!item) { state.subview = "list"; return renderRecords(); }
+  const record = item.record;
+  const live = (data.medicalRecords || []).find(candidate => (candidate.recordKey || candidate.id) === item.key && candidate.userId === record.userId && AlphaSmpe.isSmpe(candidate));
+  const changed = !live || AlphaSmpe.versionRef(live) !== AlphaSmpe.versionRef(record) || AlphaSmpe.completed(live);
+  const editing = Boolean(item.editDraft);
+  const canEdit = !item.historical && !changed && !state.smpeSaving && Boolean(state.firebase?.idToken);
+  const canApprove = canEdit && !editing;
+  const downloadStatus = String(record.status || "").toLowerCase();
+  const canDownload = ["approved", "reviewed", "completed"].includes(downloadStatus) && Boolean(record.reviewedAt);
+  const editor = editing ? '<form id="smpeEditForm" class="card smpe-form-record smpe-editor" autocomplete="off"><p class="smpe-integrated-hint">Edit the vital-sign boxes on the form. Patient answers are read-only.</p><fieldset ' +
+    (changed || state.smpeSaving ? "disabled" : "") + '><legend class="smpe-screen-reader-only">Edit vital signs and assessment remarks</legend>' + AlphaSmpe.recordFormHtml(record, { draft: item.editDraft }) +
+    '</fieldset><p class="text-danger" data-smpe-edit-error role="alert">' + esc(item.editError || "") + '</p><div class="smpe-edit-actions"><button type="button" class="btn btn-secondary" data-smpe-edit-cancel ' +
+    (state.smpeSaving ? "disabled" : "") + '>Cancel</button><button class="btn" type="submit" ' + (!canEdit ? "disabled" : "") + '>' + (state.smpeSaving ? "Saving Changes..." : "Save Changes") + '</button></div></form>' :
+    '<article class="card smpe-form-record" aria-label="Patient SMPE record">' + AlphaSmpe.recordFormHtml(record, { showEditAction: !item.historical, editDisabled: !canEdit }) + '</article>';
+  return '<div class="smpe-document"><div class="smpe-detail-toolbar"><button class="btn btn-secondary btn-sm" data-smpe-back><i class="fa-solid fa-arrow-left"></i> Medical Records</button><div class="smpe-detail-actions">' +
+    (canDownload ? '<button class="btn" data-smpe-pdf><i class="fa-solid fa-file-pdf"></i> Export to PDF</button>' : "") + '</div></div>' +
+    '<section class="smpe-record-shell" aria-labelledby="smpeRecordTitle"><header class="card smpe-record-heading"><h2 id="smpeRecordTitle">Student Medical &amp; Physical Examination</h2><p class="smpe-record-owner"><strong>' + esc(item.patientName) + '</strong><span>' + esc(item.patientNo) + '</span></p>' +
+    '<div class="smpe-metadata"><div><span>Record ID</span><strong>' + esc(record.medicalRecordId || item.key) + "</strong></div><div><span>Version</span><strong>Revision " +
+    AlphaSmpe.revision(record) + "</strong></div><div><span>Submitted</span><strong>" + esc(AlphaSmpe.date(AlphaSmpe.submittedAt(record))) +
+    "</strong></div><div><span>Status</span>" + smpeStatusBadge(record) + "</div></div>" +
+    (record.lastEditedBy ? '<div class="smpe-edit-provenance"><strong>Clinic correction</strong><span>' + esc(record.lastEditorName || "Clinic staff") + ' · ' + esc(AlphaSmpe.date(record.lastEditedAt)) + '</span>' + (record.lastEditReason ? '<p>' + esc(record.lastEditReason) + '</p>' : '') + '</div>' : "") + '</header>' +
+    (!item.historical && changed ? '<div class="smpe-alert" role="alert">This form changed after you opened it. Saving and approval are disabled. Save no further changes to this version. <button class="btn btn-secondary btn-sm" data-smpe-latest ' + (editing ? 'disabled title="Cancel the draft before opening the latest form."' : "") + '>Open Latest Form</button></div>' : "") +
+    editor +
+    (editing ? "" : item.historical ? '<article class="card smpe-review-summary"><h3>Completed Review</h3><p><strong>Reviewed by:</strong> ' +
+      esc(record.reviewerName || "Not recorded") + "</p><p><strong>Completed:</strong> " + esc(AlphaSmpe.date(record.reviewedAt)) +
+      '</p><p class="smpe-review-remarks"><strong>Review remarks:</strong> ' + esc(record.staffRemarks || "No remarks recorded.") +
+      "</p><p class=\"muted\">This is the saved version at the time of review.</p></article>" :
+      '<form id="smpeReviewForm" class="card smpe-review-summary"><h3>Clinic Review</h3><p class="muted">Approval records review of this submission. It is not a signed medical clearance.</p>' +
+      '<div class="form-group"><label for="smpeRemarks">Review remarks (optional)</label><textarea id="smpeRemarks" name="remarks" rows="3" maxlength="2000" placeholder="Add notes about this review." ' +
+      (state.smpeSaving ? "disabled" : "") + ">" + esc(item.reviewRemarks || "") + '</textarea></div><div class="smpe-review-check"><input id="smpeReviewConfirmed" type="checkbox" name="reviewConfirmed" required aria-labelledby="smpeReviewConfirmationText" ' +
+      (item.reviewConfirmed ? "checked " : "") + (!canApprove ? "disabled" : "") + "><p id=\"smpeReviewConfirmationText\" class=\"smpe-review-check-text\">I have checked this patient's SMPE form, revision " + AlphaSmpe.revision(record) + '.</p></div><div class="form-actions"><button class="btn" type="submit" ' +
+      (!canApprove ? "disabled" : "") + '>' + (state.smpeSaving ? '<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Saving Review...' : 'Approve & Complete') +
+      '</button></div><p class="text-danger" data-smpe-error role="alert"></p></form>') + '</section></div>';
+}
+function startSmpeEdit() {
+  const item = state.smpeSelection;
+  if (!item || item.historical || state.smpeSaving || !state.firebase?.idToken) return;
+  const live = (data.medicalRecords || []).find(record => (record.recordKey || record.id) === item.key && record.userId === item.record.userId);
+  if (!live || AlphaSmpe.completed(live) || AlphaSmpe.versionRef(live) !== AlphaSmpe.versionRef(item.record)) return toast("Open the latest SMPE form before editing.", "error");
+  const paperTop = document.querySelector(".smpe-paper")?.getBoundingClientRect().top;
+  const scrollTopBefore = Math.max(window.scrollY || 0, document.querySelector(".app-main")?.scrollTop || 0);
+  if (!item.editDraft) item.editDraft = AlphaSmpe.editDraft(item.record);
+  item.editError = "";
+  renderWorkspacePageInPlace();
+  requestAnimationFrame(() => {
+    const nextPaperTop = document.querySelector(".smpe-paper")?.getBoundingClientRect().top;
+    const offset = Number.isFinite(paperTop) && Number.isFinite(nextPaperTop) ? nextPaperTop - paperTop : 0;
+    const appMain = document.querySelector(".app-main");
+    const mainScrollable = appMain && /auto|scroll/.test(getComputedStyle(appMain).overflowY) && appMain.scrollHeight > appMain.clientHeight;
+    if (scrollTopBefore > 0.5 && Math.abs(offset) > 0.5) {
+      if (mainScrollable) appMain.scrollTop += offset;
+      else window.scrollBy(0, offset);
+    }
+    document.querySelector("#smpeEditForm input")?.focus({ preventScroll: true });
+  });
+}
+function cancelSmpeEdit() {
+  if (state.smpeSaving || !state.smpeSelection) return;
+  delete state.smpeSelection.editDraft;
+  delete state.smpeSelection.editError;
+  state.formDirty = Boolean(state.smpeSelection.reviewRemarks || state.smpeSelection.reviewConfirmed);
+  renderWorkspacePageInPlace();
+}
+function updateSmpeEditDraft(target) {
+  if (!target.closest?.("#smpeEditForm") || !state.smpeSelection?.editDraft) return false;
+  if (state.smpeSaving) return true;
+  const draft = state.smpeSelection.editDraft;
+  if (target.name === "reason") draft.reason = target.value;
+  else {
+    const section = target.dataset.smpeSection, field = target.dataset.smpeField;
+    if (!Object.hasOwn(AlphaSmpe.editFields, section) || !AlphaSmpe.editFields[section].some(([key]) => key === field)) return true;
+    draft[section][field] = target.value;
+  }
+  state.smpeSelection.editError = "";
+  const error = target.form?.querySelector("[data-smpe-edit-error]");
+  if (error) error.textContent = "";
+  state.formDirty = true;
+  return true;
+}
+async function submitSmpeEdit(form) {
+  if (state.smpeSaving || !form.reportValidity()) return;
+  const selected = state.smpeSelection;
+  if (!selected?.editDraft || selected.historical || !state.firebase?.idToken || !window.AlphaFirebase?.updateSmpeRecord) return toast("SMPE editing is unavailable. Sign in again or update the desktop backend.", "error");
+  const input = { expectedRevision: AlphaSmpe.revision(selected.record), expectedSubmittedAt: AlphaSmpe.submittedAt(selected.record), ...JSON.parse(JSON.stringify(selected.editDraft)) };
+  const reviewerUid = state.firebase.uid;
+  state.smpeSaving = true;
+  form.querySelector("fieldset").disabled = true;
+  form.querySelectorAll("button").forEach(button => { button.disabled = true; });
+  form.querySelector('[type="submit"]').textContent = "Saving Changes...";
+  try {
+    await renewSecureDesktopSession();
+    if (!state.firebase?.idToken || state.firebase.uid !== reviewerUid) throw new Error("The signed-in account changed. Open the form again.");
+    const result = await AlphaFirebase.updateSmpeRecord(state.firebase.idToken, selected.key, input);
+    if (state.firebase?.uid !== reviewerUid) throw new Error("The signed-in account changed. Open the form again.");
+    if (!AlphaSmpe.isSmpe(result?.record) || result.record.recordKey !== selected.key || result.record.userId !== selected.record.userId) throw new Error("The saved form could not be verified. Reopen the latest version.");
+    const index = (data.medicalRecords || []).findIndex(record => (record.recordKey || record.id) === selected.key);
+    if (index >= 0) data.medicalRecords[index] = result.record;
+    selected.record = AlphaSmpe.formSnapshot(result.record);
+    selected.ref = AlphaSmpe.versionRef(result.record);
+    selected.patientName = AlphaSmpe.name(result.record, (data.patients || []).find(patient => patient.userId === result.record.userId));
+    selected.reviewConfirmed = false;
+    delete selected.editDraft;
+    delete selected.editError;
+    if (state.smpeSelection === selected) state.formDirty = Boolean(selected.reviewRemarks);
+    AlphaFirebase.invalidateClinicData(["medicalRecords", "notifications", "auditLogs"]);
+    toast(result.unchanged ? "No form values changed." : "SMPE changes saved. Review the updated version before approval.");
+    scheduleRealtimePoll(250);
+  } catch (error) {
+    selected.editError = window.AlphaFirebase?.friendlyError(error) || "The SMPE changes could not be saved. Try again.";
+    toast(selected.editError, "error");
+    if (["SMPE_STALE", "SMPE_COMPLETED"].includes(error.code)) { AlphaFirebase.invalidateClinicData(["medicalRecords"]); scheduleRealtimePoll(250); }
+  } finally {
+    state.smpeSaving = false;
+    if (state.page === "records" && state.smpeSelection === selected) {
+      renderAtWorkspaceTop();
+      if (selected.editDraft) document.getElementById("smpeEditForm")?.scrollIntoView({ block: "start" });
+    }
+  }
+}
+async function submitSmpeReview(form) {
+  if (state.smpeSaving || !form.reportValidity()) return;
+  const selected = state.smpeSelection;
+  if (selected?.editDraft) return toast("Save or cancel the SMPE changes before approving this form.", "error");
+  if (!selected || selected.historical || !state.firebase?.idToken || !window.AlphaFirebase?.approveSmpeRecord) return toast("Sign in to review this form.", "error");
+  const input = { expectedRevision: AlphaSmpe.revision(selected.record), expectedSubmittedAt: AlphaSmpe.submittedAt(selected.record), remarks: form.elements.remarks.value.trim() };
+  const reviewerUid = state.firebase.uid;
+  const button = form.querySelector('[type="submit"]');
+  state.smpeSaving = true;
+  button.disabled = true;
+  button.textContent = "Saving Review...";
+  const errorLabel = form.querySelector("[data-smpe-error]");
+  try {
+    await renewSecureDesktopSession();
+    if (!state.firebase?.idToken || state.firebase.uid !== reviewerUid) throw new Error("The signed-in account changed. Open and review this form again.");
+    const result = await AlphaFirebase.approveSmpeRecord(state.firebase.idToken, selected.key, input);
+    const index = (data.medicalRecords || []).findIndex(record => (record.recordKey || record.id) === selected.key);
+    if (index >= 0) data.medicalRecords[index] = result.record;
+    markNotificationsReadInDesktop([{ id: "smpe-" + selected.key + "-r" + input.expectedRevision }]);
+    AlphaFirebase.invalidateClinicData(["medicalRecords", "notifications", "auditLogs"]);
+    // Never overwrite another page if the user navigated while the request ran.
+    if (state.page === "records" && state.smpeSelection === selected) {
+      state.medicalRecordsView = "history"; state.subview = "list"; state.smpeSelection = null;
+      renderAtWorkspaceTop();
+    }
+    toast(result.duplicate ? "This form was already reviewed. It is in SMPE History." : "SMPE approved and moved to history. The patient has been notified.");
+    scheduleRealtimePoll(250);
+  } catch (error) {
+    const message = window.AlphaFirebase?.friendlyError(error) || error.message || "The review could not be saved.";
+    if (errorLabel?.isConnected) errorLabel.textContent = message;
+    toast(message, "error");
+    // Keep the viewed answers, checkbox and remarks intact; do not approve a
+    // newly received version automatically after a conflict or network retry.
+    if (error.code === "SMPE_STALE") {
+      AlphaFirebase.invalidateClinicData(["medicalRecords"]);
+      scheduleRealtimePoll(250);
+    }
+  } finally {
+    state.smpeSaving = false;
+    if (button?.isConnected) {
+      const current = (data.medicalRecords || []).find(record => (record.recordKey || record.id) === selected.key);
+      button.disabled = !current || AlphaSmpe.versionRef(current) !== AlphaSmpe.versionRef(selected.record) || AlphaSmpe.completed(current);
+      button.textContent = "Approve & Complete";
+    }
+  }
+}
+async function downloadSelectedSmpePdf(button) {
+  const selected = state.smpeSelection;
+  const downloadStatus = String(selected?.record?.status || "").toLowerCase();
+  const canDownload = ["approved", "reviewed", "completed"].includes(downloadStatus) && Boolean(selected?.record?.reviewedAt);
+  if (!canDownload) return toast("Approve and complete the SMPE review before exporting the PDF.", "error");
+  if (selected?.editDraft || state.smpeSaving) return toast("Save or cancel changes before exporting the saved SMPE form.", "error");
+  if (!selected || !window.desktopBridge?.downloadSmpePdf) return toast("PDF export is available in the desktop app.", "error");
+  button.disabled = true;
+  try {
+    const result = await window.desktopBridge.downloadSmpePdf({ record: { ...selected.record, recordKey: selected.key }, patient: {
+      name: selected.patientName, patientNo: selected.patientNo,
+    } });
+    if (result?.ok) toast("PDF saved: " + result.filename);
+    else if (!result?.canceled) toast(result?.error || "PDF could not be saved.", "error");
+  } catch { toast("PDF could not be saved. Please try again.", "error"); }
+  finally { if (button.isConnected) button.disabled = false; }
+}
+function filteredPatientRecords() {
+  return data.patients.filter((p) =>
+    `${p.name} ${p.id} ${p.email || ""} ${p.contact || ""}`.toLowerCase().includes(String(state.search || "").trim().toLowerCase()),
+  ).sort((left, right) => String(left.name || "").trim().localeCompare(String(right.name || "").trim(), "en", { sensitivity: "base", numeric: true }));
+}
+function patientRecordsExportPayload(format) {
+  return {format,filters:{search:String(state.search || "").trim()},rows:filteredPatientRecords().map(p=>({patientId:String(p.id || ""),fullName:String(p.name || ""),age:p.age == null ? "" : String(p.age),sex:String(p.sex || ""),contact:String(p.contact || ""),email:String(p.email || "")}))};
+}
+function syncPatientRecordsExportControls() {
+  const busy=state.patientRecordsExportBusy,hasRows=filteredPatientRecords().length>0;
+  document.querySelectorAll("[data-patient-records-export]").forEach(button=>{
+    button.disabled=Boolean(busy)||!hasRows;
+    button.setAttribute("aria-busy",String(busy===button.dataset.patientRecordsExport));
+    button.querySelector("span").textContent=busy===button.dataset.patientRecordsExport?"Saving...":button.dataset.patientRecordsExport==="xlsx"?"Export to Excel":"Export to PDF";
+  });
+}
+async function exportPatientRecords(format) {
+  if(state.screen!=="app"||state.page!=="records"||(state.medicalRecordsView||"patients")!=="patients"||(state.subview||"list")!=="list"||!["admin","staff"].includes(state.role)||!["xlsx","pdf"].includes(format)||state.patientRecordsExportBusy)return false;
+  const owner=state.firebase?.uid,generation=state.syncGeneration||0;
+  if(!owner||!state.firebase?.idToken){toast("Sign in with an authorized clinic account before exporting patient records.","error");return false;}
+  const payload=patientRecordsExportPayload(format);
+  if(!payload.rows.length){toast("No matching patient records to export.","error");return false;}
+  if(!window.desktopBridge?.exportPatientRecords){toast("Restart Alphastar Desktop to load patient records exports.","error");return false;}
+  const isCurrent=()=>state.screen==="app"&&owner===state.firebase?.uid&&generation===(state.syncGeneration||0)&&["admin","staff"].includes(state.role);
+  const operation={};state.patientRecordsExportOperation=operation;state.patientRecordsExportBusy=format;syncPatientRecordsExportControls();
+  try{
+    const result=await window.desktopBridge.exportPatientRecords(payload);
+    if(!isCurrent()||result?.canceled)return false;
+    if(!result?.ok)throw Error(result?.error||"Patient records could not be saved.");
+    toast((format==="xlsx"?"Excel":"PDF")+" saved: "+result.filename);return true;
+  }catch(error){if(isCurrent())toast(error.message||"Patient records could not be saved.","error");return false;}
+  finally{if(state.patientRecordsExportOperation===operation){state.patientRecordsExportBusy="";delete state.patientRecordsExportOperation;syncPatientRecordsExportControls();}}
+}
+function renderPatientRecordsDirectory() {
+  if (state.subview === "detail") return renderPatientDetail();
+  if (["add", "edit"].includes(state.subview)) return renderPatientForm();
+  const rows = filteredPatientRecords();
+  const exports='<div class="system-logs-export-actions patient-records-export-actions" role="group" aria-label="Export filtered patient records">'+[["xlsx","Excel"],["pdf","PDF"]].map(([format,label])=>'<button type="button" class="system-log-export-button" data-patient-records-export="'+format+'" '+(state.patientRecordsExportBusy||!rows.length?'disabled':'')+' aria-busy="'+(state.patientRecordsExportBusy===format)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2-2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>'+(state.patientRecordsExportBusy===format?'Saving...':'Export to '+label)+'</span></button>').join('')+'</div>';
+  return `${exports}<div class="toolbar patient-records-toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search patient records" placeholder="Search by name, patient ID, email or contact..." value="${esc(state.search)}" /></div>${state.role === "admin" ? '<button class="btn patient-records-add" data-patient-add><i class="fa-solid fa-user-plus"></i> Add Patient</button>' : ""}</div><article class="card table-card"><div class="table-scroll patient-records-scroll" tabindex="0" role="region" aria-label="Scrollable patient records"><table class="patient-records-table"><colgroup><col class="patient-id-col"><col class="patient-name-col"><col class="patient-age-col"><col class="patient-sex-col"><col class="patient-contact-col"><col class="patient-email-col"><col class="patient-actions-col"></colgroup><thead><tr><th scope="col">Patient ID</th><th scope="col">Full Name</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Contact</th><th scope="col">Email Address</th><th scope="col">Actions</th></tr></thead><tbody>${rows.length ? rows.map((p) => `<tr><td><strong>${esc(p.id)}</strong></td><td><div class="cell-title"><div class="avatar small">${esc(initials(p.name))}</div><strong>${esc(p.name)}</strong></div></td><td>${esc(AlphaSmpe.text(p.age))}</td><td>${esc(AlphaSmpe.text(p.sex))}</td><td>${esc(AlphaSmpe.text(p.contact))}</td><td>${esc(AlphaSmpe.text(p.email))}</td><td><button class="action-btn patient-record-view" aria-label="View patient ${esc(p.name)}" data-patient-view="${esc(p.id)}"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button></td></tr>`).join("") : '<tr><td colspan="7"><div class="empty"><i class="fa-solid fa-folder-open"></i>No matching patient records.</div></td></tr>'}</tbody></table></div></article>`;
+}
+function renderPatientForm() {
+  const patient =
+    data.patients.find((item) => item.id === state.selectedId) || {};
+  const editing = Boolean(patient.id);
+  const needsAccountLink = !patient.userId && !patient.clinicRecordId;
+  const registeredPatients = data.patients.filter(item => item.userId).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const option = (value, current) =>
+    `<option ${current === value ? "selected" : ""}>${value}</option>`;
+  return `<div class="section-head" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list><i class="fa-solid fa-arrow-left"></i> Back</button><h2 style="margin-top:15px">${editing ? "Update Patient Record" : "Add Patient Record"}</h2></div></div>
+    <form id="patientForm" class="card"><div class="card-body" style="padding-top:22px">
+      ${needsAccountLink ? `<div class="form-group"><label for="patientRegisteredAccount">Mobile account${editing ? "" : " (optional)"}</label><select id="patientRegisteredAccount" name="userId" ${editing ? "required" : ""}><option value="">${editing ? "Select the patient's mobile account" : "No mobile account — add clinic patient"}</option>${registeredPatients.map(item => `<option value="${esc(item.userId)}">${esc(item.name)} · ${esc(item.email || item.id)}</option>`).join("")}</select><p class="muted">${editing ? "This record is saved only on this computer. Select the same patient's registered mobile account to link it." : "Add a patient without the mobile app, or select an existing account to update its record."}</p></div>${editing ? '<div class="form-group"><input id="patientLinkConfirm" name="confirmPatientLink" type="checkbox" required /><label for="patientLinkConfirm">I have checked that the selected account belongs to this patient.</label></div>' : ""}` : ""}
+      <div class="form-row">
+        <div class="form-group account-floating-field"><input id="patientName" name="name" autocomplete="name" placeholder=" " value="${esc(patient.name || "")}" required /><label for="patientName">Full Name</label></div>
+        <div class="form-group account-floating-field"><input id="patientBirthdate" name="birthdate" type="date" autocomplete="bday" max="${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}" value="${esc(patient.birthdate || "")}" required /><label for="patientBirthdate">Date of Birth</label></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group account-floating-field"><select id="patientSex" name="sex" autocomplete="sex"><option value="">Not provided</option>${["Female", "Male", "Intersex", "Other", "Prefer not to say"].map((value) => option(value, patient.sex)).join("")}</select><label for="patientSex">Sex</label></div>
+        <div class="form-group account-floating-field"><input id="patientContact" name="contact" type="tel" autocomplete="tel" placeholder=" " value="${esc(patient.contact || "")}" required /><label for="patientContact">Contact</label></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group account-floating-field"><input id="patientEmail" name="email" type="email" autocomplete="email" maxlength="254" placeholder=" " value="${esc(patient.email || "")}" ${patient.userId || (editing && !patient.clinicRecordId) ? "readonly" : ""} /><label for="patientEmail">Email Address${patient.userId || (editing && !patient.clinicRecordId) ? "" : " (optional)"}</label></div>
+        <div class="form-group account-floating-field"><input id="patientAddress" name="address" autocomplete="street-address" placeholder=" " value="${esc(patient.address || "")}" required /><label for="patientAddress">Address</label></div>
+      </div>
+      <div class="form-actions"><button type="button" class="btn btn-secondary" data-back-list>Cancel</button><button class="btn">${editing ? "Save Changes" : "Save Patient Record"}</button></div>
+    </div></form>`;
+}
+function selectPatientRecordAccount(form) {
+  const patient = data.patients.find(item => item.userId && item.userId === form.elements.userId?.value);
+  const local = data.patients.find(item => item.id === state.selectedId);
+  if (form.elements.confirmPatientLink) form.elements.confirmPatientLink.checked = false;
+  const fill = (field, value) => {
+    const control = form.elements[field];
+    control.value = value;
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const fields = ["name", "birthdate", "sex", "contact", "email", "address"];
+  if (!local?.id) {
+    if (patient && !form.elements.email.readOnly) form._clinicPatientDraft = Object.fromEntries(fields.map(field => [field, form.elements[field].value]));
+    for (const field of fields) fill(field, (patient || form._clinicPatientDraft)?.[field] || "");
+  } else {
+    fill("email", patient?.email || "");
+  }
+  form.elements.email.readOnly = Boolean(patient || local?.id);
+  state.formDirty = true;
+  saveFormDraft(form);
+}
+async function savePatientRecordForm(form) {
+  if (state.patientRecordSaving?.owner === state.firebase?.uid) return;
+  if (state.role !== "admin") return toast("Only an administrator can update patient contact details.", "error");
+  const found = data.patients.find(patient => patient.id === state.selectedId);
+  const values = Object.fromEntries(new FormData(form));
+  const uid = found?.userId || values.userId;
+  const account = data.patients.find(patient => patient.userId && patient.userId === uid);
+  const clinicOnly = Boolean(found?.clinicRecordId) || (!found && !uid);
+  if (!clinicOnly && !account) return toast("Select the patient's registered mobile account before saving.", "error");
+  if (!clinicOnly && found && !found.userId && values.confirmPatientLink !== "on") return toast("Confirm that the selected account belongs to this patient.", "error");
+  if (!state.firebase?.idToken || !(clinicOnly ? window.AlphaFirebase?.saveClinicPatientRecord : window.AlphaFirebase?.updatePatientProfile)) return toast("Connect and sign in before saving this patient record.", "error");
+  const patch = { fullName: String(values.name || "").trim(), birthDate: String(values.birthdate || ""), gender: String(values.sex || ""), phone: String(values.contact || "").trim(), address: String(values.address || "").trim() };
+  const owner = state.firebase.uid, generation = state.syncGeneration || 0;
+  const isCurrent = () => state.firebase?.uid === owner && (state.syncGeneration || 0) === generation;
+  const controls = [...form.querySelectorAll("input,select,button")].map(control => [control, control.disabled]);
+  const submit = form.querySelector('button:not([type="button"])'), label = submit?.innerHTML;
+  const operation = { owner, generation };
+  state.patientRecordSaving = operation;
+  controls.forEach(([control]) => { control.disabled = true; });
+  if (submit) submit.textContent = "Saving...";
+  try {
+    await ensureFirebaseSession();
+    if (!isCurrent()) return;
+    let result, savedPatient = account;
+    if (clinicOnly) {
+      // Keep the random reference on this form so a failed/lost reply can be
+      // retried without creating a second patient. It is never an Auth UID.
+      const recordId = found?.clinicRecordId || (form.dataset.clinicRecordId ||= "clinic_" + crypto.randomUUID().replace(/-/g, ""));
+      result = await AlphaFirebase.saveClinicPatientRecord(state.firebase.idToken, recordId, { ...patch, email: String(values.email || "").trim() });
+    } else {
+      result = await AlphaFirebase.updatePatientProfile(state.firebase.idToken, uid, patch);
+    }
+    if (!isCurrent()) return;
+    if (clinicOnly) {
+      savedPatient = found || data.patients.find(patient => patient.clinicRecordId === result.saved.clinicRecordId);
+      if (!savedPatient) { savedPatient = {}; data.patients.push(savedPatient); }
+    } else if (found && !found.userId) {
+      data.patientLinkArchive ||= [];
+      data.patientLinkArchive.push({ original: structuredClone(found), linkedUserId: uid, linkedAt: new Date().toISOString() });
+      data.patients = data.patients.filter(patient => patient !== found);
+    }
+    Object.assign(savedPatient, result.saved);
+    savedPatient.age = AlphaFirebase.patientAgeFromBirthDate(savedPatient.birthdate);
+    save({ sync: false });
+    markFormDraftCommitted(form);
+    state.selectedId = savedPatient.id;
+    state.subview = "list";
+    state.formDirty = false;
+    state.liveChangePending = true;
+    toast(clinicOnly ? "Patient record saved." : found && !found.userId ? "Patient record linked and saved. The original local record was kept as a backup." : "Patient record saved to Firebase.");
+    render();
+    scheduleRealtimePoll(250);
+  } catch (error) {
+    if (isCurrent()) toast(AlphaFirebase.friendlyError(error), "error");
+  } finally {
+    if (state.patientRecordSaving === operation) state.patientRecordSaving = false;
+    controls.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; });
+    if (submit?.isConnected) submit.innerHTML = label;
+  }
+}
+function renderPatientDetail() {
+  const p =
+    data.patients.find((x) => x.id === state.selectedId);
+  if (p && !p.userId && !p.clinicRecordId && state.role === "admin") return renderPatientForm();
+  if (!p) {
+    // The open selection may disappear during a refresh. Never throw, or
+    // silently replace the selected patient's detail with another patient.
+    return '<article class="card"><div class="card-body"><h2>Patient record unavailable</h2>' +
+      '<p>The selected patient is no longer available in the latest records. Return to the directory to choose a patient.</p>' +
+      '<button class="btn btn-secondary" data-back-list><i class="fa-solid fa-arrow-left"></i> Back to Medical Records</button></div></article>';
+  }
+  const tab = ["info", "medical_record", "home_service", "queue_visits"].includes(state.filter) ? state.filter : "info";
+  const edit = p.clinicRecordId && state.role === "admin" ? `<button class="btn btn-secondary btn-sm" data-patient-edit="${esc(p.id)}">Edit Patient</button>` : "";
+  return `<div class="patient-record-detail"><div class="section-head" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list><i class="fa-solid fa-arrow-left"></i> All Records</button><h2 style="margin-top:15px">${esc(p.name)}</h2><p>${esc(p.id)} · ${esc(AlphaSmpe.text(p.email))}</p></div><div>${edit}${statusBadge(p.status)}</div></div><div class="tabs patient-detail-tabs">${[
+    ["info", "Patient Info"],
+    ["medical_record", "Medical Records"],
+    ["home_service", "Home-service Appointments"],
+    ["queue_visits", "Queue Visits"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button class="tab-btn ${tab === id ? "active" : ""}" data-detail-filter="${id}">${label}</button>`,
+    )
+    .join("")}</div>${patientDetailTab(p, tab)}</div>`;
+}
+function patientSubmittedRecords(patient) {
+  const records = Array.isArray(data.medicalRecords) ? data.medicalRecords : patient.submittedMedicalRecords || [];
+  return patient.userId ? records.filter(record => record.userId === patient.userId && AlphaSmpe.isSmpe(record)) : [];
+}
+function patientHomeServiceAppointments(patient) {
+  return (data.appointments || []).filter(appointment => {
+    if (appointment.deleted || appointment.deletedAt) return false;
+    const owners = [appointment.userId, appointment.patientUserId].filter(Boolean);
+    const belongs = owners.length ? Boolean(patient.userId) && owners.every(uid => uid === patient.userId)
+      : [appointment.patientNo, appointment.patientId].filter(Boolean).some(id => id === patient.id || id === patient.userId);
+    if (!belongs) return false;
+    const modes = [appointment.visitType, appointment.appointmentType, appointment.bookingType, appointment.serviceMode]
+      .map(value => String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_"));
+    if (modes.some(mode => ["clinic", "clinic_visit", "in_clinic", "onsite", "walk_in"].includes(mode))) return false;
+    return isHomeServiceAppointment(appointment);
+  }).sort((a, b) => (Date.parse(b.scheduledAt || b.date || b.createdAt) || 0) - (Date.parse(a.scheduledAt || a.date || a.createdAt) || 0));
+}
+function patientMedicalBackground(patient) {
+  const records = patientSubmittedRecords(patient), appointments = patientHomeServiceAppointments(patient), queues = patientQueueVisits(patient);
+  return '<div class="patient-background-list"><div><div><strong>Medical Records</strong><p>' + (records.length ? records.length + ' submitted SMPE form' + (records.length === 1 ? '' : 's') : 'None') +
+    '</p></div>' + (records.length ? '<button class="action-btn patient-record-view" data-detail-filter="medical_record"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button>' : '') + '</div><div><div><strong>Home-service Appointments</strong><p>' +
+    (appointments.length ? appointments.length + ' home-service booking' + (appointments.length === 1 ? '' : 's') : 'None') + '</p></div>' + (appointments.length ? '<button class="action-btn patient-record-view" data-detail-filter="home_service"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button>' : '') + '</div><div><div><strong>Queue Visits</strong><p>' +
+    (queues.length ? queues.length + ' recorded queue visit' + (queues.length === 1 ? '' : 's') : 'None') + '</p></div>' + (queues.length ? '<button class="action-btn patient-record-view" data-detail-filter="queue_visits"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button>' : '') + '</div></div>';
+}
+function patientQueueVisits(patient) {
+  return (data.queue || []).filter(entry => {
+    if (!entry || entry.deleted || entry.deletedAt) return false;
+    const owners = [entry.userId, entry.patientUserId].filter(Boolean);
+    // Explicit identities take precedence. Never match a patient by name,
+    // email, phone, queue number or a conflicting fallback public identifier.
+    if (owners.length) return !entry.clinicRecordId && Boolean(patient.userId) && owners.every(id => id === patient.userId);
+    if (entry.clinicRecordId) return Boolean(patient.clinicRecordId) && entry.clinicRecordId === patient.clinicRecordId;
+    const publicIds = [entry.patientNo, entry.patientId, entry.patientNumber].filter(Boolean);
+    return publicIds.length > 0 && publicIds.every(id => id === patient.id || id === patient.patientNo);
+  }).sort((a, b) => (Date.parse(b.checkedInAt || b.createdAt || b.queueDate || "") || 0) - (Date.parse(a.checkedInAt || a.createdAt || a.queueDate || "") || 0));
+}
+function renderPatientQueueVisits(patient) {
+  const rows = patientQueueVisits(patient);
+  return '<article class="card table-card"><div class="card-header"><h3>Queue Visits</h3></div>' + (rows.length ? '<div class="table-scroll patient-records-scroll" tabindex="0" role="region" aria-label="Patient queue visits"><table class="patient-queue-visits-table"><thead><tr><th>Queue No.</th><th>Date and Time</th><th>Service</th><th>Destination</th><th>Status</th><th>Details</th></tr></thead><tbody>' + rows.map(entry => {
+    const detail = queueDetailData(entry);
+    return '<tr><td><strong>' + esc(detail.queueNo) + '</strong></td><td>' + esc(detail.date) + '<small>' + esc(detail.time) + '</small></td><td>' + esc(detail.service) + '</td><td>' + esc(detail.floor) + '<small>' + esc(detail.room) + '</small></td><td>' + statusBadge(queueDisplayStatus(entry)) + '</td><td><button type="button" class="action-btn patient-record-view" data-patient-queue-view="' + esc(entry.id) + '">View</button></td></tr>';
+  }).join('') + '</tbody></table></div>' : '<div class="empty">No linked queue visits.</div>') + '</article>';
+}
+function renderPatientHomeServices(patient) {
+  const appointments = patientHomeServiceAppointments(patient);
+  return '<article class="card table-card"><div class="card-header"><h3>Home-service Appointments</h3></div>' + (appointments.length ? '<div class="table-scroll patient-records-scroll" tabindex="0" role="region" aria-label="Scrollable patient home-service appointments"><table class="patient-home-services-table"><thead><tr><th>Appointment ID</th><th>Service</th><th>Schedule</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
+    appointments.map(appointment => '<tr><td>' + esc(appointment.ref || appointment.appointmentNumber || appointment.id) + '</td><td>' + esc(appointment.serviceName || appointment.reason || 'Home service') + '</td><td>' +
+      (appointment.date || appointment.scheduledAt ? esc(fmtDate(appointment.date || appointment.scheduledAt)) : 'Not scheduled') + (appointment.time || appointment.startTime ? '<small>' + esc(appointment.time || appointment.startTime) + '</small>' : '') +
+      '</td><td>' + appointmentStatusBadge(appointment) + '</td><td><button class="action-btn patient-record-view" data-appointment-view="' + esc(appointment.id) + '"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty">None</div>') + '</article>';
+}
+function patientDetailTab(p, tab) {
+  if (tab === "queue_visits") return renderPatientQueueVisits(p);
+  if (tab === "medical_record") return '<div class="patient-background-records">' + (patientSubmittedRecords(p).length ? renderPatientSmpeCards(p) : '<article class="card"><div class="card-header"><h3>Medical Records</h3></div><div class="empty">None</div></article>') + '</div>';
+  if (tab === "home_service") return renderPatientHomeServices(p);
+  const detail = value => esc(AlphaSmpe.text(value));
+  return `<div class="summary-split medical-patient-summary"><article class="card patient-summary"><div class="avatar">${esc(initials(p.name))}</div><h3>${esc(p.name)}</h3><p class="muted">${esc(p.id)}</p>${statusBadge(p.status)}<div class="info-list" style="margin-top:20px">${infoRow("Age", detail(p.age))}${infoRow("Sex", detail(p.sex))}${infoRow("Date of Birth", p.birthdate ? esc(fmtDate(p.birthdate)) : "Not provided")}</div></article><article class="card"><div class="card-body" style="padding-top:20px"><div class="detail-grid"><div class="info-block"><h4><i class="fa-solid fa-address-card text-blue"></i> Contact Information</h4><div class="info-list">${infoRow("Phone", detail(p.contact))}${infoRow("Email Address", detail(p.email))}${infoRow("Address", detail(p.address))}</div></div><div class="info-block"><h4><i class="fa-solid fa-file-medical text-blue"></i> Medical Background</h4>${patientMedicalBackground(p)}</div></div></div></article></div>`;
+}
+function infoRow(label, value) {
+  return `<div class="info-row"><span>${label}</span><strong>${value || "—"}</strong></div>`;
+}
+
+function renderSchedule() {
+  const validTabs = scheduleViewOptions().map(([id]) => id);
+  const tab = validTabs.includes(state.filter) ? state.filter : "doctors";
+  return `${tab === "doctors" ? doctorSchedules() : tab === "calendar" ? appointmentCalendar() : availabilityForm()}`;
+}
+function doctorSchedules() {
+  const selectedDoctor = state.scheduleDoctor || "all";
+  const doctorNames = [...new Set(data.schedules.map((s) => s.doctor).filter(Boolean))].sort();
+  const schedules = data.schedules.filter(
+    (schedule) =>
+      selectedDoctor === "all" ||
+      schedule.doctor === selectedDoctor,
+  );
+  const totalSlots = data.schedules.reduce((sum, s) => sum + Number(s.slots || 0), 0);
+  const totalBooked = data.schedules.reduce((sum, s) => sum + Number(s.booked || 0), 0);
+  const availableDoctors = data.schedules.filter((s) => s.status === "available").length;
+  const todaySchedules = data.schedules.filter((s) => s.date === todayISO).length;
+  const summary = `<div class="metrics-grid queue-stats schedule-stats">${queueMetric("fa-user-doctor", doctorNames.length, "Doctors Listed", "#0f9f8f")}${queueMetric("fa-stethoscope", availableDoctors, "Available Today", "#22c55e")}${queueMetric("fa-calendar-day", todaySchedules, "Schedules Today", "#14b8a6")}${queueMetric("fa-chair", `${totalBooked}/${totalSlots}`, "Booked Slots", "#f59e0b")}</div>`;
+  const controls = `<div class="section-head"><div><h2>Doctor Schedules</h2></div><div class="schedule-actions">${state.role === "admin" ? '<button class="btn" data-schedule-add><i class="fa-solid fa-plus"></i> Add Doctor Schedule</button>' : ""}<select data-doctor-filter style="width:auto"><option value="all">All doctors</option>${doctorNames.map((doctor) => `<option value="${esc(doctor)}" ${selectedDoctor === doctor ? "selected" : ""}>${esc(doctor)}</option>`).join("")}</select></div></div>`;
+  const cards = schedules.length
+    ? schedules
+        .map((schedule) => {
+          const s = {
+            ...schedule,
+            end: formatClockTime(schedule.end || "06:00"),
+            start: formatClockTime(schedule.start || "07:00"),
+          };
+          const slots = Math.max(Number(s.slots || 0), 1);
+          const booked = Math.min(Number(s.booked || 0), slots);
+          const percent = Math.min(100, Math.round((booked / slots) * 100));
+          const actions = `<div class="doctor-actions"><button class="btn btn-secondary btn-sm" data-schedule-details="${esc(s.id)}"><i class="fa-solid fa-eye"></i> View</button></div>`;
+          return `<article class="card doctor-card"><div class="doctor-top"><div class="avatar">${initials((s.doctor || "Doctor").replace("Dr. ", ""))}</div><div style="flex:1"><h3>${esc(s.doctor || "Unnamed Doctor")}</h3><p>${esc(s.specialty || "General Medicine")}</p></div>${statusBadge(s.status || "available")}</div><div class="doctor-meta"><div><span>Date</span><strong>${fmtDate(s.date || todayISO, { month: "short", day: "numeric" })}</strong></div><div><span>Clinic Hours</span><strong>${esc(s.start || "07:00")}–${esc(s.end || "06:00")}</strong></div><div><span>Room</span><strong>${esc(s.room || "TBA")}</strong></div><div><span>Booked</span><strong>${booked} of ${slots}</strong></div></div><div class="progress" aria-label="${percent}% booked"><span style="width:${percent}%"></span></div>${actions}</article>`;
+        })
+        .join("")
+    : '<div class="empty card schedule-empty"><i class="fa-regular fa-calendar-xmark"></i><strong>No doctor schedules yet.</strong><span>Add a doctor schedule to share availability with staff.</span></div>';
+  return `${summary}${controls}<div class="doctor-grid">${cards}</div>`;
+}
+
+function scheduleDetailsDialog(id) {
+  const schedule = data.schedules.find((item) => String(item.id) === String(id));
+  if (!schedule) return toast("This schedule is no longer available. Refresh the list.", "error");
+  const fields = [
+    ["Doctor", schedule.doctor || "Not specified"],
+    ["Specialty", schedule.specialty || "Not specified"],
+    ["Date", schedule.date ? fmtDate(schedule.date, { month: "long", day: "numeric", year: "numeric" }) : "Not specified"],
+    ["Clinic hours", schedule.start && schedule.end ? `${formatClockTime(schedule.start)} – ${formatClockTime(schedule.end)}` : "Not specified"],
+    ["Room", schedule.room || "Not specified"],
+    ["Booked slots", `${Number(schedule.booked || 0)} of ${Number(schedule.slots || 0)}`],
+    ["Status", cap(schedule.status || "Not specified")],
+  ];
+  showModal({
+    title: "Doctor Schedule Details",
+    className: "doctor-schedule-details-modal",
+    body: `<dl class="doctor-schedule-details">${fields.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Close</button>${state.role === "admin" ? `<button class="btn" data-schedule-edit="${esc(schedule.id)}"><i class="fa-solid fa-pen"></i> Edit Schedule</button><button class="btn btn-danger" data-schedule-delete="${esc(schedule.id)}"><i class="fa-solid fa-trash"></i> Delete Schedule</button>` : ""}`,
+  });
+}
+
+function assignableScheduleDoctors() {
+  return data.staff.filter((account) => account.userId && clinicAccountTypeLabel(account) === "Doctor" && account.status === "active")
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+function scheduleDialog(id = "") {
+  if (state.role !== "admin") {
+    return toast("Only administrators can manage doctor schedules.", "error");
+  }
+  const item =
+    data.schedules.find((schedule) => schedule.id === id) || {
+      id: "",
+      doctor: "",
+      specialty: "",
+      date: todayISO,
+      start: data.availability?.opening || "07:00",
+      end: data.availability?.closing || "06:00",
+      room: "",
+      booked: 0,
+      slots: data.availability?.slots || 4,
+      status: "available",
+    };
+  const doctors = assignableScheduleDoctors();
+  const legacyMatches = item.doctorId ? [] : doctors.filter((doctor) => doctor.name === item.doctor);
+  const assignedId = item.doctorId || (legacyMatches.length === 1 ? legacyMatches[0].userId : "");
+  showModal({
+    title: item.id ? "Edit Doctor Schedule" : "Add Doctor Schedule",
+    wide: true,
+    body: `<form id="scheduleForm" data-schedule-id="${esc(item.id)}"><div class="form-row"><div class="form-group"><label for="scheduleDoctor">Assign Doctor *</label><select id="scheduleDoctor" name="doctorId" required><option value="">Select a registered doctor</option>${doctors.map((doctor) => `<option value="${esc(doctor.userId)}" ${doctor.userId === assignedId ? "selected" : ""}>${esc(doctor.name)} (${esc(doctor.accountId || doctor.id)})</option>`).join("")}</select>${doctors.length ? "" : '<small class="muted">Create or activate a Doctor account in Account Management first.</small>'}</div><div class="form-group"><label>Specialty *</label><input name="specialty" value="${esc(item.specialty)}" required></div></div><div class="form-row three"><div class="form-group"><label>Date *</label><input name="date" type="date" value="${esc(item.date || todayISO)}" required></div><div class="form-group"><label>Start Time *</label><input name="start" type="time" value="${esc(item.start || "07:00")}" required></div><div class="form-group"><label>End Time *</label><input name="end" type="time" value="${esc(item.end || "06:00")}" required></div></div><div class="form-row three"><div class="form-group"><label>Room *</label><input name="room" value="${esc(item.room)}" required></div><div class="form-group"><label>Total Slots *</label><input name="slots" type="number" min="1" max="50" value="${Number(item.slots || 4)}" required></div><div class="form-group"><label>Booked Slots</label><input name="booked" type="number" min="0" max="50" value="${Number(item.booked || 0)}"></div></div><div class="form-group"><label>Status *</label><select name="status"><option value="available" ${item.status !== "unavailable" && item.status !== "day_off" ? "selected" : ""}>Available</option><option value="unavailable" ${item.status === "unavailable" ? "selected" : ""}>Unavailable</option><option value="day_off" ${item.status === "day_off" ? "selected" : ""}>Day Off</option></select></div></form>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" type="submit" form="scheduleForm">${item.id ? "Save Changes" : "Add Schedule"}</button>`,
+  });
+}
+
+function saveScheduleForm(formElement) {
+  if (state.role !== "admin") return toast("Only administrators can manage doctor schedules.", "error");
+  const fd = Object.fromEntries(new FormData(formElement));
+  const selectedId = formElement.dataset.scheduleId || "";
+  const slots = Number(fd.slots || 0);
+  const booked = Number(fd.booked || 0);
+  const assignedDoctor = assignableScheduleDoctors().find((account) => account.userId === fd.doctorId);
+  if (!assignedDoctor) return toast("Select an active registered Doctor account.", "error");
+  const doctor = assignedDoctor.name;
+  const specialty = String(fd.specialty || "").trim();
+  const room = String(fd.room || "").trim();
+
+  if (!doctor || !specialty || !fd.date || !fd.start || !fd.end || !room) {
+    return toast("Please complete all doctor schedule details.", "error");
+  }
+  if (fd.start === fd.end) {
+    return toast("Start and end time cannot be the same.", "error");
+  }
+  if (!slots || slots < 1) {
+    return toast("Total slots must be at least 1.", "error");
+  }
+  if (booked < 0 || booked > slots) {
+    return toast("Booked slots cannot be higher than total slots.", "error");
+  }
+
+  const now = new Date().toISOString();
+  const payload = {
+    doctorId: assignedDoctor.userId,
+    doctor,
+    specialty,
+    date: fd.date,
+    start: fd.start,
+    end: fd.end,
+    room,
+    booked,
+    slots,
+    status: fd.status || "available",
+    updatedAt: now,
+  };
+  const existing = data.schedules.find((schedule) => schedule.id === selectedId);
+  if (existing) {
+    Object.assign(existing, payload);
+  } else {
+    data.schedules.push({
+      id: uid("SCH"),
+      ...payload,
+      createdAt: now,
+    });
+  }
+  state.scheduleDoctor = "all";
+  state.filter = "doctors";
+  markFormDraftCommitted(formElement);
+  state.formDirty = false;
+  save();
+  closeModal({ preserveDraft: false });
+  toast(existing ? "Doctor schedule updated." : "Doctor schedule added.");
+  return render();
+}
+
+function appointmentCalendar() {
+  const today = bookingScheduleToday();
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7 + (Number(state.calendarOffset) || 0) * 7);
+  const dates = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(start);
+    date.setUTCDate(date.getUTCDate() + index);
+    return date.toISOString().slice(0, 10);
+  });
+  const label = (date) => new Intl.DateTimeFormat("en-PH", {
+    timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+  }).format(new Date(`${date}T00:00:00Z`));
+  const rows = data.appointments.filter((appointment) =>
+    dates.includes(appointment.date) && !appointment.deletedAt
+  ).sort((a, b) => normalizeClockInput(appointmentStartTime(a)).localeCompare(normalizeClockInput(appointmentStartTime(b))));
+  const hours = Array.from({ length: 24 }, (_, hour) => hour);
+  return `<div class="section-head"><div><h2>Appointment Schedule</h2><p>${label(dates[0])} – ${label(dates[6])} · Philippine time · ${rows.length} appointments</p></div><div><button class="btn btn-secondary btn-icon" data-calendar-shift="-1" aria-label="Previous week"><i class="fa-solid fa-chevron-left"></i></button> <button class="btn btn-secondary btn-sm" data-calendar-today>Today</button> <button class="btn btn-secondary btn-icon" data-calendar-shift="1" aria-label="Next week"><i class="fa-solid fa-chevron-right"></i></button></div></div>${rows.length ? "" : '<p class="empty">No appointments scheduled for this week.</p>'}<article class="card table-scroll calendar-scroll"><div class="week-grid"><div class="week-head">Time</div>${dates.map((date) => `<div class="week-head">${new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(`${date}T00:00:00Z`))}</div>`).join("")}${hours.flatMap((hour) => [`<div class="time-cell">${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}</div>`, ...dates.map((date) => `<div>${rows.filter((appointment) => appointment.date === date && Number(normalizeClockInput(appointmentStartTime(appointment)).split(":")[0]) === hour).map((appointment) => `<button class="booking-pill booking-button" data-appointment-view="${esc(appointment.id)}">${esc(appointmentPatientDisplay(appointment).patientName)}<br>${esc(appointmentTimeSlotLabel(appointment))}<br>${esc(appointment.serviceName || appointment.reason || "Clinic visit")} · ${esc(appointmentStatus(appointment))}</button>`).join("")}</div>`)]).join("")}</div></article>`;
+}
+// Service and date availability shares the patient booking API.
+// Keep the IDs and order aligned with Alphastar Mobile's patientBookingServices.
+const mobileHomeServiceOffers = [
+  { id: "vaccination_services", name: "Vaccination Services" },
+  { id: "check_up_bata_matanda", name: "Check-Up Bata-Matanda" },
+  { id: "anti_rabies_vaccine", name: "Anti-Rabies Vaccine" },
+  { id: "anti_tetanus_toxoid", name: "Anti-Tetanus Toxoid" },
+];
+
+function homeServiceOfferCatalog() {
+  const catalog = data.services || [];
+  const normalize = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return mobileHomeServiceOffers.map(offer => {
+    const service = catalog.find(row => (row.service_id || row.id) === offer.id)
+      || catalog.find(row => normalize(row.service_name || row.name || row.serviceName) === normalize(offer.name));
+    // No cached catalog is not proof that a service is active or bookable.
+    return { ...offer, available: catalog.length ? service?.status === "active" : null };
+  });
+}
+
+function homeServiceFilterNames() {
+  return mobileHomeServiceOffers.map(offer => offer.name);
+}
+
+function homeServiceOffersMarkup(appointments, history = false) {
+  return `<section class="home-service-offers" aria-labelledby="homeServiceOffersTitle"><div class="home-service-offers-heading"><h3 id="homeServiceOffersTitle">Mobile home-service offers</h3><p>Select a service to filter ${history ? "past bookings" : "requests"}. Availability follows the mobile service catalog.</p></div><div class="home-service-offer-grid">${homeServiceOfferCatalog().map(offer => {
+    const selected = state.appointmentServiceFilter === offer.name;
+    const count = appointments.filter(appointment => appointmentServiceName(appointment) === offer.name && isAppointmentHistoryEntry(appointment) === history).length;
+    const availability = offer.available === null ? "Availability not loaded" : offer.available ? "Active in mobile app" : "Not active in mobile catalog";
+    return `<button class="home-service-offer${selected ? " selected" : ""}" type="button" data-home-service-filter="${esc(offer.name)}" aria-pressed="${selected}"><strong>${esc(offer.name)}</strong><span>${count} ${history ? "past booking" : "request"}${count === 1 ? "" : "s"}</span><small>${availability}</small></button>`;
+  }).join("")}</div></section>`;
+}
+
+// Clinic/walk-in services remain available outside the mobile home-service flow.
+const patientBookingServices = [
+  "Check-Up Bata-Matanda", "Complete Laboratory", "Digital X-Ray", "ECG", "2D Echo",
+  "Drug Test", "Ultrasound with Transvaginal", "Pap Smear", "Circumcision (Tuli)",
+  "School Package", "Buntis Package", "Anti-Rabies Vaccine", "Anti-Tetanus Toxoid",
+  "Employment Package", "Blood Chemistry Promo Package (8 Tests)", "Home Service Available",
+];
+
+function bookingScheduleToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+}
+
+function bookingScheduleState() {
+  const owner = String(state.firebase?.uid || "");
+  if (!state.bookingSchedule || state.bookingSchedule.owner !== owner) {
+    state.bookingSchedule = {
+      owner, serviceName: mobileHomeServiceOffers[0].name, date: bookingScheduleToday(),
+      rows: [], revision: 0, loadedKey: "", loading: false, saving: false,
+      dirty: false, error: "", notice: "", request: 0,
+      calendarMonth: bookingScheduleToday().slice(0, 7), calendar: null,
+      refreshPending: false, nextRefreshAt: 0,
+    };
+  }
+  return state.bookingSchedule;
+}
+
+function bookingScheduleKey(editor = bookingScheduleState()) {
+  return `${editor.date}::${editor.serviceName}`;
+}
+
+function refreshBookingScheduleIfNeeded(now = Date.now()) {
+  if (state.screen !== "app" || state.role !== "admin" || state.page !== "appointments" || state.appointmentView !== "slots" || !state.firebase?.idToken) return;
+  const editor = bookingScheduleState();
+  if (editor.loading || editor.saving || editor.dirty) return;
+  if (editor.refreshPending || editor.loadedKey && now >= (editor.nextRefreshAt || 0)) void loadBookingSchedule();
+}
+
+function bookingSlotState(row, date) {
+  if (Number(row.bookedCount) > 0) return ["reserved", "Reserved"];
+  if (row.closed) return ["closed", "Closed"];
+  if (Date.parse(date + "T" + row.startTime + ":00+08:00") <= Date.now()) return ["passed", "Passed"];
+  return row.status === "available" && Number(row.remaining) > 0 ? ["available", "Available"] : ["unavailable", "Unavailable"];
+}
+
+function serviceSlotScheduleForm() {
+  const editor = bookingScheduleState();
+  const serviceNames = [...new Set([...mobileHomeServiceOffers.map(offer => offer.name), ...(editor.serviceName && editor.serviceName !== "all" ? [editor.serviceName] : [])])];
+  const busy = editor.loading || editor.saving, allServices = editor.serviceName === "all";
+  const ready = editor.loadedKey === bookingScheduleKey(editor), blocked = busy || !ready || Boolean(editor.error) && !editor.dirty;
+  const available = new Set(editor.rows.filter(row => bookingSlotState(row, editor.date)[0] === "available").map(row => row.startTime)).size;
+  const reserved = Number(editor.dailyBookedCount || 0);
+  return `<form id="serviceSlotScheduleForm" class="card service-slot-editor" aria-label="Edit appointment schedule" aria-busy="${busy}"><div class="card-body">
+    <div class="service-slot-heading"><h2>Booking windows</h2><button type="button" class="btn btn-secondary btn-sm" data-booking-view-appointments ${busy || editor.dirty ? "disabled" : ""}>View appointments</button></div>
+    <div class="form-row service-slot-selectors">
+      <div class="form-group"><label for="bookingScheduleService">Service</label><select id="bookingScheduleService" ${busy || editor.dirty ? "disabled" : ""}><option value="all" ${allServices ? "selected" : ""}>All services</option>${serviceNames.map(name => `<option value="${esc(name)}" ${name === editor.serviceName ? "selected" : ""}>${esc(name)}</option>`).join("")}</select></div>
+      <div class="form-group"><label>Date</label><div class="service-slot-selected-date">${esc(fmtDate(editor.date))}</div></div>
+    </div>
+    ${bookingScheduleCalendarMarkup(editor, busy || editor.dirty)}
+    <div class="service-slot-feedback" role="status" aria-live="polite">${editor.error ? `<span class="service-slot-error">${esc(editor.error)}</span>` : esc(editor.notice)}</div>
+    ${ready ? `<div class="service-slot-summary" aria-label="Shared home-service availability"><span>Reserved <strong>${reserved} / 3</strong></span><span>Available windows <strong>${available}</strong></span>${reserved >= 3 ? '<span class="booking-slot-status reserved">Fully Booked</span>' : ""}</div>
+      <div class="table-scroll service-slot-table-wrap"><table class="service-slot-table service-slot-compact-table ${allServices ? "service-slot-all-table" : ""}"><thead><tr>${allServices ? '<th scope="col">Service</th>' : ""}<th scope="col">Time window</th><th scope="col">Reserved</th><th scope="col">Status</th>${allServices ? "" : '<th scope="col">Booking</th>'}</tr></thead><tbody>${editor.rows.map((row, index) => allServices ? serviceSlotAllRowMarkup(row) : serviceSlotRowMarkup(row, index, blocked)).join("") || '<tr><td colspan="4" class="service-slot-empty">No booking windows for this date.</td></tr>'}</tbody></table></div>` : '<div class="service-slot-empty">Loading booking windows…</div>'}
+    <div class="form-actions service-slot-actions"><button type="button" class="btn btn-secondary btn-sm" data-booking-slot-reload ${busy ? "disabled" : ""}>${editor.dirty ? "Discard changes / Reload" : "Refresh"}</button>${allServices ? "" : `<button type="submit" class="btn" data-booking-slot-save ${blocked || !editor.dirty ? "disabled" : ""}>${editor.saving ? "Saving..." : "Save booking windows"}</button>`}</div>
+  </div></form>`;
+}
+
+function serviceSlotAllRowMarkup(row) {
+  const editor = bookingScheduleState(), [status, label] = bookingSlotState(row, editor.date);
+  return `<tr class="service-slot-${status}"><td data-label="Service"><button type="button" class="service-slot-service-link" data-booking-edit-service="${esc(row.serviceName)}" ${editor.loading || editor.saving ? "disabled" : ""}>${esc(row.serviceName)}</button></td><td data-label="Time window">${esc(formatClockTime(row.startTime))} – ${esc(formatClockTime(row.endTime))}</td><td data-label="Reserved"><span class="service-slot-booked">${Number(row.bookedCount || 0)} / 1</span></td><td data-label="Status"><span class="booking-slot-status ${status}">${label}</span></td></tr>`;
+}
+
+function serviceSlotRowMarkup(row, index, busy) {
+  const editor = bookingScheduleState(), [status, label] = bookingSlotState(row, editor.date);
+  const passed = Date.parse(editor.date + "T" + row.startTime + ":00+08:00") <= Date.now();
+  return `<tr class="service-slot-${status}"><td data-label="Time window"><span class="service-slot-time-label">${esc(formatClockTime(row.startTime))} – ${esc(formatClockTime(row.endTime))}</span></td><td data-label="Reserved"><span class="service-slot-booked">${Number(row.bookedCount || 0)} / 1</span></td><td data-label="Status"><span class="booking-slot-status ${status}">${label}</span></td><td data-label="Booking"><button type="button" class="btn btn-secondary btn-sm service-slot-toggle" data-booking-slot-toggle="${index}" aria-label="${row.closed ? "Reopen" : "Close"} ${esc(formatClockTime(row.startTime))} booking window" ${busy || passed ? "disabled" : ""}>${row.closed ? "Reopen" : "Close"}</button></td></tr>`;
+}
+
+function repaintBookingSchedule() {
+  const form = document.querySelector("#serviceSlotScheduleForm");
+  if (form) form.outerHTML = serviceSlotScheduleForm();
+}
+
+function bookingScheduleCalendarMarkup(editor, disabled) {
+  const month = editor.calendarMonth || editor.date.slice(0, 7), today = bookingScheduleToday();
+  const first = new Date(month + "-01T00:00:00Z"), length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const title = first.toLocaleDateString("en-PH", { month: "long", year: "numeric", timeZone: "UTC" });
+  const current = editor.calendar?.month === month && editor.calendar?.serviceName === editor.serviceName ? editor.calendar : null;
+  const days = Array.from({ length: first.getUTCDay() }, () => '<span aria-hidden="true"></span>').concat(Array.from({ length }, (_, index) => {
+    const date = month + "-" + String(index + 1).padStart(2, "0"), info = current?.days.find(day => day.date === date);
+    const unavailable = date < today || info?.status !== "available";
+    const full = info?.status === "full", label = date + (full ? ", fully booked" : info?.status === "unavailable" ? ", unavailable" : "");
+    return `<button type="button" class="service-slot-day ${unavailable ? "is-unavailable" : ""} ${date === editor.date ? "is-selected" : ""}" data-booking-calendar-day="${date}" aria-label="${label}" aria-pressed="${date === editor.date}" title="${full ? "Fully booked — select to review slots" : label}" ${disabled || date < today || !current ? "disabled" : ""}>${index + 1}</button>`;
+  })).join("");
+  return `<div class="service-slot-calendar"><div class="service-slot-calendar-head"><button type="button" class="btn btn-secondary btn-sm" data-booking-calendar-month="-1" aria-label="Previous month" ${disabled || month <= today.slice(0, 7) ? "disabled" : ""}>‹</button><strong>${esc(title)}</strong><button type="button" class="btn btn-secondary btn-sm" data-booking-calendar-month="1" aria-label="Next month" ${disabled ? "disabled" : ""}>›</button></div><div class="service-slot-calendar-grid">${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day => "<span>" + day + "</span>").join("")}${days}</div></div>`;
+}
+
+function markBookingScheduleDirty() {
+  const editor = bookingScheduleState();
+  if (editor.serviceName === "all") return;
+  editor.dirty = true;
+  editor.error = "";
+  editor.notice = "Unsaved changes.";
+  document.querySelectorAll("#bookingScheduleService, #bookingScheduleDate, [data-booking-calendar-day], [data-booking-calendar-month]").forEach((input) => { input.disabled = true; });
+  const saveButton = document.querySelector("[data-booking-slot-save]");
+  if (saveButton) saveButton.disabled = false;
+  const reloadButton = document.querySelector("[data-booking-slot-reload]");
+  if (reloadButton) reloadButton.textContent = "Discard changes / Reload";
+  const feedback = document.querySelector(".service-slot-feedback");
+  if (feedback) feedback.textContent = editor.notice;
+}
+
+async function loadBookingSchedule({ discard = false, forceCalendar = false } = {}) {
+  if (state.role !== "admin" || state.screen !== "app") return;
+  const editor = bookingScheduleState();
+  if (editor.loading || editor.saving || editor.dirty && !discard) return;
+  if (!editor.serviceName || !/^\d{4}-\d{2}-\d{2}$/.test(editor.date)) return;
+  const key = bookingScheduleKey(editor), serviceName = editor.serviceName, date = editor.date;
+  const month = editor.calendarMonth || date.slice(0, 7), request = ++editor.request;
+  const refreshCalendar = forceCalendar || discard || editor.refreshPending || Date.now() >= (editor.nextRefreshAt || 0);
+  const cachedCalendar = !refreshCalendar && editor.calendar?.month === month && editor.calendar?.serviceName === serviceName ? editor.calendar : null;
+  editor.loading = true; editor.error = ""; editor.refreshPending = false; editor.nextRefreshAt = Date.now() + 30000;
+  repaintBookingSchedule();
+  try {
+    await ensureFirebaseSession();
+    if (editor !== state.bookingSchedule || editor.owner !== String(state.firebase?.uid || "")) return;
+    const token = state.firebase.idToken;
+    let result, calendar;
+    if (serviceName === "all") {
+      const services = mobileHomeServiceOffers.map(offer => offer.name);
+      const [slotResults, calendarResults] = await Promise.all([
+        Promise.all(services.map(service => AlphaFirebase.loadBookingSlots(token, service, date, true))),
+        cachedCalendar ? null : Promise.all(services.map(service => AlphaFirebase.loadBookingCalendar(token, service, month))),
+      ]);
+      result = { ...(slotResults[0] || {}), slots: slotResults.flatMap(response => (response.slots || []).map(slot => ({ ...slot, serviceName: response.serviceName })))
+        .sort((left, right) => services.indexOf(left.serviceName) - services.indexOf(right.serviceName) || left.startTime.localeCompare(right.startTime)) };
+      calendar = cachedCalendar || { ...calendarResults[0], serviceName: "all", days: (calendarResults[0]?.days || []).map(day => {
+        const serviceDays = calendarResults.map(response => response.days?.find(item => item.date === day.date)).filter(Boolean);
+        return { ...day, status: serviceDays.some(item => item.status === "available") ? "available"
+          : serviceDays.length && serviceDays.every(item => item.status === "full") ? "full" : "unavailable" };
+      }) };
+    } else {
+      [result, calendar] = await Promise.all([
+        AlphaFirebase.loadBookingSlots(token, serviceName, date, true),
+        cachedCalendar || AlphaFirebase.loadBookingCalendar(token, serviceName, month),
+      ]);
+    }
+    if (editor !== state.bookingSchedule || request !== editor.request || editor.owner !== String(state.firebase?.uid || "") || key !== bookingScheduleKey(editor) || month !== editor.calendarMonth || state.role !== "admin") return;
+    editor.rows = (result.slots || []).map(row => ({ ...row }));
+    editor.calendar = { ...calendar, days: (calendar.days || []).map(day => ({ ...day })) };
+    editor.dailyBookedCount = result.dailyBookedCount; editor.dailyRemaining = result.dailyRemaining;
+    editor.revision = Number(result.revision || 0); editor.loadedKey = key; editor.dirty = false; editor.notice = "";
+    const day = editor.calendar.days.find(day => day.date === date);
+    if (day) Object.assign(day, { bookedCount: result.dailyBookedCount, remaining: new Set(editor.rows.filter(row => row.status === "available" && !row.closed).map(row => row.startTime)).size,
+      status: editor.rows.some(row => row.status === "available" && !row.closed) ? "available" : result.dailyRemaining === 0 || editor.rows.some(row => row.status === "full") ? "full" : "unavailable" });
+  } catch (error) {
+    if (editor === state.bookingSchedule && request === editor.request) editor.error = AlphaFirebase.friendlyError(error);
+  } finally {
+    editor.loading = false;
+    if (editor === state.bookingSchedule) repaintBookingSchedule();
+  }
+}
+
+function validateBookingScheduleRows(rows) {
+  const sorted = [...rows].sort((left, right) => left.startTime.localeCompare(right.startTime));
+  for (let index = 0; index < sorted.length; index++) {
+    const row = sorted[index];
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(row.startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.endTime) || row.endTime <= row.startTime) {
+      return "Each time slot must end after it starts.";
+    }
+    const capacity = Number(row.capacity);
+    if (![["07:00", "09:00"], ["09:00", "11:00"], ["13:00", "15:00"]].some(([start, end]) => row.startTime === start && row.endTime === end) || row.isBreak || capacity !== 1) return "Use the three fixed home-service windows with one patient per slot.";
+    if (capacity < Number(row.bookedCount || 0)) return "Capacity cannot be less than the number already booked.";
+    if (index && sorted[index - 1].endTime > row.startTime) return "Time slots and breaks must not overlap.";
+  }
+  return "";
+}
+
+async function saveBookingSchedule() {
+  const editor = bookingScheduleState();
+  if (state.role !== "admin" || editor.serviceName === "all" || editor.saving || editor.loading || !editor.dirty || editor.loadedKey !== bookingScheduleKey(editor)) return;
+  const error = validateBookingScheduleRows(editor.rows);
+  if (error) { editor.error = error; repaintBookingSchedule(); return; }
+  editor.saving = true;
+  editor.error = "";
+  repaintBookingSchedule();
+  try {
+    await ensureFirebaseSession();
+    if (editor !== state.bookingSchedule || editor.owner !== String(state.firebase?.uid || "") || state.role !== "admin") return;
+    const result = await AlphaFirebase.saveBookingSchedule(state.firebase.idToken, {
+      serviceName: editor.serviceName, date: editor.date, revision: editor.revision, mode: "home_service",
+      slots: editor.rows.map((row) => ({ startTime: row.startTime, endTime: row.endTime, capacity: Number(row.capacity), isBreak: Boolean(row.isBreak), closed: Boolean(row.closed) })),
+    });
+    if (editor !== state.bookingSchedule || editor.owner !== String(state.firebase?.uid || "")) return;
+    editor.rows = (result.slots || []).map((row) => ({ ...row }));
+    editor.dailyBookedCount = result.dailyBookedCount;
+    editor.dailyRemaining = result.dailyRemaining;
+    editor.revision = Number(result.revision || 0);
+    editor.dirty = false;
+    const day = editor.calendar?.days.find(day => day.date === editor.date);
+    if (day) Object.assign(day, { bookedCount: result.dailyBookedCount, remaining: result.dailyRemaining,
+      status: result.slots.some(slot => slot.status === "available") ? "available" : result.dailyRemaining === 0 || result.slots.some(slot => slot.status === "full") ? "full" : "unavailable" });
+    editor.nextRefreshAt = Date.now() + 30000;
+    editor.notice = "Booking windows saved.";
+    toast("Booking windows saved.");
+  } catch (saveError) {
+    if (editor === state.bookingSchedule) editor.error = `${AlphaFirebase.friendlyError(saveError)} Your changes are still here; reload to check the latest schedule.`;
+  } finally {
+    editor.saving = false;
+    if (editor === state.bookingSchedule) repaintBookingSchedule();
+  }
+}
+
+function handleBookingScheduleClick(target) {
+  if (state.screen !== "app" || state.role !== "admin" || target.disabled) return false;
+  const editor = bookingScheduleState();
+  if (target.matches("[data-booking-slot-reload]")) { void loadBookingSchedule({ discard: true }); return true; }
+  if (editor.loading || editor.saving) return true;
+  if (target.matches("[data-booking-view-appointments]")) {
+    if (editor.dirty) return true;
+    Object.assign(state, { appointmentDateFilter: "", appointmentDateMode: "custom_date", appointmentDateFrom: editor.date, appointmentDateTo: "", appointmentServiceFilter: editor.serviceName, appointmentStatusFilter: "all" });
+    openAppointmentsView("mobile"); return true;
+  }
+  if (target.matches("[data-booking-edit-service]")) {
+    if (editor.dirty || !mobileHomeServiceOffers.some(offer => offer.name === target.dataset.bookingEditService)) return true;
+    editor.serviceName = target.dataset.bookingEditService; editor.loadedKey = ""; editor.rows = []; void loadBookingSchedule(); return true;
+  }
+  if (target.matches("[data-booking-calendar-day], [data-booking-calendar-month]")) {
+    if (editor.dirty) return true;
+    if (target.dataset.bookingCalendarDay) {
+      if (target.dataset.bookingCalendarDay === editor.date && editor.loadedKey === bookingScheduleKey(editor)) return true;
+      editor.date = target.dataset.bookingCalendarDay;
+      editor.calendarMonth = editor.date.slice(0, 7);
+    } else {
+      const offset = Number(target.dataset.bookingCalendarMonth);
+      if (![1, -1].includes(offset)) return true;
+      const month = new Date((editor.calendarMonth || editor.date.slice(0, 7)) + "-01T00:00:00Z");
+      month.setUTCMonth(month.getUTCMonth() + offset);
+      const monthKey = month.toISOString().slice(0, 7), today = bookingScheduleToday();
+      if (monthKey < today.slice(0, 7)) return true;
+      const lastDay = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).getUTCDate();
+      const date = monthKey + "-" + String(Math.min(Number(editor.date.slice(8)) || 1, lastDay)).padStart(2, "0");
+      editor.calendarMonth = monthKey; editor.date = date < today ? today : date;
+    }
+    editor.loadedKey = ""; void loadBookingSchedule(); return true;
+  }
+  if (target.matches("[data-booking-slot-add], [data-booking-slot-remove]")) return true;
+  if (!target.matches("[data-booking-slot-toggle]")) return false;
+  if (editor.serviceName === "all" || editor.error || editor.loadedKey !== bookingScheduleKey(editor)) return true;
+  const row = editor.rows[Number(target.dataset.bookingSlotToggle)];
+  if (!row || row.isBreak || Date.parse(editor.date + "T" + row.startTime + ":00+08:00") <= Date.now()) return true;
+  row.closed = !row.closed;
+  markBookingScheduleDirty(); repaintBookingSchedule(); return true;
+}
+
+function handleBookingScheduleInput(target) {
+  // Window times and capacity are fixed by the shared home-service policy.
+  return target.matches("[data-booking-slot-field]");
+}
+
+function handleBookingScheduleSelection(target) {
+  if (!["bookingScheduleService", "bookingScheduleDate"].includes(target.id)) return false;
+  if (state.role !== "admin" || state.screen !== "app" || target.disabled) return true;
+  const editor = bookingScheduleState();
+  if (editor.dirty || editor.saving || editor.loading) return true;
+  if (target.id === "bookingScheduleService") {
+    if (target.value !== "all" && !mobileHomeServiceOffers.some(offer => offer.name === target.value) && target.value !== editor.serviceName) return true;
+    editor.serviceName = target.value;
+  } else {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(target.value) || target.value < bookingScheduleToday()) return true;
+    editor.date = target.value; editor.calendarMonth = target.value.slice(0, 7);
+  }
+  editor.loadedKey = "";
+  editor.rows = [];
+  void loadBookingSchedule();
+  return true;
+}
+
+function availabilityForm() {
+  const settings = data.availability;
+  return `<form id="availabilityForm" class="card"><div class="card-header"><h3>Clinic Availability Settings</h3></div><div class="card-body"><div class="form-group"><label>Operating Days</label><div class="tabs availability-days" style="justify-content:space-between">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => `<label class="check-label"><input type="checkbox" name="days" value="${day}" ${settings.days.includes(day) ? "checked" : ""}> ${day}</label>`).join("")}</div></div><div class="form-row three"><div class="form-group"><label>Opening Time</label><input name="opening" type="time" value="${settings.opening}" required></div><div class="form-group"><label>Closing Time</label><input name="closing" type="time" value="${settings.closing}" required></div><div class="form-group"><label>Slots Per Hour</label><input name="slots" type="number" value="${settings.slots}" min="1" max="10" required></div></div><div class="form-group"><label>Unavailable Dates</label><div class="unavailable-dates">${settings.unavailable.map((date) => `<button type="button" class="badge badge-danger date-chip" data-remove-unavailable="${date}" title="Remove date">${fmtDate(date)} <i class="fa-solid fa-xmark"></i></button>`).join("")}<input id="unavailableDate" type="date"><button type="button" class="btn btn-secondary btn-sm" data-add-unavailable><i class="fa-solid fa-plus"></i> Add Date</button></div></div><div class="form-actions"><button class="btn"><i class="fa-solid fa-floppy-disk"></i> Save Availability</button></div></div></form>`;
+}
+
+function appointmentHistoryRows() {
+  return appointmentFilteredRows().filter(isAppointmentHistoryEntry).sort((left, right) => String(left.patientName || "").trim().localeCompare(String(right.patientName || "").trim(), "en", { sensitivity: "base", numeric: true }));
+}
+function appointmentHistoryExportPayload(format) {
+  return { format,
+    filters: { search: String(state.search || ""), source: state.appointmentSourceFilter || "all", dateMode: state.appointmentDateMode || "all", date: state.appointmentDateFilter || "", dateFrom: state.appointmentDateFrom || "", dateTo: state.appointmentDateTo || "", bookedDate: state.appointmentBookedFilter || "", status: state.appointmentStatusFilter || "all", service: state.appointmentServiceFilter || "all", doctor: state.appointmentDoctorFilter || "all" },
+    rows: appointmentHistoryRows().map(appointment => ({ patientName: String(appointment.patientName || ""), patientNo: String(appointment.patientNo || appointment.patientUserId || "No account ID"),
+      appointmentId: String(appointment.ref || appointment.appointmentNumber || appointment.id || ""), service: appointmentServiceName(appointment), date: String(appointment.date || ""), time: appointmentTimeSlotLabel(appointment), status: cap(appointmentStatus(appointment).replaceAll("_", " ")) })),
+  };
+}
+function appointmentDetailPdfPayload(id) {
+  const record = appointmentHistoryRows().find(item => String(item.id) === String(id) && isHomeServiceAppointment(item));
+  if (!record) return null;
+  const a = appointmentPatientDisplay(record);
+  const status = appointmentStatus(a);
+  const creator = [...(data.patients || []), ...(data.staff || [])].find(row =>
+    a.createdBy && [row.userId, row.id].includes(a.createdBy));
+  return { format: "pdf", scope: "appointment", appointment: {
+    appointmentId: String(a.ref || a.appointmentNumber || a.id || ""),
+    patientName: String(a.patientName || "Patient"), patientId: String(a.patientNo || "Not available"),
+    email: String(a.email || "Not provided"), phone: String(a.phone || "Not provided"), address: String(a.homeServiceAddress || "Not provided"),
+    service: appointmentServiceName(a), provider: String(a.doctor || "Not recorded"),
+    date: a.appointmentDate || a.date ? fmtDate(a.appointmentDate || a.date) : "Not scheduled",
+    time: appointmentTimeSlotLabel(a), bookingSource: bookingSourceConfig(bookingSourceForAppointment(a)).label,
+    status: cap(isHomeServiceAppointment(a) && ["scheduled", "checked_in"].includes(status) ? "approved" : status.replaceAll("_", " ")),
+    bookedAt: appointmentRecordTimestamp(a.bookedAt || a.createdAt), createdBy: String(creator?.name || a.createdByName || (a.createdBy && a.createdBy === (a.userId || a.patientUserId) ? a.patientName : "Not available")),
+    completedAt: status === "completed" ? appointmentRecordTimestamp(a.completedAt) : "",
+    cancelledAt: status === "cancelled" ? appointmentRecordTimestamp(a.cancelledAt || a.canceledAt) : "",
+    expiredAt: status === "expired" ? appointmentRecordTimestamp(a.expiredAt) : "",
+    updatedAt: appointmentRecordTimestamp(a.updatedAt), notes: String(a.notes || "No notes saved"),
+    cancellationReason: String(a.cancellationReason || a.decisionReason || "Not recorded"),
+  } };
+}
+function syncAppointmentHistoryExportControls() {
+  const busy = state.appointmentHistoryExportBusy, allowed = ["admin", "staff"].includes(state.role) && appointmentHistoryRows().length > 0;
+  document.querySelectorAll("[data-appointment-history-export]").forEach(button => {
+    const format = button.dataset.appointmentHistoryExport;
+    button.disabled = Boolean(busy) || !allowed;
+    button.setAttribute("aria-busy", String(busy === format));
+    button.querySelector("span").textContent = busy === format ? "Saving..." : format === "xlsx" ? "Export to Excel" : "Export to PDF";
+  });
+  const detailAllowed = state.page === "appointments" && state.appointmentListView === "history" && ["admin", "staff"].includes(state.role);
+  document.querySelectorAll("[data-appointment-detail-pdf]").forEach(button => {
+    button.disabled = Boolean(busy) || !detailAllowed;
+    button.setAttribute("aria-busy", String(busy === "pdf"));
+    button.textContent = busy === "pdf" ? "Saving..." : "Export PDF";
+  });
+}
+async function exportAppointmentHistory(format, appointmentId = "") {
+  if (state.page !== "appointments" || state.appointmentListView !== "history" || state.appointmentView === "slots" || !["admin", "staff"].includes(state.role) || !["xlsx", "pdf"].includes(format) || state.appointmentHistoryExportBusy) return false;
+  if (appointmentId && format !== "pdf") return false;
+  const payload = appointmentId ? appointmentDetailPdfPayload(appointmentId) : appointmentHistoryExportPayload(format), owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  if (!payload || appointmentId && !payload.appointment || !appointmentId && !payload.rows.length) { toast("No matching home service history to export.", "error"); return false; }
+  if (!window.desktopBridge?.exportAppointmentHistory) { toast("Restart Alphastar Desktop to load home service history exports.", "error"); return false; }
+  const operation = {}; state.appointmentHistoryExportOperation = operation; state.appointmentHistoryExportBusy = format;
+  const isCurrent = () => state.firebase?.uid === owner && (state.syncGeneration || 0) === generation && ["admin", "staff"].includes(state.role);
+  syncAppointmentHistoryExportControls();
+  try {
+    const result = await window.desktopBridge.exportAppointmentHistory(payload);
+    if (!isCurrent() || result?.canceled) return false;
+    if (!result?.ok) throw new Error(result?.error || "Home service history could not be saved.");
+    toast((format === "xlsx" ? "Excel" : "PDF") + " saved: " + result.filename); return true;
+  } catch (error) {
+    if (isCurrent()) toast(error.message || "Home service history could not be saved.", "error");
+    return false;
+  } finally {
+    if (state.appointmentHistoryExportOperation === operation) { state.appointmentHistoryExportBusy = ""; delete state.appointmentHistoryExportOperation; syncAppointmentHistoryExportControls(); }
+  }
+}
+function renderAppointments() {
+  if (state.appointmentView === "slots" && state.role === "admin") return serviceSlotScheduleForm();
+  const statuses = [
+    "pending",
+    "confirmed",
+    "checked_in",
+    "in_queue",
+    "in_consultation",
+    "completed",
+    "cancelled",
+    "rejected",
+    "approved",
+    "reschedule_requested",
+  ];
+  const rows = appointmentFilteredRows();
+  const view = state.appointmentView || "all";
+  const viewCopy = {
+    all: ["Mobile Appointments", ""],
+    mobile: ["Mobile Appointments", ""],
+  };
+  const [title, subtitle] = viewCopy[view] || viewCopy.all;
+  const quickFilters = [
+    ["all", "All"],
+    ["today", "Today"],
+    ["tomorrow", "Tomorrow"],
+    ["this_week", "This Week"],
+    "pending",
+    "confirmed",
+    "cancelled",
+    "completed",
+  ];
+  const sourceMetrics = [
+    ["mobile", "fa-mobile-screen-button", "Mobile App"],
+  ];
+  const services = uniqueAppointmentValues(
+    (appointment) => appointment.reason || appointment.serviceName,
+  );
+  const doctors = uniqueAppointmentValues((appointment) => appointment.doctor);
+  const rowsMarkup = rows.length
+    ? rows
+        .map((appointment) => {
+          const source = bookingSourceForAppointment(appointment);
+          const sourceLabel = bookingSourceConfig(source).label;
+          const accountLabel =
+            appointment.patientNo ||
+            appointment.patientUserId ||
+            "No account ID";
+          const bookedDate = appointmentBookedDate(appointment);
+          return `<tr>
+            <td>${bookingSourceBadge(appointment)}</td>
+            <td><strong>${esc(appointment.ref || appointment.appointmentNumber || appointment.id)}</strong><small>${esc(sourceLabel)}</small></td>
+            <td><div class="cell-title"><div class="avatar small">${initials(appointment.patientName)}</div><div><strong>${esc(appointment.patientName)}</strong><small>${esc(accountLabel)}</small></div></div></td>
+            <td>${esc(appointment.phone || "—")}</td>
+            <td>${esc(appointment.email || "—")}</td>
+            <td><strong>${esc(appointment.reason || appointment.serviceName || "Clinic service")}</strong>${appointment.notes ? `<small>${esc(appointment.notes)}</small>` : ""}</td>
+            <td>${esc(appointment.doctor || "Clinic team")}</td>
+            <td>${appointment.date ? fmtDate(appointment.date) : "Not scheduled"}</td>
+            <td>${esc(appointment.time || "—")}</td>
+            <td>${bookedDate ? fmtDate(bookedDate) : "—"}</td>
+            <td>${statusBadge(appointment.status)}</td>
+            <td><div class="actions appointment-actions"><button class="action-btn" title="View appointment details" data-appointment-view="${esc(appointment.id)}"><i class="fa-solid fa-eye"></i></button></div></td>
+          </tr>`;
+        })
+        .join("")
+    : '<tr><td colspan="12"><div class="empty"><i class="fa-regular fa-calendar-xmark"></i>No matching appointments for this view.</div></td></tr>';
+
+  return `<div class="metrics-grid appointment-source-metrics">${sourceMetrics
+    .map(([id, icon, label]) => {
+      const config = bookingSourceConfig(id);
+      return metric(icon, appointmentSourceCount(id), label, config.color, config.soft);
+    })
+    .join("")}</div>
+    <div class="section-head"><div><h2>${title}</h2></div></div>
+    <div class="toolbar appointment-toolbar">
+      <div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search value="${esc(state.search)}" /></div>
+      <select data-appointment-filter="source"><option value="all">All sources</option>${[
+        ["mobile", "Mobile App"],
+      ]
+        .map(([id, label]) => `<option value="${id}" ${state.appointmentSourceFilter === id ? "selected" : ""}>${label}</option>`)
+        .join("")}</select>
+      <input type="date" title="Appointment date" data-appointment-filter="date" value="${esc(state.appointmentDateFilter)}">
+      <input type="date" title="Date booked" data-appointment-filter="booked" value="${esc(state.appointmentBookedFilter)}">
+      <select data-appointment-filter="status"><option value="all">All appointment statuses</option>${statuses.map((status) => `<option value="${status}" ${state.appointmentStatusFilter === status ? "selected" : ""}>${cap(status)}</option>`).join("")}</select>
+      <select data-appointment-filter="service"><option value="all">All services</option>${services.map((service) => `<option value="${esc(service)}" ${state.appointmentServiceFilter === service ? "selected" : ""}>${esc(service)}</option>`).join("")}</select>
+      <select data-appointment-filter="doctor"><option value="all">All doctors</option>${doctors.map((doctor) => `<option value="${esc(doctor)}" ${state.appointmentDoctorFilter === doctor ? "selected" : ""}>${esc(doctor)}</option>`).join("")}</select>
+      <select data-appointment-badge-mode title="Sidebar count mode">${[
+        ["total", "Badge counts: Total"],
+        ["today", "Badge counts: Today"],
+        ["pending", "Badge counts: Pending"],
+        ["new", "Badge counts: New/Unread"],
+      ]
+        .map(([id, label]) => `<option value="${id}" ${state.appointmentBadgeMode === id ? "selected" : ""}>${label}</option>`)
+        .join("")}</select>
+    </div>
+    <div class="tabs appointment-quick-tabs">${quickFilters
+      .map((filter) => {
+        const id = Array.isArray(filter) ? filter[0] : filter;
+        const label = Array.isArray(filter) ? filter[1] : cap(filter);
+        return `<button class="tab-btn ${state.appointmentQuickFilter === id ? "active" : ""}" data-appointment-quick="${id}">${label}</button>`;
+      })
+      .join("")}</div>
+    <article class="card table-card appointments-table"><div class="table-scroll" tabindex="0" role="region" aria-label="Appointments list, scroll to see more appointments"><table><thead><tr><th>Source</th><th>Reference</th><th>Patient</th><th>Contact</th><th>Email</th><th>Service / Notes</th><th>Doctor</th><th>Date</th><th>Time</th><th>Booked</th><th>Appointment</th><th>Actions</th></tr></thead><tbody>${rowsMarkup}</tbody></table></div></article>`;
+}
+function appointmentActions(a) {
+  const shared = `<button class="action-btn cyan" title="Contact patient" data-contact-patient="${esc(a.id)}"><i class="fa-solid fa-message"></i></button><button class="action-btn" title="Home service history" data-appointment-history="${esc(a.id)}"><i class="fa-solid fa-clock-rotate-left"></i></button>`;
+  const canManageAppointments = ["admin", "staff"].includes(state.role);
+  if (canManageAppointments && ["pending", "approved"].includes(a.status)) {
+    return `<button class="action-btn green" title="Confirm appointment" data-appointment-status="${esc(a.id)}" data-status="confirmed"><i class="fa-solid fa-check"></i></button><button class="action-btn amber" title="Reschedule" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i></button><button class="action-btn red" title="Cancel appointment" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i></button>${shared}`;
+  }
+  if (canManageAppointments && a.status === "confirmed") {
+    return `<button class="action-btn green" title="Check in and add to queue" data-appointment-arrived="${esc(a.id)}"><i class="fa-solid fa-user-check"></i></button><button class="action-btn amber" title="Reschedule" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i></button><button class="action-btn red" title="Cancel appointment" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i></button>${shared}`;
+  }
+  return shared;
+}
+function contactPatientDialog(id) {
+  const selected = data.appointments.find((item) => String(item.id) === String(id));
+  if (!selected) return toast("Appointment was not found.", "error");
+  if (isHomeServiceAppointment(selected) && appointmentStatus(selected) === "pending") return false;
+  const appointment = appointmentPatientDisplay(selected);
+  const email = appointment.email || "";
+  const phone = appointment.phone || "";
+  const title = `Contact ${esc(appointment.patientName || "Patient")}`;
+  const body = `<div class="info-list">${infoRow("Booking source", esc(bookingSourceConfig(bookingSourceForAppointment(appointment)).label))}${infoRow("Phone", esc(phone || "No phone saved"))}${infoRow("Email", esc(email || "No email saved"))}${infoRow("Notes", esc(appointment.notes || "No patient concern notes."))}</div>`;
+  const links = `${phone ? `<a class="btn" href="tel:${esc(phone)}">Call</a>` : ""}${email ? `<a class="btn" href="mailto:${esc(email)}?subject=${encodeURIComponent(`Alpha Star Appointment ${appointment.appointmentNumber || appointment.ref || ""}`)}">Email</a>` : ""}`;
+  if (modalRoot.querySelector(".appointment-manage-modal")) return beginAppointmentContact(id, { title, body, links });
+  showModal({
+    title, body,
+    footer: `<button class="btn btn-secondary" data-close-modal>Close</button>${links}`,
+  });
+}
+
+function appointmentContactIsCurrent(contact = state.appointmentContact) {
+  return Boolean(contact && state.screen === "app" && ["admin", "staff"].includes(state.role) && state.firebase?.idToken &&
+    contact.owner === state.firebase.uid && contact.generation === (state.syncGeneration || 0) &&
+    state.appointmentDetailView === contact.view && modalRoot.querySelector(".appointment-manage-modal") === contact.modal);
+}
+function beginAppointmentContact(id, { title, body, links }) {
+  const view = state.appointmentDetailView, modal = modalRoot.querySelector(".appointment-manage-modal");
+  if (!view || view.id !== String(id) || !modal || state.appointmentAction || state.appointmentContact) return false;
+  const contact = { view, modal, owner: view.owner, generation: view.generation };
+  if (!appointmentContactIsCurrent(contact)) return false;
+  const layer = document.createElement("div"); layer.className = "queue-action-layer appointment-contact-layer";
+  layer.innerHTML = `<section class="queue-action-confirmation appointment-contact-confirmation" role="dialog" aria-modal="true" aria-labelledby="appointmentContactTitle" tabindex="-1"><div class="appointment-contact-header"><h3 id="appointmentContactTitle">${title}</h3><button type="button" class="modal-close" data-appointment-contact-close aria-label="Close contact details"></button></div>${body}<div class="queue-action-confirm-buttons"><button type="button" class="btn btn-secondary" data-appointment-contact-close>Close</button>${links}</div></section>`;
+  contact.layer = layer; state.appointmentContact = contact;
+  modal.append(layer); modal.setAttribute("aria-modal", "false");
+  for (const child of modal.children) if (child !== layer) child.inert = true;
+  layer.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeAppointmentContact(); return; }
+    if (event.key !== "Tab") return;
+    const controls = [...layer.querySelectorAll("button:not([disabled]), a[href]")];
+    const index = controls.indexOf(document.activeElement);
+    if (event.shiftKey && index <= 0 || !event.shiftKey && (index < 0 || index === controls.length - 1)) {
+      event.preventDefault(); controls[event.shiftKey ? controls.length - 1 : 0]?.focus();
+    }
+    event.stopPropagation();
+  });
+  layer.querySelector(".queue-action-confirm-buttons button").focus();
+  return true;
+}
+function closeAppointmentContact() {
+  const contact = state.appointmentContact;
+  if (!contact) return false;
+  const current = appointmentContactIsCurrent(contact);
+  delete state.appointmentContact;
+  contact.layer.remove();
+  if (modalRoot.querySelector(".appointment-manage-modal") !== contact.modal || state.appointmentDetailView !== contact.view) return false;
+  if (!current) { closeModal({ preserveDraft: false }); return true; }
+  for (const child of contact.modal.children) child.inert = false;
+  contact.modal.setAttribute("aria-modal", "true");
+  if (data.appointments.some(row => String(row.id) === contact.view.id)) appointmentDetailsDialog(contact.view.id, { refresh: true });
+  (contact.modal.querySelector("[data-contact-patient]") || contact.modal.querySelector("[data-close-modal]"))?.focus();
+  return true;
+}
+
+function appointmentHistoryDialog(id) {
+  const appointment = data.appointments.find((item) => String(item.id) === String(id));
+  if (!appointment) return toast("Appointment was not found.", "error");
+  const logRows = data.auditLogs
+    .filter(
+      (log) =>
+        String(log.targetId || "") === String(id) ||
+        String(log.referenceId || "") === String(id),
+    )
+    .sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0));
+  const rows = logRows.length
+    ? logRows
+        .map(
+          (log) =>
+            `<div class="list-item"><div class="metric-icon"><i class="fa-solid fa-clock-rotate-left"></i></div><div class="grow"><strong>${esc(log.summary || log.action || "Appointment update")}</strong><small>${fmtDateTime(log.createdAt || log.updatedAt)} · ${esc(log.actorName || log.actorRole || "System")}</small></div></div>`,
+        )
+        .join("")
+    : `<div class="list-item"><div class="metric-icon"><i class="fa-solid fa-calendar-plus"></i></div><div class="grow"><strong>Appointment created</strong><small>${appointmentBookedDate(appointment) ? fmtDate(appointmentBookedDate(appointment)) : "Date not available"} · ${bookingSourceConfig(bookingSourceForAppointment(appointment)).label}</small></div></div>`;
+  showModal({
+    title: `History for ${appointment.ref || appointment.id}`,
+    wide: true,
+    body: `<div class="list-stack">${rows}</div>`,
+    footer: `<button class="btn" data-close-modal>Done</button>`,
+  });
+}
+
+function appointmentSlotSettings() {
+  const settings = {
+    ...(data.availability || {}),
+    maxBookingsPerSlot: Number(
+      data.availability?.maxBookingsPerSlot || data.availability?.slots || 5,
+    ),
+    slotMinutes: 60,
+  };
+  if (window.AlphaFirestoreAppointments?.normalizeSettings) {
+    return AlphaFirestoreAppointments.normalizeSettings(settings);
+  }
+  return settings;
+}
+
+function appointmentSlotsForDate(dateValue, excludeAppointmentId = "") {
+  if (!dateValue) return [];
+  if (window.AlphaFirestoreAppointments?.buildSlotsForDate) {
+    return AlphaFirestoreAppointments.buildSlotsForDate(dateValue, data.appointments, {
+      excludeAppointmentId,
+      settings: appointmentSlotSettings(),
+    });
+  }
+  const settings = appointmentSlotSettings();
+  const opening = normalizeClockInput(settings.opening || "07:00");
+  const closing = normalizeClockInput(settings.closing || "18:00");
+  if (!opening || !closing) return [];
+  const [openHour, openMinute] = opening.split(":").map(Number);
+  const [closeHour, closeMinute] = closing.split(":").map(Number);
+  const open = openHour * 60 + openMinute;
+  const close = closeHour * 60 + closeMinute;
+  const slots = [];
+  for (let start = open; start + 60 <= close; start += 60) {
+    const startTime = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
+    const end = start + 60;
+    const endTime = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+    const timeSlotId = `${dateValue}_${startTime.replace(":", "")}_${endTime.replace(":", "")}`;
+    const bookedCount = data.appointments.filter(
+      (appointment) =>
+        String(appointment.id) !== String(excludeAppointmentId || "") &&
+        appointment.date === dateValue &&
+        normalizeClockInput(appointmentStartTime(appointment)) === startTime &&
+        !["cancelled", "no_show"].includes(appointmentStatus(appointment)),
+    ).length;
+    const remaining = Math.max(0, Number(settings.maxBookingsPerSlot || 5) - bookedCount);
+    const expired =
+      dateValue === todayISO &&
+      end <= new Date().getHours() * 60 + new Date().getMinutes();
+    const status = expired
+      ? "expired"
+      : remaining <= 0
+        ? "full"
+        : remaining === 1
+          ? "few"
+          : "available";
+    slots.push({
+      bookedCount,
+      date: dateValue,
+      endTime,
+      label: `${formatClockTime(startTime)} - ${formatClockTime(endTime)}`,
+      maxBookingsPerSlot: Number(settings.maxBookingsPerSlot || 5),
+      remaining,
+      selectable: ["available", "few"].includes(status),
+      startTime,
+      status,
+      timeSlotId,
+    });
+  }
+  return slots;
+}
+
+function appointmentSlotOptionsMarkup(dateValue, selectedSlotId = "", excludeAppointmentId = "") {
+  const slots = appointmentSlotsForDate(dateValue, excludeAppointmentId);
+  if (!slots.length) return `<option value="">No appointment slots available</option>`;
+  return `<option value="">Select available 1-hour slot</option>${slots
+    .map((slot) => {
+      const statusText =
+        slot.status === "full"
+          ? "FULL"
+          : slot.status === "expired"
+            ? "Expired"
+            : slot.status === "closed"
+              ? "Closed"
+              : slot.remaining === 1
+                ? "1 slot left"
+                : `${slot.remaining} slots left`;
+      return `<option value="${esc(`${slot.timeSlotId}|${slot.startTime}|${slot.endTime}`)}" ${slot.timeSlotId === selectedSlotId ? "selected" : ""} ${slot.selectable ? "" : "disabled"}>${esc(slot.label)} — ${statusText}</option>`;
+    })
+    .join("")}`;
+}
+
+function mergeCanonicalAppointments(canonical = [], legacy = []) {
+  const merged = new Map(legacy.map((row) => [String(row.id), row]));
+  canonical.forEach((row) => {
+    const previous = merged.get(String(row.id)) || {};
+    const source = bookingSourceForAppointment(row);
+    const bookingSource = source === "unknown" ? bookingSourceForAppointment(previous) : source;
+    merged.set(String(row.id), {
+      ...previous, ...row,
+      bookingSource, booking_source: bookingSource, source: bookingSource,
+      date: row.date || previous.date || "",
+      time: row.time || previous.time || "",
+      _firestoreAppointment: false, _realtimeAppointment: true,
+    });
+  });
+  return [...merged.values()];
+}
+
+function appointmentScheduledAt(date, startTime) {
+  return new Date(`${date}T${startTime}:00+08:00`).toISOString();
+}
+
+function appointmentReferences(appointment = {}) {
+  return new Set(
+    [
+      appointment.id,
+      appointment.recordKey,
+      appointment.appointmentId,
+      appointment.appointmentNumber,
+      appointment.ref,
+      appointment.referenceId,
+    ]
+      .filter(Boolean)
+      .map((value) => String(value)),
+  );
+}
+
+async function resolveLiveAppointment(appointment) {
+  const references = appointmentReferences(appointment);
+  await ensureFirebaseSession();
+  const directAppointment = await AlphaFirebase.getLiveAppointment?.(
+    state.firebase?.idToken,
+    [...references],
+  );
+  if (directAppointment) return directAppointment;
+  await loadFirebaseData({ renderAfter: false, silent: true });
+  return (data.appointments || []).find((candidate) =>
+    [...appointmentReferences(candidate)].some((reference) => references.has(reference)),
+  );
+}
+
+function applyAppointmentResponse(appointment, liveAppointment, response) {
+  const updated = response?.appointment;
+  if (!updated || typeof updated !== "object") {
+    throw new Error("The server did not return the updated appointment. Refresh the appointment list.");
+  }
+  const recordKey = String(liveAppointment.recordKey || liveAppointment.id);
+  const references = new Set([
+    ...appointmentReferences(appointment),
+    ...appointmentReferences(liveAppointment),
+  ]);
+  const target = data.appointments.find((candidate) =>
+    [...appointmentReferences(candidate)].some((reference) => references.has(reference)),
+  ) || appointment;
+  const canonicalStatus = updated.status || updated.appointmentStatus;
+  const merged = { ...liveAppointment, ...updated };
+  Object.assign(target, merged, {
+    // An older embedded id in the API response must not replace the RTDB key
+    // used by subsequent staff actions.
+    id: recordKey,
+    recordKey,
+    _canonicalStatus: canonicalStatus,
+    _realtimeAppointment: true,
+    _firestoreAppointment: false,
+    status: normalizeAppointmentStatus(canonicalStatus),
+    appointmentStatus: normalizeAppointmentStatus(canonicalStatus),
+    date: merged.appointmentDate || merged.date || target.date || "",
+    time: appointmentTimeSlotLabel(merged),
+  });
+  if (!Object.prototype.hasOwnProperty.call(updated, "requestedScheduledAt")) {
+    delete target.requestedScheduledAt;
+  }
+  if (!data.appointments.includes(target)) data.appointments.push(target);
+  AlphaFirebase.invalidateClinicData?.(["appointments", "queueEntries", "notifications", "auditLogs", "schedules"]);
+  return { ...response, appointment: target };
+}
+
+async function persistAppointmentDecision(appointment, status, reason = "", destination = {}) {
+  const liveAppointment = await resolveLiveAppointment(appointment);
+  if (!liveAppointment) {
+    throw new Error("This appointment is no longer in the live schedule. It has been removed from the Desktop list.");
+  }
+  await ensureFirebaseSession();
+  const response = await AlphaFirebase.updateAppointmentDecision(state.firebase.idToken, liveAppointment.id, {
+    status,
+    reason,
+    destinationFloor: destination.floor ?? liveAppointment.destinationFloor ?? "",
+    destinationRoom: destination.room ?? liveAppointment.destinationRoom ?? "",
+  });
+  return applyAppointmentResponse(appointment, liveAppointment, response);
+}
+
+async function persistAppointmentReschedule(appointment, date, startTime) {
+  const liveAppointment = await resolveLiveAppointment(appointment);
+  if (!liveAppointment) {
+    throw new Error("This appointment is no longer in the live schedule. It has been removed from the Desktop list.");
+  }
+  await ensureFirebaseSession();
+  const response = await AlphaFirebase.rescheduleAppointment(state.firebase.idToken, liveAppointment.id, {
+    scheduledAt: appointmentScheduledAt(date, startTime), reason: "Rescheduled by clinic staff.",
+  });
+  return applyAppointmentResponse(appointment, liveAppointment, response);
+}
+
+async function approveRequestedAppointmentReschedule(appointment, destination) {
+  const liveAppointment = await resolveLiveAppointment(appointment);
+  if (!liveAppointment) {
+    throw new Error("This appointment is no longer in the live schedule. It has been removed from the Desktop list.");
+  }
+  await ensureFirebaseSession();
+  const response = await AlphaFirebase.rescheduleAppointment(state.firebase.idToken, liveAppointment.id, {
+    scheduledAt: liveAppointment.requestedScheduledAt,
+    reason: "Patient reschedule request approved by clinic staff.",
+    destinationFloor: destination.floor,
+    destinationRoom: destination.room,
+  });
+  return applyAppointmentResponse(appointment, liveAppointment, response);
+}
+
+async function updateAppointmentSlotSelect(dateInputId, slotSelectId, excludeAppointmentId = "") {
+  const dateInput = document.querySelector(`#${dateInputId}`);
+  const dateValue = dateInput?.value || "";
+  const slotSelect = document.querySelector(`#${slotSelectId}`);
+  if (!slotSelect) return;
+  const appointment = data.appointments.find((item) => String(item.id) === String(excludeAppointmentId));
+  const serviceName = document.querySelector("#desktopAppointmentService")?.value || appointment?.serviceName || appointment?.reason || "";
+  const request = String(Number(slotSelect.dataset.slotRequest || 0) + 1);
+  slotSelect.dataset.slotRequest = request;
+  slotSelect.disabled = true;
+  slotSelect.innerHTML = `<option value="">${serviceName && dateValue ? "Loading available times..." : "Select a service and date first"}</option>`;
+  if (!serviceName || !dateValue) return;
+  try {
+    await ensureFirebaseSession();
+    const homeService = Boolean(appointment && isHomeServiceAppointment(appointment));
+    const response = await AlphaFirebase.loadBookingSlots(state.firebase.idToken, serviceName, dateValue, homeService, homeService ? excludeAppointmentId : "");
+    if (document.querySelector(`#${slotSelectId}`) !== slotSelect || slotSelect.dataset.slotRequest !== request) return;
+    const slots = (response.slots || []).filter((slot) => !slot.isBreak);
+    slotSelect.innerHTML = `<option value="">${slots.length ? "Select an available time" : "No time slots for this service and date"}</option>` + slots.map((slot) => {
+      const available = !slot.closed && slot.status === "available" && slot.remaining > 0;
+      const value = `${slot.id || slot.timeSlotId}|${slot.startTime}|${slot.endTime}`;
+      return `<option value="${esc(value)}" ${available ? "" : "disabled"}>${esc(formatClockTime(slot.startTime))} to ${esc(formatClockTime(slot.endTime))}${available ? ` (${Number(slot.remaining)} available)` : slot.status === "full" ? " (Fully booked)" : " (Unavailable)"}</option>`;
+    }).join("");
+    slotSelect.disabled = false;
+  } catch (error) {
+    if (document.querySelector(`#${slotSelectId}`) !== slotSelect || slotSelect.dataset.slotRequest !== request) return;
+    slotSelect.innerHTML = `<option value="">Could not load available times</option>`;
+    toast(AlphaFirebase.friendlyError(error), "error");
+  }
+}
+
+function fillDesktopAppointmentPatient(userId) {
+  const patient = data.patients.find((item) => String(item.userId) === String(userId));
+  const form = document.querySelector("#desktopAppointmentForm");
+  if (!form) return;
+  for (const [name, value] of Object.entries({patientName:patient?.name || "", contactNumber:patient?.contact || "", email:patient?.email || "",patientId:patient?.id || ""})) {
+    const control = form.elements.namedItem(name);
+    if (control) control.value = value;
+  }
+}
+
+function appointmentModalActions(a) {
+  const currentStatus = appointmentStatus(a);
+  if (!["admin", "staff"].includes(state.role)) return "";
+  if (isHomeServiceAppointment(a)) return homeAppointmentActionOptions(a).map(([action, label]) =>
+    `<button type="button" class="btn" data-home-appointment-action="${action}" data-appointment-id="${esc(a.id)}">${esc(label)}</button>`).join("");
+  if (currentStatus === "pending") {
+    return `<button class="btn btn-success" data-appointment-status="${esc(a.id)}" data-status="scheduled"><i class="fa-solid fa-check"></i> Schedule</button><button class="btn btn-secondary" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i> Reschedule</button><button class="btn btn-danger" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i> Cancel</button>`;
+  }
+  if (currentStatus === "reschedule_requested") {
+    return `<button class="btn btn-success" data-appointment-status="${esc(a.id)}" data-status="scheduled"><i class="fa-solid fa-check"></i> Approve Requested Time</button><button class="btn btn-secondary" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i> Choose Another Time</button><button class="btn btn-danger" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i> Cancel</button>`;
+  }
+  if (currentStatus === "scheduled") {
+    return `<button class="btn btn-success" data-appointment-status="${esc(a.id)}" data-status="checked_in"><i class="fa-solid fa-user-check"></i> Check In</button><button class="btn btn-secondary" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i> Reschedule</button><button class="btn btn-danger" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i> Cancel</button>${appointmentEndHasPassed(a) ? `<button class="btn btn-danger" data-appointment-status="${esc(a.id)}" data-status="no_show"><i class="fa-solid fa-user-slash"></i> No Show</button>` : ""}`;
+  }
+  if (currentStatus === "checked_in") {
+    return `<button class="btn btn-success" data-appointment-status="${esc(a.id)}" data-status="in_progress"><i class="fa-solid fa-play"></i> Start Service</button><button class="btn btn-danger" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i> Cancel</button>`;
+  }
+  if (currentStatus === "in_progress") {
+    return `<button class="btn btn-success" data-appointment-status="${esc(a.id)}" data-status="completed"><i class="fa-solid fa-circle-check"></i> Complete Appointment</button>`;
+  }
+  return "";
+}
+
+function appointmentActions(a) {
+  if (isHomeServiceAppointment(a)) return `<button type="button" class="btn btn-secondary btn-sm appointment-view-button" data-appointment-view="${esc(a.id)}">${isAppointmentHistoryEntry(a) ? "View" : "Manage"}</button>`;
+  const shared = `<button class="action-btn cyan" title="Contact" data-contact-patient="${esc(a.id)}"><i class="fa-solid fa-message"></i></button><button class="action-btn" title="History" data-appointment-history="${esc(a.id)}"><i class="fa-solid fa-clock-rotate-left"></i></button>`;
+  if (!["admin", "staff"].includes(state.role)) return shared;
+  const currentStatus = appointmentStatus(a);
+  if (currentStatus === "pending") {
+    return `<button class="action-btn green" title="Schedule" data-appointment-status="${esc(a.id)}" data-status="scheduled"><i class="fa-solid fa-check"></i></button><button class="action-btn amber" title="Reschedule" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i></button><button class="action-btn red" title="Cancel" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i></button>${shared}`;
+  }
+  if (currentStatus === "reschedule_requested") {
+    return `<button class="action-btn green" title="Approve requested time" data-appointment-status="${esc(a.id)}" data-status="scheduled"><i class="fa-solid fa-check"></i></button><button class="action-btn amber" title="Choose another time" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i></button><button class="action-btn red" title="Cancel" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i></button>${shared}`;
+  }
+  if (currentStatus === "scheduled") {
+    return `<button class="action-btn green" title="Check In" data-appointment-status="${esc(a.id)}" data-status="checked_in"><i class="fa-solid fa-user-check"></i></button><button class="action-btn amber" title="Reschedule" data-reschedule="${esc(a.id)}"><i class="fa-solid fa-rotate"></i></button><button class="action-btn red" title="Cancel" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i></button>${appointmentEndHasPassed(a) ? `<button class="action-btn red" title="No Show" data-appointment-status="${esc(a.id)}" data-status="no_show"><i class="fa-solid fa-user-slash"></i></button>` : ""}${shared}`;
+  }
+  if (currentStatus === "checked_in") {
+    return `<button class="action-btn green" title="Start Service" data-appointment-status="${esc(a.id)}" data-status="in_progress"><i class="fa-solid fa-play"></i></button><button class="action-btn red" title="Cancel" data-cancel-appointment="${esc(a.id)}"><i class="fa-solid fa-ban"></i></button>${shared}`;
+  }
+  if (currentStatus === "in_progress") {
+    return `<button class="action-btn green" title="Complete" data-appointment-status="${esc(a.id)}" data-status="completed"><i class="fa-solid fa-circle-check"></i></button>${shared}`;
+  }
+  return shared;
+}
+
+function appointmentRecordTimestamp(value) {
+  if (!value || !["string", "number"].includes(typeof value)) return "Not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not recorded";
+  return new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short", hour12: true }).format(date);
+}
+
+function appointmentDetailsDialog(id, { refresh = false, readOnly = false } = {}) {
+  const selectedAppointment = data.appointments.find(
+    (item) => String(item.id) === String(id),
+  );
+  if (!selectedAppointment) return toast("Appointment was not found.", "error");
+  const a = {
+    ...appointmentPatientDisplay(selectedAppointment),
+    serviceName: appointmentServiceName(selectedAppointment),
+    reason: appointmentServiceName(selectedAppointment),
+    status: appointmentStatus(selectedAppointment),
+    date: selectedAppointment.appointmentDate || selectedAppointment.date || "",
+    time: appointmentTimeSlotLabel(selectedAppointment),
+  };
+  const creator = [...(data.patients || []), ...(data.staff || [])].find((row) =>
+    a.createdBy && [row.userId, row.id].includes(a.createdBy));
+  const creatorName = creator?.name || a.createdByName ||
+    (a.createdBy && a.createdBy === (a.userId || a.patientUserId) ? a.patientName : "Not available");
+  const homeService = isHomeServiceAppointment(a);
+  const existing = refresh && state.appointmentDetailView?.id === String(id) ? modalRoot.querySelector(".appointment-manage-modal") : null;
+  readOnly = Boolean(readOnly || isAppointmentHistoryEntry(a) || existing && state.appointmentDetailView.readOnly);
+  const queueStyle = homeService || readOnly;
+  if (queueStyle && !existing) {
+    delete state.appointmentAction;
+    delete state.appointmentContact;
+    state.appointmentDetailView = { id: String(id), readOnly, owner: state.firebase?.uid || "", generation: state.syncGeneration || 0 };
+  }
+  if (existing) state.appointmentDetailView.readOnly = readOnly;
+  const homeServiceHistory = homeService && readOnly;
+  const appointmentReference = esc(a.appointmentNumber || a.ref || "Number unavailable");
+  const content = {
+    title: homeServiceHistory ? "Home Service History" : `Appointment ${appointmentReference}`,
+    wide: true,
+    className: "appointment-detail-modal" + (queueStyle ? " appointment-manage-modal" : "") + (homeService ? " home-appointment-manage-modal" : "") + (readOnly ? " appointment-history-detail-modal" : ""),
+    body: `<div class="appointment-detail-hero"><div><span class="portal-kicker">${readOnly ? homeService ? "HOME SERVICE HISTORY" : "APPOINTMENT HISTORY" : "APPOINTMENT DETAILS"}</span>${homeServiceHistory ? `<span class="appointment-detail-reference" aria-label="Appointment reference">${appointmentReference}</span>` : ""}<h3>${esc(a.patientName || "Patient")}</h3><p>${esc(a.reason || a.serviceName || "Clinic service")} &middot; ${a.date ? fmtDate(a.date) : "Not scheduled"} &middot; ${esc(a.time)}</p></div><div class="appointment-detail-badges">${bookingSourceBadge(a)}${appointmentStatusBadge(a)}</div></div><div class="detail-grid">${infoBlock("Patient information", [
+      ["Patient name", esc(a.patientName || "Patient")],
+      ["Patient ID", esc(a.patientNo || "Not available")],
+      ["Email", esc(a.email || "—")],
+      ["Contact number", a.phone ? `<a href="tel:${esc(String(a.phone).replace(/[^+0-9]/g, ""))}">${esc(a.phone)}</a>` : "Not provided"],
+      ...(isHomeServiceAppointment(a) ? [["Home-service address", esc(a.homeServiceAddress || "Not provided")]] : []),
+    ])}${infoBlock("Schedule", [
+      ["Selected service", esc(a.reason || a.serviceName || "Clinic service")],
+      ["Doctor / provider", esc(a.doctor || (readOnly ? "Not recorded" : "Clinic team"))],
+      ["Appointment date", a.date ? fmtDate(a.date) : "Not scheduled"],
+      ["Time slot", esc(a.time)],
+      ...(a.onTheWayAt ? [["Staff departed", appointmentRecordTimestamp(a.onTheWayAt)]] : []),
+      ...(a.staffUpdate ? [["Latest staff update", esc(a.staffUpdate)]] : []),
+    ])}${infoBlock(readOnly ? "History record" : "System", [
+      ["Booking source", bookingSourceConfig(bookingSourceForAppointment(a)).label],
+      ["Appointment status", cap(homeService && ["scheduled", "checked_in"].includes(a.status) ? "approved" : a.status)],
+      ["Date booked", queueStyle ? appointmentRecordTimestamp(a.bookedAt || a.createdAt) : a.bookedAt || a.createdAt ? fmtDateTime(a.bookedAt || a.createdAt) : "—"],
+      ["Created by", esc(creatorName)],
+      ...(readOnly ? [
+        ...(a.status === "completed" ? [["Completed on", appointmentRecordTimestamp(a.completedAt)]] : []),
+        ...(a.status === "cancelled" ? [["Cancelled on", appointmentRecordTimestamp(a.cancelledAt || a.canceledAt)]] : []),
+        ...(a.status === "expired" ? [["Expired on", appointmentRecordTimestamp(a.expiredAt)]] : []),
+        ["Last updated", appointmentRecordTimestamp(a.updatedAt)],
+      ] : []),
+    ])}${infoBlock("Notes", [
+      ["Patient concerns", esc(a.notes || "No notes saved")],
+      ["Cancellation reason", esc(a.cancellationReason || a.decisionReason || "—")],
+    ])}</div>`,
+    footer: queueStyle
+      ? `<div class="queue-modal-footer-actions">${readOnly ? "" : appointmentModalActions(a)}${!homeService || a.status !== "pending" ? `<button type="button" class="btn btn-secondary" data-contact-patient="${esc(a.id)}">Contact</button>` : ""}${readOnly && homeService && state.page === "appointments" && state.appointmentListView === "history" && ["admin", "staff"].includes(state.role) ? `<button type="button" class="btn btn-secondary" data-appointment-detail-pdf="${esc(a.id)}">Export PDF</button>` : ""}</div><button type="button" class="btn btn-secondary home-appointment-cancel" data-close-modal>Cancel</button>`
+      : `<button class="btn btn-secondary" data-close-modal>Close</button>${appointmentModalActions(a)}<button class="btn btn-secondary" data-contact-patient="${esc(a.id)}"><i class="fa-solid fa-message"></i> Contact</button><button class="btn btn-secondary" data-appointment-history="${esc(a.id)}"><i class="fa-solid fa-clock-rotate-left"></i> History</button>`,
+  };
+  if (existing) {
+    existing.classList.toggle("appointment-history-detail-modal", readOnly);
+    existing.querySelector(".modal-body").innerHTML = content.body;
+    existing.querySelector(".modal-footer").innerHTML = content.footer;
+    existing.querySelector(".modal-header h3").innerHTML = content.title;
+  } else showModal(content);
+}
+
+function homeAppointmentActionOptions(appointment) {
+  if (!["admin", "staff"].includes(state.role) || !isHomeServiceAppointment(appointment)) return [];
+  const status = appointmentStatus(appointment);
+  if (status === "pending") return [["approve", "Approve"], ["reschedule", "Reschedule"], ["cancel", "Cancel Appointment"]];
+  if (status === "reschedule_requested") return [["approve", "Approve Requested Time"], ["reschedule", "Choose Another Time"], ["cancel", "Cancel Appointment"]];
+  if (status === "scheduled" || status === "checked_in") return [
+    ...((Number.isFinite(Date.parse(appointment.scheduledAt || "")) ? new Date(Date.parse(appointment.scheduledAt) + 8 * 3600000).toISOString().slice(0, 10) : appointment.appointmentDate || appointment.date) === bookingScheduleToday() ? [["on_the_way", "On the Way"]] : []),
+    ["update", "Send Appointment Update"], ["complete", "Complete Appointment"]];
+  if (status === "on_the_way") return [["update", "Send Appointment Update"], ["complete", "Complete Appointment"]];
+  if (status === "in_progress") return [["complete", "Complete Appointment"]];
+  return [];
+}
+function homeAppointmentActionRevision(appointment) {
+  return JSON.stringify([appointmentStatus(appointment), appointment.requestedScheduledAt || "", appointment.updatedAt || "", appointment.scheduledAt || "", appointment.date || appointment.appointmentDate || ""]);
+}
+function homeAppointmentUpdateMessage(appointment = {}) {
+  const text = (value, limit) => String(value || "").replace(/[<>\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, limit);
+  const name = text(appointment.patientName, 60);
+  const service = text(appointment.serviceName || appointment.reason, 120);
+  const reference = text(appointment.appointmentNumber || appointment.ref, 64);
+  const savedTime = String(appointment.scheduledAt || "");
+  const date = String(appointment.appointmentDate || appointment.date || ""), start = String(appointment.startTime || "");
+  const instant = /(?:Z|[+-]\d{2}:\d{2})$/i.test(savedTime) ? Date.parse(savedTime)
+    : /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(start) ? Date.parse(`${date}T${start}:00+08:00`) : NaN;
+  const schedule = Number.isFinite(instant) ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(instant)) : "";
+  const onTheWay = String(appointment.status || appointment.appointmentStatus || "").toLowerCase().replace(/[\s-]+/g, "_") === "on_the_way";
+  return [`Hello${name ? ` ${name}` : ""}.`,
+    `This is an update about your ${service ? service + " " : ""}home-service appointment${schedule ? ` on ${schedule}` : ""}.`,
+    onTheWay ? "Our staff is on the way to your address. Please keep your phone available." : "Please keep your phone available for staff coordination.",
+    reference ? `Reference: ${reference}.` : ""].filter(Boolean).join(" ").slice(0, 500);
+}
+function beginHomeAppointmentAction(id, type) {
+  const view = state.appointmentDetailView, modal = modalRoot.querySelector(".home-appointment-manage-modal");
+  const appointment = data.appointments.find(row => String(row.id) === String(id));
+  if (state.screen !== "app" || !modal || !view || view.readOnly || view.id !== String(id) || state.appointmentAction || state.appointmentContact || !appointment || !state.firebase?.idToken) return false;
+  if (view.owner !== state.firebase.uid || view.generation !== (state.syncGeneration || 0)) return false;
+  const option = homeAppointmentActionOptions(appointment).find(([action]) => action === type);
+  if (!option) return false;
+  const savedTime = Date.parse(appointment.scheduledAt || "");
+  const savedDate = Number.isFinite(savedTime) ? new Date(savedTime + 8 * 3600000).toISOString().slice(0, 10) : appointment.appointmentDate || appointment.date || bookingScheduleToday();
+  state.appointmentAction = { id: String(id), type, label: option[1], view, modal, owner: view.owner, generation: view.generation,
+    beforeStatus: appointmentStatus(appointment), revision: homeAppointmentActionRevision(appointment), requestedAt: appointment.requestedScheduledAt || "",
+    requestId: `home_update_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+    date: savedDate < bookingScheduleToday() ? bookingScheduleToday() : savedDate, slot: "", reason: type === "update" ? homeAppointmentUpdateMessage(appointment) : "", saving: false, error: "" };
+  const layer = document.createElement("div"); layer.className = "queue-action-layer appointment-action-layer";
+  modal.append(layer); modal.setAttribute("aria-modal", "false");
+  for (const child of modal.children) if (child !== layer) child.inert = true;
+  layer.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelHomeAppointmentAction(); }
+    if (event.key !== "Tab") return;
+    const controls = [...layer.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])")];
+    if (!controls.length) { event.preventDefault(); event.stopPropagation(); return; }
+    const index = controls.indexOf(document.activeElement);
+    if (event.shiftKey && index <= 0 || !event.shiftKey && (index < 0 || index === controls.length - 1)) {
+      event.preventDefault(); controls[event.shiftKey ? controls.length - 1 : 0].focus();
+    }
+    event.stopPropagation();
+  });
+  renderHomeAppointmentAction(); return true;
+}
+function renderHomeAppointmentAction() {
+  const action = state.appointmentAction, layer = modalRoot.querySelector(".appointment-action-layer");
+  if (!action || !layer) return;
+  const copy = action.type === "approve" ? action.requestedAt ? `Approve the patient's requested time: ${fmtDateTime(action.requestedAt)}?` : "Approve this home-service appointment and notify the patient?"
+    : action.type === "on_the_way" ? "Confirm that staff are departing for the patient's address now. This notifies the patient that staff are on the way."
+    : action.type === "update" ? "Edit the message before sending."
+    : action.type === "complete" ? "Mark this home-service appointment as completed? The record will remain in Home Service History."
+      : action.type === "cancel" ? "Cancel this home-service appointment? The record will remain in Home Service History."
+        : "Choose another available date and time for this home-service appointment.";
+  const disabled = action.saving ? "disabled" : "";
+  const fields = action.type === "update" ? `<div class="form-group"><label for="homeAppointmentReason">Message to patient</label><textarea id="homeAppointmentReason" rows="5" maxlength="500" required ${disabled}>${esc(action.reason)}</textarea></div>`
+    : action.type === "cancel" ? `<div class="form-group"><label for="homeAppointmentReason">Cancellation reason (optional)</label><textarea id="homeAppointmentReason" maxlength="1000" ${disabled}>${esc(action.reason)}</textarea></div>`
+    : action.type === "reschedule" ? `<div class="form-group"><label for="newDate">New date</label><input id="newDate" type="date" min="${bookingScheduleToday()}" value="${esc(action.date)}" data-slot-date-target="newSlot" data-slot-exclude="${esc(action.id)}" ${disabled}></div><div class="form-group"><label for="newSlot">Available time</label><select id="newSlot" disabled><option value="">Loading available times...</option></select></div>` : "";
+  layer.innerHTML = `<section class="queue-action-confirmation appointment-action-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="homeAppointmentActionTitle" aria-describedby="homeAppointmentActionDescription" aria-busy="${action.saving}" tabindex="-1"><h3 id="homeAppointmentActionTitle">${esc(action.label)}</h3><p id="homeAppointmentActionDescription">${esc(copy)}</p>${fields}${action.error ? `<p class="queue-action-error" role="alert">${esc(action.error)}</p>` : ""}<div class="queue-action-confirm-buttons"><button type="button" class="btn btn-secondary" data-home-appointment-action-cancel ${disabled}>Cancel</button><button type="button" class="btn" data-home-appointment-action-confirm ${disabled}>${action.saving ? "Updating..." : "Confirm"}</button></div></section>`;
+  (layer.querySelector("[data-home-appointment-action-cancel]:not([disabled])") || layer.querySelector(".appointment-action-confirmation")).focus();
+  if (action.type === "reschedule" && !action.saving) {
+    void updateAppointmentSlotSelect("newDate", "newSlot", action.id).then(() => {
+      if (state.appointmentAction !== action || !layer.isConnected) return;
+      const select = layer.querySelector("#newSlot");
+      if ([...select.options].some(option => option.value === action.slot && !option.disabled)) select.value = action.slot;
+    });
+  }
+}
+function cancelHomeAppointmentAction({ force = false } = {}) {
+  const action = state.appointmentAction, modal = modalRoot.querySelector(".home-appointment-manage-modal");
+  if (!action || action.saving && !force || !modal || modal !== action.modal) return false;
+  modal.querySelector(".appointment-action-layer")?.remove();
+  for (const child of modal.children) child.inert = false;
+  modal.setAttribute("aria-modal", "true"); delete state.appointmentAction;
+  if (state.appointmentDetailView === action.view && data.appointments.some(row => String(row.id) === action.view.id)) appointmentDetailsDialog(action.view.id, { refresh: true });
+  (modal.querySelector(`[data-home-appointment-action="${action.type}"]`) || modal.querySelector("[data-home-appointment-action]") || modal.querySelector(".home-appointment-cancel")).focus();
+  return true;
+}
+async function submitHomeAppointmentAction() {
+  const action = state.appointmentAction;
+  if (!action || action.saving) return false;
+  const isCurrent = () => state.screen === "app" && ["admin", "staff"].includes(state.role) && !action.view.readOnly && state.appointmentAction === action && state.appointmentDetailView === action.view &&
+    action.owner === state.firebase?.uid && action.generation === (state.syncGeneration || 0) && modalRoot.querySelector(".home-appointment-manage-modal") === action.modal;
+  if (!isCurrent()) return false;
+  const reasonInput = action.modal.querySelector("#homeAppointmentReason");
+  if (reasonInput) action.reason = reasonInput.value.trim();
+  const dateInput = action.modal.querySelector("#newDate");
+  if (dateInput) action.date = dateInput.value;
+  const selected = action.modal.querySelector("#newSlot");
+  if (selected) action.slot = selected.value;
+  const validSlot = selected && !selected.disabled && selected.value && !selected.selectedOptions[0]?.disabled;
+  action.saving = true; action.error = ""; renderHomeAppointmentAction();
+  try {
+    if (!window.AlphaFirebase?.getLiveAppointment || !state.firebase?.idToken) throw Error("The secure appointment session is unavailable. Sign in again and retry.");
+    if (action.type === "reschedule" && (!validSlot || !/^\d{4}-\d{2}-\d{2}$/.test(action.date) || action.date < bookingScheduleToday())) throw Error("Choose an available date and time slot.");
+    if (action.type === "update" && (!action.reason || action.reason.length > 500)) throw Error("Enter an appointment update of 1–500 characters.");
+    await ensureFirebaseSession(); if (!isCurrent()) return false;
+    const entry = data.appointments.find(row => String(row.id) === action.id);
+    if (!entry || homeAppointmentActionRevision(entry) !== action.revision || !homeAppointmentActionOptions(entry).some(([type]) => type === action.type)) {
+      throw Error("This appointment changed. Cancel this confirmation to view its latest status.");
+    }
+    const references = appointmentReferences(entry);
+    const live = await AlphaFirebase.getLiveAppointment(state.firebase.idToken, [...references]);
+    if (!isCurrent()) return false;
+    if (!live || ![...appointmentReferences(live)].some(reference => references.has(reference)) || !isHomeServiceAppointment(live)) throw Error("The home-service appointment is no longer available. Cancel and refresh the list.");
+    if (appointmentStatus(live) !== action.beforeStatus || (live.requestedScheduledAt || "") !== action.requestedAt || entry.updatedAt && live.updatedAt && entry.updatedAt !== live.updatedAt) {
+      const refreshed = applyAppointmentResponse(entry, live, { ok: true, appointment: live });
+      action.view.id = String(refreshed.appointment.id);
+      throw Error("This appointment changed. Cancel this confirmation to view its latest status.");
+    }
+    const key = String(live.recordKey || live.id);
+    setSyncStatus("saving", "Updating appointment");
+    let result;
+    if (action.type === "reschedule" || action.type === "approve" && action.beforeStatus === "reschedule_requested") {
+      const startTime = action.slot.split("|")[1];
+      const scheduledAt = action.type === "reschedule" ? appointmentScheduledAt(action.date, startTime) : live.requestedScheduledAt;
+      if (!scheduledAt) throw Error("This reschedule request has no valid requested time. Choose another time instead.");
+      result = await AlphaFirebase.rescheduleAppointment(state.firebase.idToken, key, { scheduledAt, expectedUpdatedAt: live.updatedAt, reason: "Home-service reschedule approved by clinic staff.", destinationFloor: "", destinationRoom: "" });
+    } else if (action.type === "update") {
+      result = await AlphaFirebase.sendAppointmentUpdate(state.firebase.idToken, key, { requestId: action.requestId, message: action.reason, expectedUpdatedAt: live.updatedAt });
+    } else {
+      result = await AlphaFirebase.updateAppointmentDecision(state.firebase.idToken, key, { status: { approve: "approved", complete: "completed", cancel: "cancelled" }[action.type],
+        ...(action.type === "on_the_way" ? { status: "on_the_way" } : {}), expectedUpdatedAt: live.updatedAt,
+        reason: action.type === "cancel" ? action.reason : "", destinationFloor: "", destinationRoom: "" });
+    }
+    if (!isCurrent()) return false;
+    const saved = result?.appointment, expected = action.type === "update" ? action.beforeStatus : { approve: "scheduled", reschedule: "scheduled", complete: "completed", cancel: "cancelled", on_the_way: "on_the_way" }[action.type];
+    const liveReferences = appointmentReferences(live);
+    if (result?.ok !== true || !saved || appointmentStatus(saved) !== expected || ![...appointmentReferences(saved)].some(reference => liveReferences.has(reference)) ||
+      saved.userId && live.userId && saved.userId !== live.userId) throw Error("The server did not confirm this appointment update. Cancel and refresh before retrying.");
+    const confirmed = applyAppointmentResponse(entry, { ...live, id: key, recordKey: key }, result);
+    action.view.id = String(confirmed.appointment.id);
+    state.pendingRemoteData = null; state.liveChangePending = true;
+    save({ sync: false }); setSyncStatus("live", "Appointment updated");
+    cancelHomeAppointmentAction({ force: true }); render({ keepWorkspaceScroll: true });
+    toast(action.type === "update" ? "Appointment update saved and queued for the patient." : action.type === "on_the_way" ? "Staff departure recorded and patient notified." : action.type === "complete" ? "Home-service appointment completed." : action.type === "cancel" ? "Home-service appointment cancelled." : "Home-service appointment approved and the patient was notified.");
+    scheduleRealtimePoll(250); return true;
+  } catch (error) {
+    if (isCurrent()) { action.error = AlphaFirebase.friendlyError(error); action.saving = false; setSyncStatus("error", "Appointment update failed"); renderHomeAppointmentAction(); }
+    return false;
+  } finally { action.saving = false; }
+}
+
+function appointmentCancelDialog(id) {
+  const appointment = data.appointments.find((item) => String(item.id) === String(id));
+  if (!appointment) return toast("Appointment was not found.", "error");
+  showModal({
+    title: `Cancel ${esc(appointment.ref || appointment.id)}?`,
+    body: `<p class="confirm-copy">This keeps the appointment record for history and reports.</p><div class="form-group"><label>Cancellation reason <span class="muted">(optional)</span></label><textarea id="decisionReason"></textarea></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Keep Appointment</button><button class="btn btn-danger" data-confirm="appointmentCancel" data-id="${esc(id)}">Cancel Appointment</button>`,
+  });
+}
+
+function appointmentDestinationDialog(id, status) {
+  const appointment = data.appointments.find((item) => String(item.id) === String(id));
+  if (!appointment) return toast("Appointment was not found.", "error");
+  if (isHomeServiceAppointment(appointment)) {
+    return confirmAction("Approve home-service appointment?", "Confirm this home visit and notify the patient. A clinic floor, room and queue number are not needed.", "appointmentApprove", `${id}|${status}`, "Approve & Notify Patient");
+  }
+  const requestedTime = appointmentStatus(appointment) === "reschedule_requested" && appointment.requestedScheduledAt
+    ? `<p class="confirm-copy"><strong>Requested new time:</strong> ${esc(fmtDateTime(appointment.requestedScheduledAt))}</p>`
+    : "";
+  showModal({
+    title: `<span class="appointment-approval-action">Approve</span><span class="appointment-approval-reference">${esc(appointment.ref || appointment.id)}?</span>`,
+    className: "appointment-approval-modal",
+    body: `<p class="confirm-copy">Choose the patient destination before approval. Both fields are required.</p>${requestedTime}<div class="form-row"><div class="form-group"><label>Destination floor *</label><select id="appointmentDestinationFloor" required><option value="">Select a floor</option><option value="1st Floor" ${appointment.destinationFloor === "1st Floor" ? "selected" : ""}>1st Floor</option><option value="2nd Floor" ${appointment.destinationFloor === "2nd Floor" ? "selected" : ""}>2nd Floor</option><option value="3rd Floor" ${appointment.destinationFloor === "3rd Floor" ? "selected" : ""}>3rd Floor</option></select></div><div class="form-group"><label>Destination room *</label><input id="appointmentDestinationRoom" required maxlength="160" value="${esc(appointment.destinationRoom || "")}" placeholder="e.g. Room 101"></div></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" data-confirm="appointmentApprove" data-id="${esc(id)}|${esc(status)}">Approve & Notify Patient</button>`,
+  });
+}
+
+function appointmentRescheduleDialog(id) {
+  const appointment = data.appointments.find((item) => String(item.id) === String(id));
+  if (!appointment) return toast("Appointment was not found.", "error");
+  const dateValue = appointment.date || todayISO;
+  const selectedSlotId = appointment.timeSlotId || "";
+  showModal({
+    title: "Reschedule Appointment",
+    wide: true,
+    body: `<div class="form-row"><div class="form-group"><label>New Date</label><input type="date" id="newDate" min="${todayISO}" value="${esc(dateValue)}" data-slot-date-target="newSlot" data-slot-exclude="${esc(id)}"></div><div class="form-group"><label>Available Time Slot</label><select id="newSlot" disabled><option value="">Loading available times...</option></select></div></div><p class="muted">Available times follow the selected service schedule. Break times are hidden.</p>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" data-confirm="reschedule" data-id="${esc(id)}">Save Schedule</button>`,
+  });
+  void updateAppointmentSlotSelect("newDate", "newSlot", id);
+}
+
+function appointmentAddDialog() {
+  const dateValue = bookingScheduleToday();
+  const services = [...new Set([...patientBookingServices, ...(data.services || []).map((service) => service.name || service.serviceName).filter(Boolean)])];
+  const patients = (data.patients || []).filter((patient) => patient.userId && patient.status !== "inactive");
+  const doctors = uniqueAppointmentValues((appointment) => appointment.doctor);
+  const serviceOptions = services.length
+    ? services
+        .map((service) => `<option value="${esc(service)}">${esc(service)}</option>`)
+        .join("")
+    : ["CBC", "Urinalysis", "X-Ray", "Blood Chemistry", "Clinic Visit"]
+        .map((service) => `<option value="${esc(service)}">${esc(service)}</option>`)
+        .join("");
+  const doctorOptions = doctors.length
+    ? doctors
+        .map((doctor) => `<option value="${esc(doctor)}">${esc(doctor)}</option>`)
+        .join("")
+    : `<option value="Clinic team">Clinic team</option>`;
+  showModal({
+    title: "Add Appointment",
+    wide: true,
+    body: `<form id="desktopAppointmentForm" class="form-stack"><div class="form-group"><label for="desktopAppointmentPatient">Registered patient *</label><select id="desktopAppointmentPatient" name="userId" required><option value="">Select a registered patient</option>${patients.map((patient) => `<option value="${esc(patient.userId)}">${esc(patient.name)} (${esc(patient.patientNo || patient.id)})</option>`).join("")}</select></div><div class="form-row"><div class="form-group"><label>Patient name *</label><input name="patientName" required></div><div class="form-group"><label>Contact number *</label><input name="contactNumber" required></div></div><div class="form-row"><div class="form-group"><label>Email</label><input name="email" type="email"></div><div class="form-group"><label>Patient ID <span class="muted">(optional)</span></label><input name="patientId"></div></div><div class="form-row"><div class="form-group"><label>Service *</label><select id="desktopAppointmentService" name="serviceName" required>${serviceOptions}</select></div><div class="form-group"><label>Doctor / provider</label><select name="doctor">${doctorOptions}</select></div></div><div class="form-row"><div class="form-group"><label>Appointment date *</label><input id="desktopAppointmentDate" name="appointmentDate" type="date" min="${bookingScheduleToday()}" value="${dateValue}" data-slot-date-target="desktopAppointmentSlot" required></div><div class="form-group"><label>Available time slot *</label><select id="desktopAppointmentSlot" name="slot" required disabled><option value="">Loading available times...</option></select></div></div><div class="form-group"><label>Notes / concerns</label><textarea name="notes"></textarea></div></form>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" type="submit" form="desktopAppointmentForm"><i class="fa-solid fa-calendar-plus"></i> Save Appointment</button>`,
+  });
+  void updateAppointmentSlotSelect("desktopAppointmentDate", "desktopAppointmentSlot");
+}
+
+async function addCheckedInAppointmentToQueue(appointment = {}) {
+  if (isHomeServiceAppointment(appointment)) return false;
+  const activeStatuses = new Set(["waiting", "called", "in_consultation"]);
+  const referenceValues = [
+    appointment.id,
+    appointment.ref,
+    appointment.appointmentNumber,
+  ]
+    .filter(Boolean)
+    .map(String);
+  const alreadyQueued = data.queue.some(
+    (entry) =>
+      activeStatuses.has(entry.status) &&
+      referenceValues.some(
+        (value) =>
+          String(entry.appointmentInternalId || "") === value ||
+          String(entry.appointmentId || "") === value,
+      ),
+  );
+  if (alreadyQueued) return false;
+
+  if (!appointment.id || !state.firebase?.idToken || !window.AlphaFirebase?.createQueueEntry) {
+    throw new Error("The secure queue session is unavailable. Reload the desktop app and try again.");
+  }
+  await renewSecureDesktopSession();
+  const result = await AlphaFirebase.createQueueEntry(state.firebase.idToken, {
+    appointmentId: appointment.id,
+    userId: appointment.userId || appointment.patientUserId || "",
+    serviceName: appointment.serviceName || appointment.reason || "Clinic Visit",
+    estimatedWaitMinutes: 0,
+    patientName: appointment.patientName || "Patient",
+  });
+  await loadFirebaseData({ renderAfter: false, silent: true });
+  return !result?.duplicate;
+}
+
+function renderAppointments() {
+  if (state.appointmentView === "slots" && state.role === "admin") return serviceSlotScheduleForm();
+  const appointmentListView = state.appointmentListView === "history" ? "history" : "ongoing";
+  const services = homeServiceFilterNames();
+  if (!["all", ...services].includes(state.appointmentServiceFilter)) {
+    state.appointmentServiceFilter = "all";
+  }
+  const statuses = appointmentListView === "history"
+    ? ["completed", "expired", "cancelled"]
+    : ["pending", "reschedule_requested", "scheduled", "on_the_way", "in_progress", "completed", "cancelled", "no_show"];
+  if (state.appointmentStatusFilter === "checked_in") state.appointmentStatusFilter = "scheduled";
+  if (!["all", ...statuses].includes(state.appointmentStatusFilter)) {
+    state.appointmentStatusFilter = "all";
+  }
+  const filteredRows = appointmentFilteredRows();
+  const rows = filteredRows.filter((appointment) =>
+    isAppointmentHistoryEntry(appointment) === (appointmentListView === "history"),
+  );
+  if (appointmentListView === "history") rows.sort((left, right) => String(left.patientName || "").trim().localeCompare(String(right.patientName || "").trim(), "en", { sensitivity: "base", numeric: true }));
+  const exportActions = appointmentListView === "history" && ["admin", "staff"].includes(state.role)
+    ? '<div class="system-logs-export-actions" role="group" aria-label="Export filtered home service history">' + [["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => '<button type="button" class="system-log-export-button" data-appointment-history-export="' + format + '" ' + (state.appointmentHistoryExportBusy || !rows.length ? "disabled" : "") + ' aria-busy="' + (state.appointmentHistoryExportBusy === format) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>' + (state.appointmentHistoryExportBusy === format ? "Saving..." : "Export to " + label) + '</span></button>').join("") + '</div>' : "";
+  const view = ["mobile"].includes(state.appointmentView)
+    ? state.appointmentView
+    : "all";
+  const scopedAppointments = data.appointments.filter((appointment) =>
+    appointmentSourceMatchesView(appointment, view),
+  );
+  const ongoingAppointments = scopedAppointments.filter(
+    (appointment) => !isAppointmentHistoryEntry(appointment),
+  );
+  const historyAppointments = scopedAppointments.filter(isAppointmentHistoryEntry);
+  const appointmentNotice = Number(state.firestoreAppointmentNotice || 0)
+    ? `<button class="appointment-live-indicator" data-clear-appointment-notice><i class="fa-solid fa-bell"></i> New Appointment Received (${Number(state.firestoreAppointmentNotice || 0)})</button>`
+    : "";
+  const dateInputs =
+    state.appointmentDateMode === "custom_date"
+      ? `<div class="appointment-filter-field"><label for="appointmentDateFrom">Appointment date</label><input id="appointmentDateFrom" type="date" data-appointment-filter="dateFrom" value="${esc(state.appointmentDateFrom)}"></div>`
+      : state.appointmentDateMode === "custom_range"
+        ? `<div class="appointment-filter-field"><label for="appointmentDateFrom">From date</label><input id="appointmentDateFrom" type="date" data-appointment-filter="dateFrom" value="${esc(state.appointmentDateFrom)}"></div><div class="appointment-filter-field"><label for="appointmentDateTo">To date</label><input id="appointmentDateTo" type="date" data-appointment-filter="dateTo" value="${esc(state.appointmentDateTo)}"></div>`
+        : "";
+  const rowsMarkup = rows.length
+    ? rows
+        .map((appointment) => {
+          const source = bookingSourceForAppointment(appointment);
+          const accountLabel =
+            appointment.patientNo ||
+            appointment.patientUserId ||
+            "No account ID";
+          return `<tr>
+            <td><div class="cell-title"><div class="avatar small">${initials(appointment.patientName)}</div><div><strong>${esc(appointment.patientName)}</strong><small>${esc(accountLabel)}</small></div></div></td>
+            <td><strong>${esc(appointmentServiceName(appointment))}</strong><small>${esc(appointment.ref || appointment.appointmentNumber || appointment.id)}</small></td>
+            <td>${appointment.date ? fmtDate(appointment.date) : "Not scheduled"}</td>
+            <td>${esc(appointmentTimeSlotLabel(appointment))}</td>
+            
+            <td>${appointmentStatusBadge(appointment)}</td>
+            <td class="appointment-actions-cell"><div class="actions appointment-actions"><button class="btn btn-secondary btn-sm appointment-view-button" data-appointment-view="${esc(appointment.id)}" data-appointment-read-only="${appointmentListView === "history"}">${appointmentListView === "history" ? "View" : "Manage"}</button></div></td>
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="6"><div class="empty"><i class="fa-regular fa-calendar-xmark"></i>${appointmentListView === "history" ? "No completed, expired, or cancelled appointments found." : "No active appointments found."}</div></td></tr>`;
+
+  return `<div class="appointments-page">
+    ${exportActions}
+    ${appointmentNotice ? `<div class="appointment-head-actions appointment-notice-row">${appointmentNotice}</div>` : ""}
+    <div class="tabs appointment-list-tabs"><button class="tab-btn ${appointmentListView === "ongoing" ? "active" : ""}" data-appointment-list-view="ongoing">Ongoing Appointments (${ongoingAppointments.length})</button><button class="tab-btn ${appointmentListView === "history" ? "active" : ""}" data-appointment-list-view="history">Home Service History (${historyAppointments.length})</button></div>
+    <div class="toolbar appointment-toolbar home-service-toolbar">
+      <div class="appointment-filter-field appointment-search-field"><label for="homeAppointmentSearch">Search appointments</label><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input id="homeAppointmentSearch" data-search placeholder="Search patient, appointment ID or service..." value="${esc(state.search)}" /></div></div>
+      <div class="appointment-filter-field"><label for="homeAppointmentDateFilter">Date</label><select id="homeAppointmentDateFilter" data-appointment-filter="dateMode"><option value="all">All dates</option>${[
+        ["today", "Today"],
+        ["tomorrow", "Tomorrow"],
+        ["this_week", "This Week"],
+        ["custom_date", "Custom Date"],
+        ["custom_range", "Custom Date Range"],
+      ]
+        .map(([id, label]) => `<option value="${id}" ${state.appointmentDateMode === id ? "selected" : ""}>${label}</option>`)
+        .join("")}</select></div>
+      ${dateInputs}
+      <div class="appointment-filter-field"><label for="homeAppointmentStatusFilter">Status</label><select id="homeAppointmentStatusFilter" data-appointment-filter="status"><option value="all">All statuses</option>${statuses.map((status) => `<option value="${status}" ${state.appointmentStatusFilter === status ? "selected" : ""}>${["scheduled", "checked_in"].includes(status) ? "Approved" : cap(status.replaceAll("_", " "))}</option>`).join("")}</select></div>
+      <div class="appointment-filter-field"><label for="homeAppointmentServiceFilter">Home-service offer</label><select id="homeAppointmentServiceFilter" data-appointment-filter="service"><option value="all">All services</option>${services.map((service) => `<option value="${esc(service)}" ${state.appointmentServiceFilter === service ? "selected" : ""}>${esc(service)}</option>`).join("")}</select></div>
+    </div>
+    <article class="card table-card appointments-table home-service-appointments-table"><div class="table-scroll" tabindex="0" role="region" aria-label="Home-service appointments, scroll to see more appointments"><table><thead><tr><th>Patient Name</th><th>Service / Appointment ID</th><th>Appointment Date</th><th>Time Slot</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rowsMarkup}</tbody></table></div></article>
+  </div>`;
+}
+
+async function changePatientAccountAccess(userId, mode) {
+  const patient = data.patients.find(item => item.userId === userId);
+  if (!patient || !userId || !["enable", "disable"].includes(mode)) {
+    closeModal();
+    return toast("Patient account was not found. Refresh and try again.", "error");
+  }
+  if (state.role !== "admin" || !state.firebase?.idToken || !window.AlphaFirebase?.updatePatientAccountAccess) {
+    closeModal();
+    return toast("Administrator access is required to change a patient account.", "error");
+  }
+  const pending = state.patientAccessPending ||= new Map();
+  if (pending.has(userId)) return false;
+  const enabled = mode === "enable";
+  const owner = state.firebase.uid, generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0) && state.role === "admin";
+  const renderDirectory = () => {
+    if (state.page !== "patients") return;
+    const previous = document.querySelector(".patients-scroll");
+    const position = previous ? { top: previous.scrollTop, left: previous.scrollLeft } : null;
+    renderWorkspacePageInPlace();
+    const current = document.querySelector(".patients-scroll");
+    if (current && position) {
+      current.scrollTop = position.top;
+      current.scrollLeft = position.left;
+    }
+  };
+  const controller = new AbortController(), operation = { mode, owner };
+  pending.set(userId, operation);
+  state.patientAccessRevision = (state.patientAccessRevision || 0) + 1;
+  closeModal();
+  renderDirectory();
+  setSyncStatus("saving", enabled ? "Enabling account" : "Disabling account");
+  let timer;
+  const timeoutError = Object.assign(new Error("The account update could not be confirmed in time. Checking the latest status; do not assume the account changed yet."), { code: "PATIENT_ACCESS_TIMEOUT" });
+  try {
+    const result = await Promise.race([
+      (async () => {
+        // Existing sessions are already verified by the backend on every request.
+        // Refresh an expiring session, without forcing another custom-token exchange.
+        const ready = await ensureFirebaseSession();
+        if (!isCurrent() || controller.signal.aborted) return null;
+        if (!ready) throw new Error("Your session expired. Please sign in again.");
+        return AlphaFirebase.updatePatientAccountAccess(state.firebase.idToken, userId, enabled, { signal: controller.signal });
+      })(),
+      new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(timeoutError); }, 25_000); }),
+    ]);
+    if (!isCurrent()) return false;
+    if (result?.ok !== true || result.account?.userId !== userId || result.account?.disabled !== !enabled) {
+      throw new Error("The server did not confirm the account update. Checking the latest status.");
+    }
+    // Live updates can replace the original row while the request is running.
+    const current = data.patients.find(item => item.userId === userId);
+    if (current) {
+      current.accessStatus = result.account.disabled ? "disabled" : "active";
+      current.status = current.accessStatus;
+    }
+    save({ sync: false });
+    setSyncStatus("live", "Account access updated");
+    toast(`${patient.name}'s account is now ${enabled ? "enabled" : "disabled"}.`);
+    return true;
+  } catch (error) {
+    if (!isCurrent()) return false;
+    setSyncStatus("error", "Checking account status");
+    toast(AlphaFirebase.friendlyError(error), "error");
+    return false;
+  } finally {
+    clearTimeout(timer);
+    if (pending.get(userId) === operation) pending.delete(userId);
+    if (isCurrent()) {
+      state.patientAccessRevision = (state.patientAccessRevision || 0) + 1;
+      state.pendingRemoteData = null;
+      AlphaFirebase.invalidateClinicData?.(["users", "patientProfiles", "auditLogs"]);
+      state.liveChangePending = true;
+      renderDirectory();
+      scheduleRealtimePoll(250);
+    }
+  }
+}
+
+function renderPatients() {
+  const rows = data.patients.filter(
+    (p) =>
+      (state.filter === "all" || p.status === state.filter) &&
+      `${p.name} ${p.id} ${p.email}`
+        .toLowerCase()
+        .includes(state.search.toLowerCase()),
+  );
+  return `<div class="section-head" style="margin-top:0"><div><h2>Patient Account Directory</h2></div></div><div class="toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search value="${state.search}"></div><div class="tabs">${["all", "active", "inactive"].map((x) => `<button class="tab-btn ${state.filter === x ? "active" : ""}" data-filter="${x}">${cap(x)}</button>`).join("")}</div></div><article class="card table-card"><div class="table-scroll"><table><thead><tr><th>Patient ID</th><th>Full Name</th><th>Email</th><th>Contact</th><th>Last Appointment</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows.map((p) => `<tr><td><strong>${p.id}</strong></td><td><div class="cell-title"><div class="avatar small">${initials(p.name)}</div><strong>${p.name}</strong></div></td><td>${p.email}</td><td>${p.contact}</td><td>${fmtDate(p.last)}</td><td>${statusBadge(p.status)}</td><td><button class="btn btn-ghost btn-sm" data-patient-profile="${p.id}"><i class="fa-solid fa-eye"></i> View</button></td></tr>`).join("")}</tbody></table></div></article>`;
+}
+
+function resolveSystemLogActor(log = {}) {
+  const action = normalizeSystemLogAction(log);
+  const actorId = String(
+    log.actorId || log.userId || log.performedById || log.patientId || "",
+  ).trim();
+  const cachedActor =
+    data.staff.find((staff) => staff.userId === actorId) ||
+    data.patients.find((patient) => patient.userId === actorId) ||
+    (state.firebase?.uid === actorId ? activeProfile() : null) ||
+    {};
+  const actorRole = String(
+    log.actorRole ||
+      log.role ||
+      log.performedByRole ||
+      (action.startsWith("patient_") ? "patient" : "") ||
+      cachedActor.accountRole ||
+      cachedActor.role ||
+      (actorId ? "user" : "system"),
+  ).toLowerCase();
+  const fallbackNames = {
+    admin: "Clinic Administrator",
+    doctor: "Clinic Doctor",
+    nurse: "Clinic Nurse",
+    patient: "Patient",
+    staff: "Clinic Staff",
+    system: "Alphastar System",
+  };
+  const actorName =
+    (log.actorName !== "Patient" ? log.actorName : "") ||
+    log.userName ||
+    log.performedByName ||
+    cachedActor.name ||
+    log.patientName ||
+    fallbackNames[actorRole] ||
+    (actorId ? "Clinic Account" : "Alphastar System");
+  const actorEmail =
+    log.actorEmail ||
+    log.userEmail ||
+    log.performedByEmail ||
+    cachedActor.email ||
+    "";
+
+  return {
+    ...log,
+    action,
+    actionLabel: systemLogActionLabel(log.auditVersion === 1 ? action : log.actionLabel || action),
+    actorEmail,
+    actorId,
+    actorName,
+    actorRole,
+    createdAt: normalizeSystemLogDate(log.createdAt || log.timestamp),
+    role: actorRole,
+    source: normalizeSystemLogSource(log.source || log.details?.source),
+    status: String(log.status || "success").toLowerCase(),
+    summary: log.summary || `${actorName} - ${systemLogActionLabel(action)}`,
+    targetId: log.targetId || log.appointmentId || actorId || "",
+    targetCollection: log.targetCollection || log.targetType || "",
+    type: log.type || action,
+    userEmail: log.userEmail || actorEmail,
+    userId: log.userId || actorId,
+    userName: log.userName || actorName,
+  };
+}
+
+function normalizeSystemLogAction(log = {}) {
+  return String(log.action || log.type || "system_event")
+    .trim()
+    .toLowerCase()
+    .replace(/[.\s-]+/g, "_");
+}
+
+function systemLogActionLabel(action = "") {
+  const normalized = String(action || "system_event")
+    .trim()
+    .toLowerCase()
+    .replace(/[.\s-]+/g, "_");
+  const labels = {
+    account_updated: "Account Updated",
+    appointment_cancelled: "Appointment Cancelled",
+    appointment_checked_in: "Patient Checked In",
+    appointment_completed: "Appointment Completed",
+    appointment_created: "Appointment Created",
+    appointment_in_progress: "Service Started",
+    appointment_rescheduled: "Appointment Rescheduled",
+    patient_account_created: "Patient Account Created",
+    patient_record_created: "Patient Record Created",
+    patient_record_updated: "Patient Record Updated",
+    patient_profile_updated: "Patient Profile Updated",
+    patient_login: "Patient Sign-in Verified",
+    patient_logout: "Patient Sign-out Requested",
+    patient_authenticator_enabled: "Authenticator Enabled",
+    patient_authenticator_disabled: "Authenticator Disabled",
+    patient_pin_created: "Account PIN Created",
+    patient_pin_verified: "Account PIN Verified",
+    patient_pin_failed: "Account PIN Check Failed",
+    patient_pin_changed: "Account PIN Changed",
+    patient_pin_reset: "Account PIN Reset",
+    patient_password_changed: "Password Changed",
+    patient_password_reset: "Password Reset",
+    patient_medical_record_submitted: "SMPE Submitted",
+    patient_medical_record_updated: "SMPE Updated",
+    smpe_submitted: "SMPE Submitted",
+    smpe_updated: "SMPE Updated",
+    smpe_approved: "SMPE Approved",
+    medical_record_created: "Medical Record Created",
+    staff_profile_updated: "Staff Profile Updated",
+    service_started: "Service Started",
+  };
+  return labels[normalized] || cap(normalized || "system_event");
+}
+
+function systemLogActionIcon(action = "") {
+  const normalized = String(action || "system_event")
+    .trim()
+    .toLowerCase()
+    .replace(/[.\s-]+/g, "_");
+  if (normalized.includes("login")) return "fa-right-to-bracket";
+  if (normalized.includes("logout")) return "fa-right-from-bracket";
+  if (normalized.includes("appointment") || normalized.includes("schedule")) {
+    return "fa-calendar-check";
+  }
+  if (normalized.includes("profile")) return "fa-user-pen";
+  if (normalized.includes("account")) return "fa-user-gear";
+  if (normalized.includes("service")) return "fa-stethoscope";
+  return "fa-shield-halved";
+}
+
+function normalizeSystemLogSource(source = "") {
+  const normalized = String(source || "desktop")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (["mobile", "mobile_app", "patient_app"].includes(normalized)) return "mobile";
+  if (["website", "web", "public_web"].includes(normalized)) return "website";
+  if (["desktop", "staff", "clinic", "admin"].includes(normalized)) return "desktop";
+  return normalized || "desktop";
+}
+
+function normalizeSystemLogDate(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return new Date(value).toISOString();
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value?.toDate === "function") return value.toDate().toISOString();
+  if (typeof value?.seconds === "number") {
+    return new Date(value.seconds * 1000).toISOString();
+  }
+  return String(value || "");
+}
+
+function systemLogSourceBadge(source = "") {
+  const normalized = normalizeSystemLogSource(source);
+  const configs = {
+    desktop: {
+      badge: "source-desktop",
+      icon: "",
+      label: "Desktop",
+    },
+    mobile: {
+      badge: "source-mobile",
+      icon: "",
+      label: "Mobile",
+    },
+    website: {
+      badge: "source-website",
+      icon: "fa-globe",
+      label: "Website",
+    },
+  };
+  const config = configs[normalized] || {
+    badge: "source-unknown",
+    icon: "fa-circle-question",
+    label: cap(normalized || "unknown"),
+  };
+  return `<span class="source-badge ${config.badge}">${config.icon ? `<i class="fa-solid ${config.icon}"></i>` : ""}${esc(config.label)}</span>`;
+}
+
+function systemLogSummaryText(log = {}) {
+  const label = String(log.actionLabel || "").trim();
+  let summary = String(log.summary || "System activity recorded.")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (label && summary.toLowerCase().startsWith(label.toLowerCase())) {
+    summary = summary.slice(label.length).replace(/^[-:–\s]+/, "").trim();
+  }
+
+  if (normalizeSystemLogAction(log) === "staff_profile_updated") {
+    summary = summary.replace(
+      /^Staff member\s+[A-Za-z0-9_-]+\s+updated profile fields:\s*/i,
+      "Updated profile fields: ",
+    );
+  }
+
+  return summary || "System activity recorded.";
+}
+
+function systemLogMatchesAction(log = {}, filter = "all") {
+  if (filter === "all") return true;
+  const action = normalizeSystemLogAction(log);
+  const label = String(log.actionLabel || "").toLowerCase();
+  if (filter === "registration") return action === "patient_account_created";
+  if (filter === "authentication") return /login|logout|patient_pin_verified|patient_pin_failed/.test(action);
+  if (filter === "security") return /^patient_(authenticator_(enabled|disabled)|pin_(created|changed|reset)|password_(changed|reset))$/.test(action);
+  if (filter === "medical_records") return /smpe|medical_record/.test(action);
+  if (filter === "login") return action.includes("login") && !action.includes("logout");
+  if (filter === "logout") return action.includes("logout");
+  if (filter === "service_started") {
+    return action === "service_started" || action === "appointment_in_progress";
+  }
+  if (filter === "account_updated") {
+    return action.includes("account") || action.includes("updated") || label.includes("account");
+  }
+  return action === filter;
+}
+
+function systemLogDateKey(log = {}) {
+  const createdAt = normalizeSystemLogDate(log.createdAt);
+  const parsed = new Date(createdAt);
+  return Number.isNaN(parsed.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(parsed);
+}
+
+function systemLogDetailValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "object") {
+    return `<code>${esc(JSON.stringify(value))}</code>`;
+  }
+  return esc(value);
+}
+
+function systemLogDetailsDialog(id) {
+  const log = data.auditLogs.map(resolveSystemLogActor).find(
+    (item) => String(item.id || "") === String(id || ""),
+  );
+  if (!log) {
+    toast("System log was not found.", "error");
+    return;
+  }
+  const details =
+    log.details && typeof log.details === "object" && !Array.isArray(log.details)
+      ? log.details
+      : {};
+  const detailRows = Object.entries(details)
+    .filter(([key]) => !/password|pin|token|otp|code|secret|credential/i.test(key))
+    .map(([key, value]) => infoRow(({ authProvider: "Sign-in Method", verification: "Verification",
+      medicalRecordId: "Medical Record Number", revision: "Revision", reason: "Reason" })[key] || cap(key), systemLogDetailValue(value)))
+    .join("");
+
+  const appointment = (data.appointments || []).find((row) =>
+    [row.id, row.ref, row.appointmentNumber].filter(Boolean).some((value) =>
+      [log.appointmentId, log.targetId].filter(Boolean).includes(value)));
+  const account = [...(data.patients || []), ...(data.staff || [])].find((row) =>
+    [row.userId, row.id].filter(Boolean).includes(log.actorId));
+  const appointmentNumber = appointment?.appointmentNumber || appointment?.ref || details.appointmentNumber || (/^APT-/i.test(String(log.targetId || "")) ? log.targetId : "") || "Not available";
+  const accountNumber = account?.patientNo || account?.accountId || account?.id || "Not available";
+  showModal({
+    title: "System Log Details",
+    className: "system-log-detail-modal",
+    wide: true,
+    body: `<div class="detail-grid">${infoBlock("Activity", [
+      ["Action", esc(log.actionLabel)],
+      ["Status", statusBadge(log.status)],
+      ["Source", systemLogSourceBadge(log.source)],
+      ["Date and Time", esc(fmtDateTime(log.createdAt))],
+    ])}${infoBlock("User", [
+      ["Name", esc(log.actorName)],
+      ["Email", esc(log.actorEmail || "—")],
+      ["Role", esc(cap(log.actorRole || "user"))],
+      ["Account Number", esc(accountNumber)],
+    ])}${infoBlock("Target", [
+      ["Target Collection", esc(log.targetCollection || "—")],
+      ["Target ID", esc(log.targetId || "—")],
+      ["Appointment Number", esc(appointmentNumber)],
+      ["Patient", esc(log.patientName || log.userName || (log.actorRole === "patient" ? log.actorName : "") || "—")],
+    ])}<div class="info-block"><h4>Details</h4><div class="info-list">${infoRow("Summary", esc(log.summary || "System activity recorded."))}${detailRows}</div></div></div>`,
+    footer: `<button class="btn" data-close-modal>Done</button>`,
+  });
+}
+
+function filteredSystemLogs(logs = (data.auditLogs || []).map(resolveSystemLogActor).sort(
+    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
+  ), { ignoreDate = false } = {}) {
+  const roleFilter = state.systemLogRoleFilter || "all";
+  const actionFilter = state.systemLogActionFilter || "all";
+  const sourceFilter = ["mobile", "desktop"].includes(state.systemLogSourceFilter) ? state.systemLogSourceFilter : "all";
+  const dateFilter = ignoreDate ? "" : state.systemLogDateFilter || "";
+  return logs.filter((log) => {
+    const matchesRole = roleFilter === "all" || log.actorRole === roleFilter;
+    const matchesAction = systemLogMatchesAction(log, actionFilter);
+    const matchesSource = sourceFilter === "all" || log.source === sourceFilter;
+    const matchesDate = !dateFilter || systemLogDateKey(log) === dateFilter;
+    const searchable = [
+      log.actorName,
+      log.actorEmail,
+      log.summary,
+      log.targetId,
+      log.source,
+      log.type,
+      log.action,
+      log.actionLabel,
+      log.actorRole,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return (
+      matchesRole &&
+      matchesAction &&
+      matchesSource &&
+      matchesDate &&
+      searchable.includes(String(state.search || "").toLowerCase())
+    );
+  });
+}
+
+function applySystemLogDateFilter(input) {
+  if (state.page !== "logs" || state.role !== "admin" || !input?.isConnected) return false;
+  const body = document.querySelector("#pageContent .system-logs-table tbody");
+  if (!body) return false;
+  const value = input.value || "";
+  if (!input.validity.valid || value && !AlphaHistoryActivity.validDay(value)) {
+    input.setAttribute("aria-invalid", "true");
+    return false;
+  }
+  input.removeAttribute("aria-invalid");
+  if ((state.systemLogDateFilter || "") === value) return true;
+  state.systemLogDateFilter = value;
+  // Keep the native calendar and year segment alive during manual entry.
+  const next = document.createElement("template");
+  next.innerHTML = renderSystemLogs();
+  body.replaceWith(next.content.querySelector(".system-logs-table tbody"));
+  syncSystemLogExportControls();
+  return true;
+}
+
+function systemLogExportPayload(format) {
+  return { format,
+    filters: { search: String(state.search || ""), role: state.systemLogRoleFilter || "all", action: state.systemLogActionFilter || "all", source: ["mobile", "desktop"].includes(state.systemLogSourceFilter) ? state.systemLogSourceFilter : "all", date: state.systemLogDateFilter || "" },
+    rows: filteredSystemLogs().map(log => ({ id: String(log.id || ""), actorName: String(log.actorName || ""), actorEmail: String(log.actorEmail || ""), actorRole: String(log.actorRole || "user"),
+      actionLabel: String(log.actionLabel || "System activity"), summary: systemLogSummaryText(log), source: String(log.source || "desktop"), status: String(log.status || "success"), createdAt: String(log.createdAt || "") })),
+  };
+}
+
+function syncSystemLogExportControls() {
+  const busy = state.systemLogExportBusy;
+  const hasRows = state.role === "admin" && filteredSystemLogs().length > 0;
+  document.querySelectorAll("[data-system-log-export]").forEach(button => {
+    button.disabled = Boolean(busy) || !hasRows;
+    button.setAttribute("aria-busy", String(busy === button.dataset.systemLogExport));
+    button.querySelector("span").textContent = busy === button.dataset.systemLogExport ? "Saving..." : button.dataset.systemLogExport === "xlsx" ? "Export to Excel" : "Export to PDF";
+  });
+}
+
+async function downloadSystemLogs(format) {
+  if (state.role !== "admin" || state.page !== "logs" || !["xlsx", "pdf"].includes(format) || state.systemLogExportBusy) return false;
+  const payload = systemLogExportPayload(format), owner = state.firebase?.uid;
+  if (!payload.rows.length) { toast("No matching system logs to export.", "error"); return false; }
+  if (!window.desktopBridge?.downloadSystemLogs) { toast("Log exports are available in Alphastar Desktop. Restart the app to load this update.", "error"); return false; }
+  state.systemLogExportBusy = format;
+  const operation = {};
+  state.systemLogExportOperation = operation;
+  syncSystemLogExportControls();
+  try {
+    const result = await window.desktopBridge.downloadSystemLogs(payload);
+    if (state.firebase?.uid !== owner) return false;
+    if (result?.canceled) return false;
+    if (!result?.ok) throw new Error(result?.error || "The system logs could not be saved.");
+    toast(`${format === "xlsx" ? "Excel" : "PDF"} saved: ${result.filename}`);
+    return true;
+  } catch (error) {
+    if (state.firebase?.uid === owner) toast(error.message || "The system logs could not be saved. Please try again.", "error");
+    return false;
+  } finally {
+    if (state.systemLogExportOperation === operation) {
+      state.systemLogExportBusy = ""; delete state.systemLogExportOperation;
+      syncSystemLogExportControls();
+    }
+  }
+}
+
+function renderSystemLogs() {
+  if (state.role !== "admin") {
+    return `<article class="card"><div class="empty"><i class="fa-solid fa-lock"></i>System logs are visible to administrators only.</div></article>`;
+  }
+  if (!["all", "mobile", "desktop"].includes(state.systemLogSourceFilter)) state.systemLogSourceFilter = "all";
+  const logs = (data.auditLogs || []).map(resolveSystemLogActor).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  const rows = filteredSystemLogs(logs);
+  const roleFilter = state.systemLogRoleFilter || "all", actionFilter = state.systemLogActionFilter || "all", sourceFilter = state.systemLogSourceFilter || "all", dateFilter = state.systemLogDateFilter || "";
+  const exportDisabled = state.systemLogExportBusy || !rows.length ? "disabled" : "";
+  const exportActions = `<div class="system-logs-export-actions" role="group" aria-label="Export filtered system logs">${[["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => `<button type="button" class="system-log-export-button" data-system-log-export="${format}" ${exportDisabled} aria-busy="${state.systemLogExportBusy === format}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>${state.systemLogExportBusy === format ? "Saving..." : `Export to ${label}`}</span></button>`).join("")}</div>`;
+  const logToday = systemLogDateKey({ createdAt: new Date().toISOString() });
+  const todayLogs = logs.filter(
+    (log) =>
+      systemLogDateKey(log) === logToday,
+  ).length;
+  const patientLogins = logs.filter((log) => log.action === "patient_login").length;
+  const appointmentLogs = logs.filter((log) =>
+    String(log.action || "").startsWith("appointment_"),
+  ).length;
+  const mobileLogs = logs.filter((log) => log.source === "mobile").length;
+  const actionOptions = [
+    ["all", "All Actions"],
+    ["registration", "Patient Registration"],
+    ["authentication", "Authentication / PIN Checks"],
+    ["security", "Security Changes"],
+    ["medical_records", "SMPE / Medical Records"],
+    ["login", "Login"],
+    ["logout", "Logout"],
+    ["appointment_created", "Appointment Created"],
+    ["appointment_rescheduled", "Appointment Rescheduled"],
+    ["appointment_cancelled", "Appointment Cancelled"],
+    ["appointment_checked_in", "Patient Checked In"],
+    ["service_started", "Service Started"],
+    ["appointment_completed", "Appointment Completed"],
+    ["account_updated", "Account Updated"],
+  ];
+  const roleOptions = ["all", "patient", "staff", "nurse", "doctor", "admin"];
+  const sourceOptions = ["all", "mobile", "desktop"];
+
+  const body = rows.length
+    ? rows
+        .map(
+          (log) => {
+            const summary = systemLogSummaryText(log);
+            return `<tr class="system-log-row"><td class="system-log-user-cell"><div class="cell-title system-log-user"><div class="avatar small">${initials(log.actorName)}</div><div><strong>${esc(log.actorName)}</strong><small>${esc(log.actorEmail || "No email saved")}</small></div></div></td><td class="system-log-role-cell">${statusBadge(log.actorRole || "user")}</td><td class="system-log-action-cell"><div class="system-log-action"><div class="system-log-action-head"><strong>${esc(log.actionLabel)}</strong></div><small>${esc(summary)}</small></div></td><td class="system-log-source-cell">${systemLogSourceBadge(log.source)}</td><td class="system-log-status-cell">${statusBadge(log.status || "success")}</td><td class="system-log-date-cell"><strong>${fmtDateTime(log.createdAt)}</strong></td><td class="system-log-details-cell"><button class="btn btn-ghost btn-sm" data-log-view="${esc(log.id || "")}"><i class="fa-solid fa-eye"></i> View</button></td></tr>`;
+          },
+        )
+        .join("")
+    : '<tr><td colspan="7"><div class="empty"><i class="fa-regular fa-clipboard"></i>No system logs found.</div></td></tr>';
+
+  return exportActions + `<div class="metrics-grid queue-stats">${queueMetric("fa-shield-halved", logs.length, "Total Logs", "#0f9f8f")}${queueMetric("fa-right-to-bracket", patientLogins, "Patient Logins", "#14b8a6")}${queueMetric("fa-calendar-check", appointmentLogs, "Appointment Activity", "#0b645a")}${queueMetric("fa-mobile-screen", mobileLogs, "Mobile Events", "#2563eb")}${queueMetric("fa-clock", todayLogs, "Logs Today", "#22c55e")}</div><div class="toolbar system-logs-toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search system logs" placeholder="Search system logs..." value="${esc(state.search)}"></div><select data-system-log-filter="role"><option value="all">All roles</option>${roleOptions.filter((role) => role !== "all").map((role) => `<option value="${role}" ${roleFilter === role ? "selected" : ""}>${cap(role)}</option>`).join("")}</select><select data-system-log-filter="action">${actionOptions.map(([value, label]) => `<option value="${value}" ${actionFilter === value ? "selected" : ""}>${label}</option>`).join("")}</select><select data-system-log-filter="source"><option value="all">All sources</option>${sourceOptions.filter((source) => source !== "all").map((source) => `<option value="${source}" ${sourceFilter === source ? "selected" : ""}>${cap(source)}</option>`).join("")}</select><input data-system-log-filter="date" type="date" aria-label="Activity date (Asia/Manila)" title="Activity date (Asia/Manila)" min="0001-01-01" max="9999-12-31" value="${esc(dateFilter)}" style="width:auto"></div><article class="card table-card system-logs-card"><div class="table-scroll"><table class="system-logs-table"><colgroup><col class="log-user-col"><col class="log-role-col"><col class="log-action-col"><col class="log-source-col"><col class="log-status-col"><col class="log-date-col"><col class="log-details-col"></colgroup><thead><tr><th>User</th><th>Role</th><th>Action</th><th>Source</th><th>Status</th><th>Date / Time</th><th>Details</th></tr></thead><tbody>${body}</tbody></table></div></article>`;
+}
+
+function renderInventory() {
+  if (state.subview === "form") return renderInventoryForm();
+  if (state.subview === "transactions") return renderTransactions();
+  const low = data.inventory.filter(
+    (i) => stockStatus(i) === "low_stock",
+  ).length;
+  const out = data.inventory.filter((i) => i.stock === 0).length;
+  const rows = data.inventory.filter(
+    (i) =>
+      (state.filter === "all" || stockStatus(i) === state.filter) &&
+      [i.name, i.generic, i.id, i.category, i.supplier, i.location].join(" ")
+        .toLowerCase()
+        .includes(state.search.toLowerCase()),
+  );
+  return `<div class="metrics-grid queue-stats inventory-metrics">${queueMetric("fa-boxes-stacked", data.inventory.length, "Total Items", "#2563eb")}${queueMetric("fa-circle-check", data.inventory.length - low - out, "In Stock", "#22c55e")}${queueMetric("fa-triangle-exclamation", low, "Low Stock", "#f59e0b")}${queueMetric("fa-circle-xmark", out, "Out of Stock", "#ef4444")}</div><div class="section-head"><div><h2>Medicine Stock</h2></div><div>${state.role === "admin" ? '<button class="btn" data-inventory-add><i class="fa-solid fa-plus"></i> Add Medicine</button> ' : ""}</div></div><div class="toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search value="${state.search}"></div><select data-filter-select><option value="all">All stock status</option>${["in_stock", "low_stock", "out_of_stock"].map((s) => `<option value="${s}" ${state.filter === s ? "selected" : ""}>${cap(s)}</option>`).join("")}</select></div><article class="card table-card"><div class="table-scroll"><table><thead><tr><th>Med ID</th><th>Medicine</th><th>Category</th><th>Stock</th><th>Unit</th><th>Reorder</th><th>Expiry</th><th>Supplier</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map((i) => `<tr><td><strong>${i.id}</strong></td><td><div class="cell-title"><div class="metric-icon"><i class="fa-solid fa-pills"></i></div><div><strong>${i.name}</strong><small>${i.generic}</small></div></div></td><td>${i.category}</td><td><span class="stock-number ${i.stock === 0 ? "text-danger" : i.stock <= i.reorder ? "text-warning" : "text-success"}">${i.stock}</span></td><td>${i.unit}</td><td>${i.reorder}</td><td class="${new Date(i.expiry) < new Date("2026-10-02") ? "expiry-warn" : ""}">${new Date(i.expiry) < new Date("2026-10-02") ? "⚠ " : ""}${fmtDate(i.expiry, { month: "short", day: "numeric", year: "2-digit" })}</td><td>${i.supplier}</td><td>${statusBadge(stockStatus(i))}</td><td><div class="actions">${inventoryActions(i)}</div></td></tr>`).join("")}</tbody></table></div></article>`;
+}
+function inventoryActions(i) {
+  return `<button type="button" class="btn btn-secondary btn-sm inventory-manage-button" data-inventory-view="${esc(i.id)}" aria-label="Manage ${esc(i.name)}">Manage</button>`;
+}
+function inventoryCalculatorButton() {
+  return '<button type="button" class="btn btn-secondary" data-inventory-calculator>Calculator</button>';
+}
+function openInventoryCalculator() {
+  const owner = state.firebase?.uid;
+  const canUse = () => Boolean(owner) && state.firebase?.uid === owner && state.screen === "app" && state.page === "inventory" && state.role === "admin" && state.subview === "form" && !state.selectedId && Boolean(document.querySelector("#inventoryForm"));
+  if (!canUse()) return false;
+  return window.AlphaInventoryCalculator?.open({
+    canUse,
+  });
+}
+function renderInventoryForm() {
+  const i = data.inventory.find((x) => x.id === state.selectedId) || {};
+  return `<div class="section-head inventory-section-head" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list>Back</button><h2 style="margin-top:15px">${i.id ? "Edit Medicine" : "Medicine"}</h2></div>${!i.id && state.role === "admin" ? '<div class="inventory-page-actions">' + inventoryCalculatorButton() + '</div>' : ""}</div>
+    <form id="inventoryForm" class="card"><div class="card-body" style="padding-top:22px">
+      ${i.sampleData === true ? '<p class="inventory-sample-note">Demo record: stock and expiry dates are fictional sample values, not physical clinic stock.</p>' : ""}
+      <div class="inventory-medicine-fields">
+        <div class="form-group account-floating-field"><input id="medicineName" name="name" placeholder=" " value="${esc(i.name || "")}" required><label for="medicineName">Medicine Name</label></div>
+        <div class="form-group account-floating-field"><input id="medicineGeneric" name="generic" placeholder=" " value="${esc(i.generic || "")}" required><label for="medicineGeneric">Generic Name</label></div>
+        <div class="form-group account-floating-field"><select id="medicineCategory" name="category">${["None", "Analgesic", "Antibiotic", "Antihistamine", "Bronchodilator", "Antidiabetic", "Antihypertensive", "Antacid"].map((x) => `<option ${(i.category || "None") === x ? "selected" : ""}>${x}</option>`).join("")}</select><label for="medicineCategory">Category</label></div>
+        <div class="form-group account-floating-field"><input id="medicineStock" name="stock" type="number" min="0" placeholder=" " value="${esc(i.stock ?? 0)}" required><label for="medicineStock">Current Stock</label></div>
+        <div class="form-group account-floating-field"><select id="medicineUnit" name="unit">${["Tablets", "Capsules", "Pieces", "Bottles", "Ampoules", "Vials"].map((x) => `<option ${i.unit === x ? "selected" : ""}>${x}</option>`).join("")}</select><label for="medicineUnit">Unit</label></div>
+        <div class="form-group account-floating-field"><input id="medicineReorder" name="reorder" type="number" min="0" placeholder=" " value="${esc(i.reorder ?? 20)}" required><label for="medicineReorder">Reorder Level</label></div>
+        <div class="form-group account-floating-field"><input id="medicineSupplier" name="supplier" placeholder=" " maxlength="160" value="${esc(i.supplier || "")}"><label for="medicineSupplier">Supplier</label></div>
+        <div class="form-group account-floating-field"><input id="medicineExpiry" name="expiry" type="date" placeholder=" " value="${esc(i.expiry || "")}" required><label for="medicineExpiry">Expiry Date</label></div>
+        <div class="form-group account-floating-field"><input id="medicineLocation" name="location" placeholder=" " maxlength="160" value="${esc(i.location || "")}"><label for="medicineLocation">Storage Location</label></div>
+      </div>
+      <div class="inventory-form-actions"><button type="button" class="btn btn-secondary" data-back-list>Cancel</button><button class="btn">Save Medicine</button></div>
+    </div></form>`;
+}
+function renderTransactions() {
+  return `<div class="section-head" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list><i class="fa-solid fa-arrow-left"></i> Inventory</button><h2 style="margin-top:15px">Transaction History</h2><p>Complete stock movement audit trail</p></div><button class="btn" data-print><i class="fa-solid fa-print"></i> Print Report</button></div><article class="card table-card"><div class="table-scroll"><table><thead><tr><th>Txn ID</th><th>Medicine</th><th>Type</th><th>Quantity</th><th>Date</th><th>Performed By</th><th>Remarks</th></tr></thead><tbody>${data.transactions.map((t) => `<tr><td><strong>${t.id}</strong></td><td>${t.medicine}</td><td>${statusBadge(t.type === "restock" ? "active" : t.type === "expired" ? "rejected" : "confirmed")}</td><td class="${t.quantity > 0 ? "text-success" : "text-danger"}"><strong>${t.quantity > 0 ? "+" : ""}${t.quantity}</strong></td><td>${t.date}</td><td>${t.by}</td><td>${t.remarks}</td></tr>`).join("")}</tbody></table></div></article>`;
+}
+
+function renderAccess() {
+  return profileView();
+}
+function profileView() {
+  const profile = activeProfile();
+  const roleTitle =
+    state.role === "admin"
+      ? "Administrator"
+      : clinicJobTitleForAccountType(clinicAccountTypeLabel(profile));
+  const roleCode = profile.accountId || "ID pending";
+  const avatar = `<div class="avatar" aria-label="${esc(profile.name || "Account")} initials">${esc(profileInitials(profile.name) || "?")}</div>`;
+  return `<div class="profile-layout profile-update-layout">
+    <form id="profileForm" class="card" autocomplete="off" data-save-mode="manual"><div class="card-body">
+      <section class="profile-section" data-profile-section="details" aria-labelledby="profileDetailsTitle">
+      <div class="profile-inline-identity" aria-label="Signed-in account">${avatar}<h3>${esc(profile.name)}</h3><p class="muted">${esc(roleTitle)} &middot; ${esc(roleCode)}</p></div>
+      <h3 id="profileDetailsTitle" class="profile-section-title">Personal Information</h3>
+      <div class="form-row">
+        <div class="form-group account-floating-field"><input id="profileName" name="name" placeholder=" " value="${esc(profile.name)}" required><label for="profileName">Full Name</label></div>
+        <div class="form-group account-floating-field"><input id="profileEmail" name="email" type="email" placeholder=" " value="${esc(profile.email)}" aria-describedby="profileEmailHelp" readonly required><label for="profileEmail">Email</label><small id="profileEmailHelp" class="muted">The sign-in email stays linked to this registered account.</small></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group account-floating-field"><input id="profileContact" name="contact" type="tel" placeholder=" " value="${esc(profile.contact)}" required><label for="profileContact">Contact</label></div>
+        <div class="form-group account-floating-field"><input id="profileAddress" name="address" placeholder=" " value="${esc(profile.address)}" required><label for="profileAddress">Address</label></div>
+      </div>
+      </section>
+      <section class="profile-section" data-profile-section="password" aria-labelledby="profilePasswordTitle">
+      <h2 class="account-security-title">Security Settings</h2>
+      <h3 id="profilePasswordTitle" class="profile-section-title">Change Password</h3>
+      <div class="form-row three">
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="profileCurrentPassword" name="currentPassword" type="password" placeholder=" " autocomplete="off" data-lpignore="true"><label for="profileCurrentPassword">Current Password</label><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div>
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="profileNewPassword" name="newPassword" type="password" placeholder=" " minlength="8" autocomplete="off" data-lpignore="true" aria-describedby="profilePasswordRules"><label for="profileNewPassword">New Password</label><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div>
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="profileConfirmPassword" name="confirmPassword" type="password" placeholder=" " minlength="8" autocomplete="off" data-lpignore="true"><label for="profileConfirmPassword">Confirm Password</label><button class="eye-btn" type="button" data-toggle-password aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div>
+      </div>
+      <ul id="profilePasswordRules" class="reset-password-rules profile-password-rules" aria-label="New password requirements">${desktopResetPasswordRules().map(rule => `<li data-profile-password-rule="${rule.id}" aria-label="${esc(rule.label)}: not met"><span class="reset-rule-dot" aria-hidden="true"></span><span>${esc(rule.label)}</span></li>`).join("")}</ul>
+      <div class="profile-section-actions profile-confirm-actions"><p class="profile-confirm-status" data-profile-confirm-status aria-live="polite"></p><button class="btn" type="button" data-profile-action="password" aria-label="Confirm password change" aria-pressed="false">Confirm</button></div>
+      </section>
+      <section class="profile-section" data-profile-section="pin" aria-labelledby="profilePinTitle">
+      <h3 id="profilePinTitle" class="profile-section-title">Account PIN</h3>
+      <div class="form-row three">
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="profileCurrentPin" name="currentPin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" placeholder=" "><label for="profileCurrentPin">Current PIN</label><button class="eye-btn" type="button" data-toggle-password data-toggle-label="PIN" aria-label="Show PIN" aria-pressed="false">${desktopResetIcon("eye")}</button></div></div>
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="profilePin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" placeholder=" "><label for="profilePin">Create PIN</label><button class="eye-btn" type="button" data-toggle-password data-toggle-label="PIN" aria-label="Show PIN" aria-pressed="false">${desktopResetIcon("eye")}</button></div></div>
+        <div class="form-group"><div class="input-wrap password-field account-floating-field"><input id="profileConfirmPin" name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" placeholder=" "><label for="profileConfirmPin">Confirm PIN</label><button class="eye-btn" type="button" data-toggle-password data-toggle-label="PIN" aria-label="Show PIN" aria-pressed="false">${desktopResetIcon("eye")}</button></div></div>
+      </div>
+      <div class="profile-section-actions profile-confirm-actions"><p class="profile-confirm-status" data-profile-confirm-status aria-live="polite"></p><button class="btn" type="button" data-profile-action="pin" aria-label="Confirm account PIN" aria-pressed="false">Confirm</button></div>
+      </section>
+      <div class="form-actions profile-save-actions"><button class="btn btn-secondary" type="button" data-profile-cancel>Cancel</button><button class="btn" type="submit" formnovalidate disabled aria-disabled="true" data-profile-save>Save Changes</button></div>
+    </div></form></div>`;
+}
+
+function initPage() {
+  if (document.querySelector("#serviceSlotScheduleForm")) {
+    const editor = bookingScheduleState();
+    if (!editor.loadedKey && !editor.loading && !editor.error) void loadBookingSchedule();
+  }
+  if (state.page === "access") updateClock();
+  if (state.page === "queue") {
+    document.querySelectorAll(".queue-table").forEach((table) => {
+      [...table.querySelectorAll("thead th")]
+        .find((heading) => heading.textContent.includes("Room / Department"))
+        ?.replaceChildren("Room");
+    });
+  }
+  restoreVisibleFormDrafts();
+}
+
+function destroyDashboardCharts() {
+  Object.values(state.chartMap || {}).forEach((chart) => chart?.destroy?.());
+  state.chartMap = {};
+  state.charts = [];
+}
+
+function updateClock() {
+  refreshBookingScheduleIfNeeded();
+  const now = new Date();
+  const value = now.toLocaleTimeString("en-PH", {
+    hour: "2-digit",
+    hour12: true,
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const showTopbarDateTime = false;
+  const topbarDateTime = document.querySelector(".topbar-datetime");
+  if (topbarDateTime) topbarDateTime.hidden = !showTopbarDateTime;
+  const top = document.querySelector("#liveClock");
+  if (top) top.textContent = showTopbarDateTime ? `TIME: ${value}` : "";
+  const topDate = document.querySelector("#liveDate");
+  if (topDate) {
+    topDate.textContent = showTopbarDateTime
+      ? `DATE: ${compactDateLabel(now)}`
+      : "";
+  }
+  const tvClock = document.querySelector("#tvClock");
+  if (tvClock) tvClock.textContent = `TIME: ${value}`;
+  if (tvClock) updateTvQueuePages();
+  const tvDate = document.querySelector("#tvDate");
+  if (tvDate) {
+    const dateValue = now.toLocaleDateString("en-PH", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const weekdayValue = now.toLocaleDateString("en-PH", {
+      weekday: "long",
+    });
+    tvDate.textContent = `${dateValue} · ${weekdayValue}`;
+  }
+  if (tvDate) {
+    const dateValue = now.toLocaleDateString("en-PH", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const weekdayValue = now.toLocaleDateString("en-PH", {
+      weekday: "long",
+    });
+    tvDate.textContent = `DATE: ${dateValue} - ${weekdayValue}`;
+  }
+  const big = document.querySelector("#bigClock");
+  if (big) big.textContent = value;
+  const date = document.querySelector("#bigDate");
+  if (date)
+    date.textContent = now.toLocaleDateString("en-PH", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+}
+setInterval(updateClock, 1000);
+setInterval(() => {
+  document.querySelectorAll("time[data-notification-timestamp]").forEach((node) => {
+    const notice = { createdAt: Number(node.dataset.notificationTimestamp) };
+    node.textContent = node.hasAttribute("data-notification-relative")
+      ? notificationRelativeTimeLabel(notice)
+      : notificationTimeLabel(notice);
+    node.title = notificationTimeLabel(notice);
+  });
+}, 15000);
+function guardDesktopActivity(event) {
+  // Also block synthetic events aimed at the retained, inert workspace.
+  if (state.screen === "pin-lock" && !event.target.closest?.("#desktopPinLockRoot")) {
+    event.preventDefault(); event.stopImmediatePropagation(); return;
+  }
+  if (state.screen !== "app" || !desktopIdleGuard.active) return;
+  if (!desktopIdleGuard.check()) {
+    event.preventDefault(); event.stopImmediatePropagation(); return;
+  }
+  if (event.isTrusted && !document.hidden) desktopIdleGuard.touch(state.firebase?.uid);
+}
+for (const name of ["pointerdown", "keydown", "input", "wheel", "click", "submit"]) {
+  document.addEventListener(name, guardDesktopActivity, { capture: true, passive: false });
+}
+window.addEventListener("focus", () => {
+  if (desktopIdleGuard.active) desktopIdleGuard.check();
+  if (state.screen === "password-reset") updateDesktopPasswordResetCountdown();
+});
+document.addEventListener("visibilitychange", () => {
+  if (desktopIdleGuard.active) desktopIdleGuard.check();
+  if (state.screen === "password-reset") updateDesktopPasswordResetCountdown();
+  if (state.screen !== "app" || !state.firebase?.idToken) return;
+  scheduleRealtimePoll(document.hidden ? REALTIME_SYNC_HIDDEN_MS : 500);
+});
+document.addEventListener("focusout", () => {
+  if (state.screen === "app" && state.pendingRemoteData) setTimeout(() => applyPendingRemoteData(), 0);
+});
+window.addEventListener("online", () => {
+  if (state.screen !== "app" || !state.firebase?.idToken) return;
+  AlphaFirebase.invalidateClinicData?.();
+  startRealtimeSync();
+  if (state.localChangesPending) void syncFirebaseData();
+});
+window.addEventListener("offline", () => {
+  if (state.screen !== "app") return;
+  stopRealtimeSync();
+  setSyncStatus("offline", "Offline - showing cached data");
+});
+window.addEventListener("beforeunload", persistVisibleFormDrafts);
+
+function showTvDisplayLegacy() {
+  const serving =
+    data.queue.find((q) => q.status === "in_consultation") || data.queue[0];
+  const next =
+    data.queue.find((q) => q.status === "called") ||
+    data.queue.find((q) => q.status === "waiting");
+  const waiting = data.queue.filter((q) => q.status === "waiting").slice(0, 7);
+  app.insertAdjacentHTML(
+    "beforeend",
+    `<section class="tv-display"><header class="tv-top"><div class="tv-brand"><div class="logo-mini"><i class="fa-solid fa-shield-heart"></i></div> ALPHA STAR CLINIC</div><div><time id="tvClock" class="live-clock" style="color:white"></time> &nbsp; <button class="btn btn-secondary btn-sm" data-exit-tv>Exit Display</button></div></header><div class="tv-grid"><article class="tv-panel"><div class="tv-label">NOW SERVING</div><div class="serving-circle">${serving.queueNo}</div><div class="serving-name"><h2>${serving.patientName}</h2><p>${serving.doctor}</p>${statusBadge("in_consultation")}</div></article><article class="tv-panel"><div class="tv-label">NEXT CALLED</div><div class="tv-next"><span>PLEASE GET READY</span><strong>${next?.queueNo || "—"}</strong><small>${next?.patientName || "No patient waiting"}</small></div><div class="tv-stats">${[
+      ["Waiting", queueCount("waiting")],
+      ["Completed", queueCount("completed")],
+      ["Called", queueCount("called")],
+      ["In Consult", queueCount("in_consultation")],
+    ]
+      .map(
+        ([l, v]) =>
+          `<div class="tv-stat"><strong>${v}</strong><span>${l}</span></div>`,
+      )
+      .join(
+        "",
+      )}</div><p style="margin:28px 0 0;text-align:center;color:#7eecb2"><i class="pulse" style="display:inline-block"></i>&nbsp; Queue is updating live</p></article><article class="tv-panel"><div class="tv-label">PATIENTS WAITING</div><div class="waiting-list">${waiting.map((q, i) => `<div class="waiting-item"><span class="mini-number">${i + 1}</span><div style="flex:1"><strong>${q.queueNo} · ${q.patientName}</strong><small style="display:block;color:#9db4ce">${q.doctor}</small></div>${statusBadge("waiting")}</div>`).join("")}</div></article></div><footer class="tv-ticker"><i class="fa-solid fa-bullhorn text-warning"></i> Please keep your queue number visible and proceed to the consultation room when called.</footer></section>`,
+  );
+}
+
+function filteredPatientAccounts(now = Date.now()) {
+  const inactiveAfterMs = 7 * 24 * 60 * 60 * 1000;
+  const directoryStatus = (patient) => {
+    if (patient.accessStatus === "disabled" || patient.status === "disabled") return "disabled";
+    const lastActivity = new Date(patient.lastActivityAt || "").getTime();
+    return Number.isFinite(lastActivity) && now - lastActivity >= inactiveAfterMs
+      ? "inactive"
+      : "active";
+  };
+  return data.patients
+    .filter(patient => !patient.clinicRecordId)
+    .map((patient) => ({ ...patient, directoryStatus: directoryStatus(patient) }))
+    .filter(
+      (patient) =>
+        ((state.filter || "all") === "all" || patient.directoryStatus === state.filter) &&
+        `${patient.name} ${patient.id} ${patient.email || ""} ${patient.contact || ""} ${patient.directoryStatus}`
+          .toLowerCase()
+          .includes(String(state.search || "").trim().toLowerCase()),
+    ).sort((left, right) => String(left.name || "").trim().localeCompare(String(right.name || "").trim(), "en", { sensitivity: "base", numeric: true }));
+}
+function patientAccountsExportPayload(format) {
+  return { format, filters: { search: String(state.search || "").trim(), status: state.filter || "all" },
+    rows: filteredPatientAccounts().map(patient => ({
+      patientId: String(patient.id || ""), fullName: String(patient.name || ""), email: String(patient.email || ""), contact: String(patient.contact || ""),
+      lastActivityAt: patient.lastActivityAt && Number.isFinite(new Date(patient.lastActivityAt).getTime()) ? new Date(patient.lastActivityAt).toISOString() : "",
+      status: patient.directoryStatus,
+    })) };
+}
+function syncPatientAccountsExportControls() {
+  const busy = state.patientAccountsExportBusy, allowed = state.role === "admin" && filteredPatientAccounts().length > 0;
+  document.querySelectorAll("[data-patient-accounts-export]").forEach(button => {
+    const format = button.dataset.patientAccountsExport;
+    button.disabled = Boolean(busy) || !allowed;
+    button.setAttribute("aria-busy", String(busy === format));
+    button.querySelector("span").textContent = busy === format ? "Saving..." : format === "xlsx" ? "Export to Excel" : "Export to PDF";
+  });
+}
+async function exportPatientAccounts(format) {
+  if (state.screen !== "app" || state.page !== "patients" || state.role !== "admin" || !["xlsx", "pdf"].includes(format) || state.patientAccountsExportBusy) return false;
+  const owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  if (!owner || !state.firebase?.idToken) { toast("Sign in as an administrator before exporting patient accounts.", "error"); return false; }
+  const payload = patientAccountsExportPayload(format);
+  if (!payload.rows.length) { toast("No matching patient accounts to export.", "error"); return false; }
+  if (!window.desktopBridge?.exportPatientAccounts) { toast("Restart Alphastar Desktop to load patient account exports.", "error"); return false; }
+  const isCurrent = () => state.screen === "app" && owner === state.firebase?.uid && generation === (state.syncGeneration || 0) && state.role === "admin";
+  const operation = {}; state.patientAccountsExportOperation = operation; state.patientAccountsExportBusy = format;
+  syncPatientAccountsExportControls();
+  try {
+    const result = await window.desktopBridge.exportPatientAccounts(payload);
+    if (!isCurrent() || result?.canceled) return false;
+    if (!result?.ok) throw Error(result?.error || "Patient accounts could not be saved.");
+    toast((format === "xlsx" ? "Excel" : "PDF") + " saved: " + result.filename); return true;
+  } catch (error) { if (isCurrent()) toast(error.message || "Patient accounts could not be saved.", "error"); return false; }
+  finally {
+    if (state.patientAccountsExportOperation === operation) { state.patientAccountsExportBusy = ""; delete state.patientAccountsExportOperation; syncPatientAccountsExportControls(); }
+  }
+}
+function renderPatients() {
+  const rows = filteredPatientAccounts();
+  const exportActions = state.role === "admin" ? '<div class="system-logs-export-actions patient-accounts-export-actions" role="group" aria-label="Export filtered patient accounts">' + [["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => '<button type="button" class="system-log-export-button" data-patient-accounts-export="' + format + '" ' + (state.patientAccountsExportBusy || !rows.length ? "disabled" : "") + ' aria-busy="' + (state.patientAccountsExportBusy === format) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>' + (state.patientAccountsExportBusy === format ? "Saving..." : "Export to " + label) + '</span></button>').join("") + '</div>' : "";
+  const body = rows.length
+    ? rows
+        .map(
+          (patient) => {
+            const enabling = patient.accessStatus === "disabled" || patient.status === "disabled";
+            const label = enabling ? "Enable" : "Disable";
+            const pending = state.patientAccessPending?.get(patient.userId);
+            const buttonLabel = pending ? pending.mode === "enable" ? "Enabling..." : "Disabling..." : label;
+            const activityDate = new Date(patient.lastActivityAt || "");
+            const activityLabel = Number.isFinite(activityDate.getTime()) ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" }).format(activityDate) : "Not recorded";
+            return `<tr><td><strong>${esc(patient.id)}</strong></td><td><div class="cell-title"><div class="avatar small">${initials(patient.name)}</div><strong>${esc(patient.name)}</strong></div></td><td>${esc(patient.email)}</td><td>${esc(patient.contact)}</td><td>${esc(activityLabel)}</td><td>${statusBadge(patient.directoryStatus)}</td><td><button class="btn btn-sm patient-access-action ${enabling ? "" : "btn-danger"}" data-patient-access="${esc(patient.userId)}" data-patient-access-mode="${enabling ? "enable" : "disable"}" aria-label="${label} ${esc(patient.name)} account" ${pending ? 'disabled aria-busy="true"' : ""}>${buttonLabel}</button></td></tr>`;
+          },
+        )
+        .join("")
+    : '<tr><td colspan="7"><div class="empty"><i class="fa-regular fa-folder-open"></i>No patient accounts yet.</div></td></tr>';
+
+  return `${exportActions}<div class="toolbar patient-accounts-toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search patient accounts" placeholder="Search by patient ID, name, email or contact..." value="${esc(state.search)}"></div><div class="tabs">${["all", "active", "inactive", "disabled"].map((x) => `<button class="tab-btn ${state.filter === x ? "active" : ""}" data-filter="${x}">${cap(x)}</button>`).join("")}</div></div><article class="card table-card"><div class="table-scroll patients-scroll" tabindex="0" role="region" aria-label="Patient accounts, scroll to see more patients"><table><thead><tr><th>Patient ID</th><th>Full Name</th><th>Email</th><th>Contact</th><th>Last Mobile Activity</th><th>Status</th><th>Action</th></tr></thead><tbody>${body}</tbody></table></div></article>`;
+}
+
+function renderInventory() {
+  if (state.subview === "form") return renderInventoryForm();
+  if (state.subview === "transactions") return renderTransactions();
+  const low = data.inventory.filter(
+    (i) => stockStatus(i) === "low_stock",
+  ).length;
+  const out = data.inventory.filter((i) => i.stock === 0).length;
+  const rows = data.inventory.filter(
+    (i) =>
+      (state.filter === "all" || stockStatus(i) === state.filter) &&
+      [i.name, i.generic, i.id, i.category, i.supplier, i.location].join(" ")
+        .toLowerCase()
+        .includes(state.search.toLowerCase()),
+  );
+  const body = rows.length
+    ? rows
+        .map(
+          (i) =>
+            `<tr><td class="inventory-id-cell" data-label="Medicine ID"><strong title="${esc(i.id)}">${esc(i.id)}</strong></td><td class="inventory-medicine-cell" data-label="Medicine"><div class="cell-title inventory-medicine-name"><div><strong title="${esc(i.name)}">${esc(i.name)}</strong><small title="${esc(i.generic)}">${esc(i.generic)}</small></div></div></td><td data-label="Category">${esc(i.category || "None")}</td><td data-label="Stock"><span class="stock-number ${i.stock === 0 ? "text-danger" : i.stock <= i.reorder ? "text-warning" : "text-success"}">${i.stock}</span></td><td data-label="Unit">${esc(i.unit)}</td><td data-label="Reorder">${i.reorder}</td><td data-label="Expiry">${fmtDate(i.expiry, { month: "short", day: "numeric", year: "2-digit" })}</td><td class="inventory-supplier-cell" data-label="Supplier"><span class="inventory-supplier-name" title="${esc(i.supplier || "Not recorded")}">${esc(i.supplier || "Not recorded")}</span></td><td class="inventory-location-cell" data-label="Storage Location"><span class="inventory-location-name" title="${esc(i.location || "Not recorded")}">${esc(i.location || "Not recorded")}</span></td><td class="inventory-status-cell" data-label="Status">${statusBadge(stockStatus(i))}</td><td class="inventory-actions-cell" data-label="Actions"><div class="actions">${inventoryActions(i)}</div></td></tr>`,
+        )
+        .join("")
+    : `<tr class="inventory-empty-row"><td colspan="11"><div class="empty"><i class="fa-solid fa-box-open"></i>${data.inventory.length ? "No medicines match your search or stock filter." : state.role === "admin" ? "No medicines yet. Use Add Medicine to start inventory." : "No medicines recorded."}</div></td></tr>`;
+
+  return `<div class="metrics-grid queue-stats inventory-metrics">${queueMetric("fa-boxes-stacked", data.inventory.length, "Total Items", "#2563eb")}${queueMetric("fa-circle-check", data.inventory.length - low - out, "In Stock", "#22c55e")}${queueMetric("fa-triangle-exclamation", low, "Low Stock", "#f59e0b")}${queueMetric("fa-circle-xmark", out, "Out of Stock", "#ef4444")}</div><div class="section-head inventory-section-head"><div><h2>Medicine Stock</h2></div><div class="inventory-page-actions">${state.role === "admin" ? '<button type="button" class="btn" data-inventory-add>Add Medicine</button>' : ""}</div></div><div class="toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search medicine inventory" placeholder="Search medicine ID, name, supplier or location..." value="${esc(state.search)}"></div><select data-filter-select aria-label="Stock status"><option value="all">All stock status</option>${["in_stock", "low_stock", "out_of_stock"].map((s) => `<option value="${s}" ${state.filter === s ? "selected" : ""}>${cap(s)}</option>`).join("")}</select></div><article class="card table-card inventory-table-card"><div class="table-scroll" role="region" aria-label="Medicine inventory"><table class="inventory-table"><thead><tr><th scope="col">Medicine ID</th><th scope="col">Medicine</th><th scope="col">Category</th><th scope="col">Stock</th><th scope="col">Unit</th><th scope="col">Reorder</th><th scope="col">Expiry</th><th scope="col">Supplier</th><th scope="col">Storage Location</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>${body}</tbody></table></div></article>`;
+}
+
+function renderTransactions() {
+  const body = data.transactions.length
+    ? data.transactions
+        .map(
+          (t) =>
+            `<tr><td><strong>${t.id}</strong></td><td>${esc(t.medicine || t.medicineName || "")}</td><td>${statusBadge(t.type === "restock" ? "active" : t.type === "expired" ? "rejected" : "confirmed")}</td><td class="${t.quantity > 0 ? "text-success" : "text-danger"}"><strong>${t.quantity > 0 ? "+" : ""}${t.quantity}</strong></td><td>${esc(t.date || t.createdAt || "")}</td><td>${esc(t.by || t.performedBy || "")}</td><td>${esc(t.remarks || "")}</td></tr>`,
+        )
+        .join("")
+    : '<tr><td colspan="7"><div class="empty"><i class="fa-regular fa-clock"></i>No inventory transactions yet.</div></td></tr>';
+
+  return `<div class="section-head" style="margin-top:0"><div><button class="btn btn-secondary btn-sm" data-back-list><i class="fa-solid fa-arrow-left"></i> Inventory</button><h2 style="margin-top:15px">Transaction History</h2><p>Complete stock movement audit trail</p></div><button class="btn" data-print><i class="fa-solid fa-print"></i> Print Report</button></div><article class="card table-card"><div class="table-scroll"><table><thead><tr><th>Txn ID</th><th>Medicine</th><th>Type</th><th>Quantity</th><th>Date</th><th>Performed By</th><th>Remarks</th></tr></thead><tbody>${body}</tbody></table></div></article>`;
+}
+
+function showTvDisplayLegacyEscaped() {
+  const serving = data.queue.find((q) => q.status === "in_consultation") || {
+    queueNo: "—",
+    patientName: "No patient serving",
+    doctor: "Queue is clear",
+  };
+  const next =
+    data.queue.find((q) => q.status === "called") ||
+    data.queue.find((q) => q.status === "waiting");
+  const waiting = data.queue.filter((q) => q.status === "waiting").slice(0, 7);
+  app.insertAdjacentHTML(
+    "beforeend",
+    `<section class="tv-display"><header class="tv-top"><div class="tv-brand"><div class="logo-mini"><i class="fa-solid fa-shield-heart"></i></div> ALPHA STAR CLINIC</div><div><time id="tvClock" class="live-clock" style="color:white"></time> &nbsp; <button class="btn btn-secondary btn-sm" data-exit-tv>Exit Display</button></div></header><div class="tv-grid"><article class="tv-panel"><div class="tv-label">NOW SERVING</div><div class="serving-circle">${serving.queueNo}</div><div class="serving-name"><h2>${esc(serving.patientName)}</h2><p>${esc(serving.doctor)}</p>${statusBadge(serving.queueNo === "—" ? "waiting" : "in_consultation")}</div></article><article class="tv-panel"><div class="tv-label">NEXT CALLED</div><div class="tv-next"><span>PLEASE GET READY</span><strong>${next?.queueNo || "—"}</strong><small>${next?.patientName || "No patient waiting"}</small></div><div class="tv-stats">${[["Waiting", queueCount("waiting")], ["Completed", queueCount("completed")], ["Called", queueCount("called")], ["In Consult", queueCount("in_consultation")]].map(([label, value]) => `<div class="tv-stat"><strong>${value}</strong><span>${label}</span></div>`).join("")}</div><p style="margin:28px 0 0;text-align:center;color:#7eecb2"><i class="pulse" style="display:inline-block"></i>&nbsp; Queue is updating live</p></article><article class="tv-panel"><div class="tv-label">PATIENTS WAITING</div><div class="waiting-list">${waiting.length ? waiting.map((q, i) => `<div class="waiting-item"><span class="mini-number">${i + 1}</span><div style="flex:1"><strong>${q.queueNo} · ${esc(q.patientName)}</strong><small style="display:block;color:#9db4ce">${esc(q.doctor)}</small></div>${statusBadge("waiting")}</div>`).join("") : '<div class="empty" style="color:#9db4ce"><i class="fa-regular fa-circle-check"></i>No patients waiting.</div>'}</div></article></div><footer class="tv-ticker"><i class="fa-solid fa-bullhorn text-warning"></i> Please keep your queue number visible and proceed to the consultation room when called.</footer></section>`,
+  );
+}
+
+function renderTvDisplayMarkup() {
+  const activeServing = data.queue.find((q) => q.status === "in_consultation");
+  const serving = activeServing || {
+    queueNo: "—",
+    patientName: "No patient serving",
+    doctor: "Queue is clear",
+  };
+  const next =
+    data.queue.find((q) => q.status === "called") ||
+    data.queue.find((q) => q.status === "waiting");
+  const waiting = data.queue.filter((q) => q.status === "waiting").slice(0, 7);
+  const stats = [
+    ["Waiting", queueCount("waiting")],
+    ["Completed", queueCount("completed")],
+    ["Called", queueCount("called")],
+    ["In Consult", queueCount("in_consultation")],
+  ];
+  const waitingRows = waiting.length
+    ? waiting
+        .map(
+          (q, i) =>
+            `<div class="waiting-item"><span class="mini-number">${i + 1}</span><div class="grow"><strong>${esc(q.queueNo)} · ${esc(q.patientName)}</strong><small>${esc(q.doctor)}</small></div>${statusBadge("waiting")}</div>`,
+        )
+        .join("")
+    : '<div class="empty tv-empty"><i class="fa-regular fa-circle-check"></i>No patients waiting.</div>';
+
+  return `<section class="tv-display" role="dialog" aria-label="Queue TV Display"><header class="tv-top"><div class="tv-brand"><img class="tv-brand-logo" src="${appLogoSrc()}" alt="Alpha Star Laboratory" /><span>Queue Display</span></div><div class="tv-actions"><time id="tvClock" class="tv-clock"></time><button class="btn btn-secondary btn-sm" data-exit-tv><i class="fa-solid fa-xmark"></i> Exit Display</button></div></header><div class="tv-grid"><article class="tv-panel tv-serving-panel"><div class="tv-label">Now Serving</div><div class="serving-circle">${esc(serving.queueNo)}</div><div class="serving-name"><h2>${esc(serving.patientName)}</h2><p>${esc(serving.doctor)}</p>${statusBadge(activeServing ? "in_consultation" : "waiting")}</div></article><article class="tv-panel"><div class="tv-label">Next Patient</div><div class="tv-next"><span>Please get ready</span><strong>${esc(next?.queueNo || "—")}</strong><small>${esc(next?.patientName || "No patient waiting")}</small></div><div class="tv-stats">${stats.map(([label, value]) => `<div class="tv-stat"><strong>${value}</strong><span>${label}</span></div>`).join("")}</div><p class="tv-live-note"><i class="pulse"></i> Queue is updating live</p></article><article class="tv-panel"><div class="tv-label">Patients Waiting</div><div class="waiting-list">${waitingRows}</div></article></div><footer class="tv-ticker"><i class="fa-solid fa-bullhorn text-warning"></i> Please keep your queue number visible and proceed to the consultation room when called.</footer></section>`;
+}
+
+function tvQueueGroups(entries = data.queue) {
+  // Presentation only: never change queue statuses, order or destination capacity.
+  const seen = new Set();
+  const current = entries.filter((entry) => {
+    if (!entry || entry.deleted || entry.deletedAt || seen.has(entry.id || entry)) return false;
+    seen.add(entry.id || entry);
+    return true;
+  }).sort((left, right) => {
+    const leftTime = Date.parse(left.checkedInAt || left.createdAt || ""), rightTime = Date.parse(right.checkedInAt || right.createdAt || "");
+    if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) return leftTime - rightTime;
+    const leftSequence = Number(left.sequence), rightSequence = Number(right.sequence);
+    return Number.isFinite(leftSequence) && Number.isFinite(rightSequence) ? leftSequence - rightSequence : 0;
+  });
+  const serving = current.filter(isQueueEntryServing);
+  const called = current.filter(isQueueEntryCalled);
+  const waiting = current.filter((entry) => entry.status === "waiting" && !isQueueEntryCalled(entry));
+  const nextDestinations = new Set();
+  const next = called.concat(waiting.filter((entry) => {
+    const key = queueDestinationKey(entry);
+    if (!key || nextDestinations.has(key) || isQueueDestinationOccupied(entry, current)) return false;
+    nextDestinations.add(key);
+    return true;
+  }));
+  const floors = ["1st Floor", "2nd Floor", "3rd Floor"].map((floor) => ({ floor, serving: [], called: [], waiting: [], next: [] }));
+  for (const entry of [...serving, ...called, ...waiting]) {
+    const label = String(entry.floor || "").trim() || "Destination pending";
+    let group = floors.find((item) => item.floor.toLowerCase() === label.toLowerCase());
+    if (!group) { group = { floor: label, serving: [], called: [], waiting: [], next: [] }; floors.push(group); }
+    group[isQueueEntryServing(entry) ? "serving" : isQueueEntryCalled(entry) ? "called" : "waiting"].push(entry);
+    if (next.includes(entry) && !isQueueEntryCalled(entry)) group.next.push(entry);
+  }
+  return { serving, called, next, waiting, floors };
+}
+
+function renderTvDisplayMarkup() {
+  const groups = tvQueueGroups();
+  const panels = groups.floors.map((floor) => {
+    const serving = floor.serving.map((q) => `<article class="tv-serving-item" data-tv-queue-id="${esc(q.id || "")}"><div class="tv-serving-number">${esc(q.queueNo || "\u2014")}</div><div class="tv-serving-info"><h3>${esc(q.room || q.department || "Destination pending")}</h3><p>${esc(q.patientName || "Patient")}</p><small>${esc(q.serviceName || "Clinic service")}</small></div></article>`).join("");
+    const called = floor.called.map((q) => `<article class="tv-called-item" data-tv-queue-id="${esc(q.id || "")}"><strong>${esc(q.queueNo || "\u2014")}</strong><div><h3>${esc(q.room || q.department || "Check reception")}</h3><p>${esc(q.patientName || "Patient")}</p><small>${esc(q.serviceName || "Clinic service")}</small></div><span>${!queueDestinationKey(q) ? "Check reception" : isQueueDestinationOccupied(q) ? "Please wait" : "Please proceed"}</span></article>`).join("");
+    const waiting = floor.waiting.map((q) => `<div class="waiting-item" data-tv-queue-id="${esc(q.id || "")}"><span class="mini-number">${esc(q.queueNo || "\u2014")}</span><div class="grow"><strong>${esc(q.room || q.department || "Check reception")}</strong><small>${esc(q.patientName || "Patient")} &middot; ${esc(q.serviceName || "Clinic service")}</small></div>${floor.next.includes(q) ? '<span class="tv-ready-label">Next in line</span>' : ""}</div>`).join("");
+    const total = floor.serving.length + floor.called.length + floor.waiting.length;
+    return `<article class="tv-panel tv-floor-panel" data-tv-floor="${esc(floor.floor)}"><header class="tv-floor-heading"><h2>${esc(floor.floor)}</h2><span>${total} active</span></header><div class="tv-floor-body"><section class="tv-floor-section tv-serving-section"><h3 class="tv-label">Now Serving &middot; ${floor.serving.length}<span data-tv-page-indicator></span></h3><div class="tv-serving-list" data-tv-page-size="1">${serving || '<div class="tv-floor-empty">No patients being served</div>'}</div></section><section class="tv-floor-section tv-called-section"><h3 class="tv-label">Called &middot; ${floor.called.length}<span data-tv-page-indicator></span></h3><div class="tv-called-list" data-tv-page-size="1">${called || '<div class="tv-floor-empty">No patient called</div>'}</div></section><section class="tv-floor-section tv-waiting-section"><h3 class="tv-label">Patients Waiting &middot; ${floor.waiting.length}<span data-tv-page-indicator></span></h3><div class="waiting-list" data-tv-page-size="1">${waiting || '<div class="tv-floor-empty">No patients waiting</div>'}</div></section></div></article>`;
+  }).join("");
+  return `<section class="tv-display" role="dialog" aria-modal="true" aria-label="Queue TV Display" tabindex="-1"><header class="tv-top"><div class="tv-brand"><img class="tv-brand-logo" src="${appLogoSrc()}" alt="Alpha Star Laboratory" /></div><div class="tv-datetime"><time id="tvClock" class="tv-clock"></time></div><div class="tv-actions"><button type="button" class="btn btn-secondary btn-sm tv-exit-button" data-exit-tv aria-label="Exit TV display" title="Exit TV display"><span aria-hidden="true">&times;</span></button><time id="tvDate" class="tv-date"></time></div></header><div class="tv-grid tv-floor-grid">${panels}</div><footer class="tv-ticker">Wait for your number to be called. Proceed to the floor and room shown.</footer></section>`;
+}
+
+function resetTvExitControls() {
+  clearTimeout(tvExitHideTimer);
+  tvExitHideTimer = null;
+  tvExitVisibleUntil = 0;
+  const button = document.querySelector(".tv-display [data-exit-tv]");
+  if (button) { button.classList.add("is-idle-hidden"); button.tabIndex = -1; button.setAttribute("aria-hidden", "true"); }
+}
+function updateTvQueuePages(now = Date.now()) {
+  const display = document.querySelector(".tv-display");
+  if (!display) return;
+  const tick = Math.floor(Math.max(0, now - tvQueuePageStartedAt) / 10000);
+  for (const list of display.querySelectorAll("[data-tv-page-size]")) {
+    const rows = [...list.children].filter((row) => row.hasAttribute("data-tv-queue-id"));
+    const size = Math.max(1, Number(list.dataset.tvPageSize) || 1);
+    const pages = Math.max(1, Math.ceil(rows.length / size)), page = tick % pages;
+    if (list.dataset.tvPage === String(page)) continue;
+    list.dataset.tvPage = String(page);
+    rows.forEach((row, index) => { row.hidden = index < page * size || index >= (page + 1) * size; });
+    const indicator = list.closest(".tv-floor-section")?.querySelector("[data-tv-page-indicator]");
+    if (indicator) indicator.textContent = pages > 1 ? `${page + 1} / ${pages}` : "";
+  }
+}
+function syncTvExitControls() {
+  clearTimeout(tvExitHideTimer); tvExitHideTimer = null;
+  const display = state.screen === "app" && state.tvDisplayOpen ? document.querySelector(".tv-display") : null;
+  const button = display?.querySelector("[data-exit-tv]");
+  if (!button) { resetTvExitControls(); return; }
+  // Keep the existing deadline across queue refreshes; only user activity
+  // reveals the X again. Hiding just the button keeps the date/clock steady.
+  const remaining = tvExitVisibleUntil - Date.now(), visible = remaining > 0;
+  if (!visible && document.activeElement === button) display.focus({ preventScroll: true });
+  button.classList.toggle("is-idle-hidden", !visible);
+  button.tabIndex = visible ? 0 : -1;
+  button.setAttribute("aria-hidden", String(!visible));
+  if (visible) tvExitHideTimer = setTimeout(syncTvExitControls, remaining);
+}
+function revealTvExitControls(event) {
+  if (state.screen !== "app" || !state.tvDisplayOpen) return;
+  const display = document.querySelector(".tv-display"), button = display?.querySelector("[data-exit-tv]");
+  if (!button) return;
+  const wasHidden = button.classList.contains("is-idle-hidden");
+  tvExitVisibleUntil = Date.now() + TV_EXIT_IDLE_MS;
+  syncTvExitControls();
+  if (event.type === "keydown" && (wasHidden || !display.contains(document.activeElement) || event.key === "Tab")) {
+    // The first key wakes the control, never activates a hidden exit or a
+    // workspace field behind the TV overlay. Tab stays on this sole control.
+    event.preventDefault(); event.stopPropagation(); button.focus({ preventScroll: true });
+  } else if (event.type === "keydown" && document.activeElement === button && ["Enter", " "].includes(event.key)) {
+    event.preventDefault(); event.stopPropagation();
+    // Holding the wake-up key must not immediately dismiss the TV overlay.
+    if (!event.repeat) closeTvDisplay();
+  }
+}
+document.addEventListener("mousemove", revealTvExitControls, { capture: true, passive: true });
+document.addEventListener("pointerdown", revealTvExitControls, { capture: true, passive: true });
+document.addEventListener("keydown", revealTvExitControls, { capture: true });
+
+function showTvDisplay() {
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role) || !state.firebase?.uid) return false;
+  const owner = state.firebase.uid, key = `${DESKTOP_ACTIVITY_KEY_BASE}:${owner}`;
+  if (!state.tvDisplayOpen) {
+    // An expired workspace cannot enter TV mode to bypass PIN. Keep the last
+    // real staff activity in memory only, so public viewing never renews it.
+    if (desktopIdleGuard.active && !desktopIdleGuard.check()) return false;
+    tvQueuePageStartedAt = Date.now();
+    tvIdleResumeContext = { owner, lastActivity: desktopIdleGuard.active && desktopIdleGuard.owner === owner
+      ? desktopIdleGuard.lastActivity : Number(storedValue(key)) };
+  }
+  desktopIdleGuard.stop();
+  // Reload/relaunch in public display mode must still require verification.
+  removeStoredValue(key);
+  state.tvDisplayOpen = true;
+  tvExitVisibleUntil = Date.now() + TV_EXIT_IDLE_MS;
+  render();
+  updateClock();
+  document.querySelector(".tv-display")?.focus({ preventScroll: true });
+  return true;
+}
+
+function closeTvDisplay() {
+  if (state.screen !== "app" || !state.tvDisplayOpen || !state.firebase?.uid) return false;
+  const context = tvIdleResumeContext;
+  tvIdleResumeContext = null;
+  state.tvDisplayOpen = false;
+  resetTvExitControls();
+  // Check the original deadline before exposing the workspace. Public mouse /
+  // keyboard input may reveal X, but cannot clear an already expired session.
+  // Capture the launcher so both a short exit and a verified unlock restore it.
+  document.querySelector("[data-tv-display]")?.focus({ preventScroll: true });
+  const owner = state.firebase.uid;
+  if (context?.owner !== owner) lockDesktopWorkspace();
+  else if (desktopIdleGuard.start(owner, context.lastActivity)) {
+    setAuthenticationValue(`${DESKTOP_ACTIVITY_KEY_BASE}:${owner}`, String(context.lastActivity), state.rememberMe);
+  }
+  document.querySelector(".tv-display")?.remove();
+  return true;
+}
+
+document.addEventListener("click", (e) => {
+  const pinEntry = e.target.closest?.(".pin-entry");
+  if (pinEntry) {
+    const input = pinEntry.querySelector("#staffLoginPin");
+    if (!input || input.disabled || input.form?.inert) return;
+    input.focus();
+    if (e.detail > 0 || e.target.hasAttribute?.("data-pin-slot")) {
+      const slots = [...pinEntry.querySelectorAll(".pin-slot")];
+      const index = slots.reduce((nearest, slot, index) => {
+        const box = slot.getBoundingClientRect(), previous = slots[nearest].getBoundingClientRect();
+        return Math.abs(e.clientX - box.left - box.width / 2) < Math.abs(e.clientX - previous.left - previous.width / 2) ? index : nearest;
+      }, 0);
+      const offset = Math.min(index, input.value.length);
+      input.setSelectionRange(offset, Math.min(offset + 1, input.value.length));
+    }
+    syncDesktopPinSlots(input);
+    return;
+  }
+  const pinButton = e.target.closest?.("[data-pin-help], [data-pin-logout], [data-pin-logout-cancel], [data-pin-logout-confirm]");
+  if (pinButton && desktopPinAction(pinButton)) return;
+  if (e.target.matches(".inventory-stock-layer")) return cancelInventoryStockAction();
+  if (e.target.matches(".appointment-contact-layer")) return closeAppointmentContact();
+  if (e.target.matches(".appointment-action-layer")) return cancelHomeAppointmentAction();
+  if (e.target.matches(".queue-action-layer")) return cancelQueueActionConfirmation();
+  if (e.target.matches("[data-modal-backdrop]")) return closeModal();
+
+  const t = e.target.closest(
+    "button,[data-nav],[data-close-modal],[data-confirm],[data-return-login],[data-password-reset-login],[data-profile],[data-profile-toggle],[data-theme-toggle],[data-sidebar-close],[data-exit-tv]",
+  );
+  if (!t) return;
+  if (t.matches("[data-inventory-stock-cancel]")) return cancelInventoryStockAction();
+  if (t.matches("[data-dashboard-history-date]")) return openDashboardHistory(t);
+  if (t.matches("[data-dashboard-history-shift]")) return changeDashboardHistoryDate(t.dataset.dashboardHistoryShift);
+  if (t.matches("[data-dashboard-history-today]")) return changeDashboardHistoryDate(AlphaHistoryActivity.today());
+  if (t.matches("[data-history-activity-date]")) return selectHistoryActivityDate(t);
+  if (t.matches("[data-inventory-calculator]")) return openInventoryCalculator();
+  if (t.closest("#serviceSlotScheduleForm") && handleBookingScheduleClick(t)) return;
+  if (t.matches("[data-close-modal]")) return closeModal();
+  if (t.matches("[data-notification-detail-back]")) {
+    return returnFromNotificationDetail();
+  }
+  if (t.dataset.notificationOpenRecord) return openNotificationRecord(t.dataset.notificationOpenRecord);
+  if (t.matches("[data-appointment-contact-close]")) return closeAppointmentContact();
+  if (t.matches("[data-home-appointment-action-cancel]")) return cancelHomeAppointmentAction();
+  if (t.matches("[data-home-appointment-action-confirm]")) { void submitHomeAppointmentAction(); return; }
+  if (t.dataset.homeAppointmentAction) return beginHomeAppointmentAction(t.dataset.appointmentId, t.dataset.homeAppointmentAction);
+  if (t.matches("[data-password-reset-login]")) {
+    return returnToLoginAfterPasswordResetSuccess();
+  }
+  if (t.matches("[data-exit-app]"))
+    return confirmAction(
+      "Exit Alpha Star Clinic?",
+      "The application will close. All saved clinic data will remain available.",
+      "exitApp",
+      "yes",
+      "Exit Application",
+      true,
+    );
+  if (t.matches("[data-notifications]")) return showNotifications();
+  if (t.matches("[data-theme-toggle]")) {
+    const nextTheme = state.theme === "dark" ? "light" : "dark";
+    state.profileOpen = false;
+    setTheme(nextTheme);
+    syncLogoImages();
+    syncThemeControls();
+    syncTopbarProfileMenu();
+    toast(`${nextTheme === "dark" ? "Dark" : "Light"} mode enabled.`);
+    return;
+  }
+  if (t.matches("[data-notifications-read]")) {
+    markNotificationsReadInDesktop();
+    void syncDesktopNotificationReadAll();
+    showNotifications();
+    return;
+  }
+  if (t.dataset.accessView) {
+    t.blur?.();
+    return openAccountAccess(t.dataset.accessView);
+  }
+  if (t.dataset.scheduleView) {
+    t.blur?.();
+    return openScheduleView(t.dataset.scheduleView);
+  }
+  if (t.dataset.queueView) {
+    t.blur?.();
+    return openQueueView(t.dataset.queueView);
+  }
+  if (t.dataset.appointmentSection) {
+    t.blur?.();
+    return openAppointmentsView(t.dataset.appointmentSection);
+  }
+  if (t.dataset.homeServiceFilter && state.page === "appointments") {
+    state.appointmentServiceFilter = state.appointmentServiceFilter === t.dataset.homeServiceFilter ? "all" : t.dataset.homeServiceFilter;
+    t.blur?.();
+    return renderWorkspacePageInPlace();
+  }
+  if (t.dataset.noticeOpen) {
+    const notice = visibleNotifications().find(
+      (item) => notificationStorageId(item) === t.dataset.noticeOpen,
+    );
+    if (!notice) return refreshNotificationsModal();
+    markNotificationsReadInDesktop(notice ? [notice] : []);
+    state.notificationListScrollTop = modalRoot.querySelector(".notification-list")?.scrollTop || 0;
+    state.notificationDetailId = notificationStorageId(notice);
+    refreshNotificationsModal();
+    const list = modalRoot.querySelector(".notification-list");
+    if (list) list.scrollTop = 0;
+    modalRoot.querySelector("[data-notification-open-record], [data-notification-detail-back]")?.focus();
+    return;
+  }
+  if (t.dataset.medicalRecordsView) {
+    return openMedicalRecordsView(t.dataset.medicalRecordsView);
+  }
+  if (t.dataset.smpeOpen) return openSmpeForm(t.dataset.smpeOpen, t.dataset.smpeVersion || "");
+  if (t.matches("[data-smpe-back]")) {
+    if (state.smpeSaving) return toast("Please wait for the review to finish saving.");
+    if (state.smpeSelection?.editDraft) return toast("Save or cancel your SMPE edits before returning to Medical Records.");
+    state.subview = "list"; state.smpeSelection = null;
+    return renderAtWorkspaceTop();
+  }
+  if (t.matches("[data-smpe-edit]")) return startSmpeEdit();
+  if (t.matches("[data-smpe-edit-cancel]")) return cancelSmpeEdit();
+  if (t.matches("[data-smpe-latest]")) return openSmpeForm(state.smpeSelection?.key);
+  if (t.matches("[data-smpe-pdf]")) { void downloadSelectedSmpePdf(t); return; }
+  if (t.matches("[data-system-log-export]")) { void downloadSystemLogs(t.dataset.systemLogExport); return; }
+  if (t.matches("[data-smpe-history-export]")) { void downloadSmpeHistory(t.dataset.smpeHistoryExport); return; }
+  if (t.matches("[data-patient-records-export]")) { void exportPatientRecords(t.dataset.patientRecordsExport); return; }
+  if (t.matches("[data-patient-accounts-export]")) { void exportPatientAccounts(t.dataset.patientAccountsExport); return; }
+  if (t.matches("[data-queue-history-export]")) { void exportQueueHistory(t.dataset.queueHistoryExport); return; }
+  if (t.matches("[data-queue-detail-pdf]")) { void exportQueueDetailPdf(t.dataset.queueDetailPdf); return; }
+  if (t.matches("[data-appointment-detail-pdf]")) { void exportAppointmentHistory("pdf", t.dataset.appointmentDetailPdf); return; }
+  if (t.matches("[data-appointment-history-export]")) { void exportAppointmentHistory(t.dataset.appointmentHistoryExport); return; }
+  if (t.matches("[data-clinic-report-generate]")) { void generateClinicReport(); return; }
+  if (t.matches("[data-clinic-report-export]")) { void exportClinicReport(t.dataset.clinicReportExport); return; }
+  if (t.matches("[data-clinic-report-kind]")) {
+    if (state.page !== 'reports' || !canAccessClinicReports() || state.clinicReportLoading || state.clinicReportExportBusy || !['daily','weekly','monthly'].includes(t.dataset.clinicReportKind)) return;
+    state.clinicReportKind = t.dataset.clinicReportKind; state.clinicReportError = ''; return renderWorkspacePageInPlace();
+  }
+  if (t.matches("[data-smpe-show-notes]")) {
+    const notes = t.closest(".smpe-form-record")?.querySelector("#smpeFormNotes");
+    if (notes) { notes.open = true; notes.scrollIntoView({ block: "nearest" }); notes.querySelector("summary")?.focus({ preventScroll: true }); }
+    return;
+  }
+  if (t.matches("[data-smpe-refresh]")) {
+    AlphaFirebase.invalidateClinicData(["medicalRecords", "notifications", "patientProfiles", "users"]);
+    void loadFirebaseData({ renderAfter: true, showToast: true });
+    return;
+  }
+  if (t.dataset.loginMode) {
+    saveRememberedLogin(document.querySelector("#loginEmail")?.value || "", Boolean(document.querySelector("#rememberLogin")?.checked));
+    selectRememberedLoginMode(t.dataset.loginMode);
+    state.passwordResetEmail = "";
+    state.screen = "login";
+    return render();
+  }
+  if (t.matches("[data-forgot-password]")) {
+    const email = normalizeEmail(document.querySelector("#loginEmail")?.value || "");
+    clearDesktopPasswordReset();
+    state.passwordResetEmail = email;
+    state.screen = "password-reset";
+    return render();
+  }
+  if (t.matches("[data-reset-resend]")) return void submitDesktopPasswordReset(t.closest("form"), { resend: true });
+  if (t.matches("[data-reset-start-over]")) {
+    if (desktopPasswordResetBusy) return;
+    const email = desktopPasswordReset.email || "";
+    clearDesktopPasswordReset();
+    desktopPasswordReset = { email };
+    return renderPasswordReset();
+  }
+  if (t.matches("[data-service-locations]")) { void serviceLocationsDialog(); return; }
+  if (t.matches("[data-toggle-password]")) {
+    const input = t.closest(".input-wrap")?.querySelector("input");
+    if (!input) return;
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    const label = t.dataset.toggleLabel || (input.inputMode === "numeric" ? "PIN" : "password");
+    t.setAttribute("aria-label", `${visible ? "Hide" : "Show"} ${label}`);
+    t.setAttribute("aria-pressed", String(visible));
+    t.innerHTML = t.closest("#passwordResetForm") || t.querySelector("svg") ? desktopResetIcon(visible ? "eye-off" : "eye") :
+      '<i class="fa-regular ' + (visible ? 'fa-eye-slash' : 'fa-eye') + '" aria-hidden="true"></i>';
+    return;
+  }
+  if (t.matches("[data-account-create-confirm]")) {
+    return confirmClinicAccountCreationSection(
+      t.closest("#staffForm"),
+      t.dataset.accountCreateConfirm,
+    );
+  }
+  if (t.matches("[data-account-edit-confirm]")) return submitClinicAccountEditSection(t.closest("#staffForm"), t.dataset.accountEditConfirm);
+  if (t.matches("[data-profile-action]")) return confirmProfileSection(t.closest("#profileForm"), t.dataset.profileAction);
+  if (t.matches("[data-profile-cancel]")) return cancelProfileChanges(t.closest("#profileForm"));
+  if (t.id === "resendOtp") {
+    resetOtpSession();
+    render();
+    void sendCurrentOtpEmail({ showToast: true });
+    return;
+  }
+  if (t.id === "resendEmailChangeOtp") {
+    const pending = state.pendingEmailChange;
+    if (!pending) return;
+    pending.challengeToken = "";
+    updateEmailChangeCountdown();
+    void sendEmailChangeOtp({ showToast: true });
+    return;
+  }
+  if (t.id === "resendAccountVerificationOtp") {
+    const pending = state.pendingAccountVerification;
+    if (!pending || pending.busy || pending.resendSeconds > 0) return;
+    void sendAccountVerificationOtp();
+    return;
+  }
+  if (t.matches("[data-return-login]")) {
+    if (state.screen === "password-reset") clearDesktopPasswordReset();
+    if (passwordResetRedirectTimer) {
+      clearTimeout(passwordResetRedirectTimer);
+      passwordResetRedirectTimer = null;
+    }
+    state.passwordResetEmail = "";
+    state.screen = "login";
+    resetOtpSession();
+    clearFirebaseSession();
+    return render();
+  }
+  if (t.dataset.nav === "signup") {
+    state.screen = "signup";
+    return render();
+  }
+  if (t.dataset.nav) {
+    if (t.dataset.nav === "records") {
+      if (!canAccessDesktopPage("records")) return;
+      // Opening navigation must not select a page, reset a record, or discard edits.
+      state.recordsMenuOpen = !(state.recordsMenuOpen ?? (state.page === "records"));
+      state.queueMenuOpen = false;
+      state.appointmentsMenuOpen = false;
+      state.scheduleMenuOpen = false;
+      state.accessMenuOpen = false;
+      state.profileOpen = false;
+      t.blur?.();
+      return syncWorkspaceSidebar();
+    }
+    if (t.dataset.nav === "queue") {
+      if (state.formDirty) {
+        return confirmAction(
+          "Discard unsaved changes?",
+          "Leave this page and open queue monitoring options?",
+          "queueMenuDiscard",
+          "yes",
+          "Open Options",
+          true,
+        );
+      }
+      state.queueMenuOpen = !state.queueMenuOpen;
+      state.recordsMenuOpen = false;
+      state.appointmentsMenuOpen = false;
+      state.scheduleMenuOpen = false;
+      state.accessMenuOpen = false;
+      state.profileOpen = false;
+      t.blur?.();
+      return syncWorkspaceSidebar();
+    }
+    if (t.dataset.nav === "schedule") {
+      if (state.formDirty) {
+        return confirmAction(
+          "Discard unsaved changes?",
+          "Leave this page and open schedule viewing options?",
+          "scheduleMenuDiscard",
+          "yes",
+          "Open Options",
+          true,
+        );
+      }
+      const wasScheduleMenuOpen = state.scheduleMenuOpen;
+      state.scheduleMenuOpen = !wasScheduleMenuOpen;
+      state.recordsMenuOpen = false;
+      state.queueMenuOpen = false;
+      state.appointmentsMenuOpen = false;
+      state.profileOpen = false;
+      t.blur?.();
+      return syncWorkspaceSidebar();
+    }
+    if (t.dataset.nav === "appointments") {
+      if (state.formDirty) {
+        return confirmAction(
+          "Discard unsaved changes?",
+          "Leave this page and open appointments?",
+          "appointmentsMenuDiscard",
+          "yes",
+          "Open Options",
+          true,
+        );
+      }
+      state.appointmentsMenuOpen = !state.appointmentsMenuOpen;
+      state.recordsMenuOpen = false;
+      state.queueMenuOpen = false;
+      state.accessMenuOpen = false;
+      state.scheduleMenuOpen = false;
+      state.profileOpen = false;
+      t.blur?.();
+      return syncWorkspaceSidebar();
+    }
+    if (t.dataset.nav === "access") {
+      // Expanding navigation does not leave the current form or discard edits.
+      const wasAccessMenuOpen = state.accessMenuOpen;
+      state.accessMenuOpen = !wasAccessMenuOpen;
+      state.recordsMenuOpen = false;
+      state.queueMenuOpen = false;
+      state.appointmentsMenuOpen = false;
+      state.profileOpen = false;
+      t.blur?.();
+      return syncWorkspaceSidebar();
+    }
+    if (state.formDirty) {
+      state.pendingNav = t.dataset.nav;
+      return confirmAction(
+        "Discard unsaved changes?",
+        "Leave this page and discard your unsaved edits?",
+        "navigateDiscard",
+        t.dataset.nav,
+        "Leave Page",
+        true,
+      );
+    }
+    state.page = t.dataset.nav;
+    state.recordsMenuOpen = false;
+    state.filter = t.dataset.filter || defaultFilterForPage(state.page);
+    state.search = "";
+    state.subview = "list";
+    state.formDirty = false;
+    state.sidebarOpen = false;
+    state.accessMenuOpen = false;
+    state.scheduleMenuOpen = false;
+    state.appointmentsMenuOpen = false;
+    state.queueMenuOpen = false;
+    return renderAtWorkspaceTop();
+  }
+  if (t.matches("[data-menu-toggle]")) {
+    state.sidebarOpen = !state.sidebarOpen;
+    return syncSidebarOpen();
+  }
+  if (t.matches("[data-sidebar-close]")) {
+    state.sidebarOpen = false;
+    return syncSidebarOpen();
+  }
+  if (t.matches("[data-profile-toggle]")) {
+    state.profileOpen = !state.profileOpen;
+    return syncTopbarProfileMenu();
+  }
+  if (t.matches("[data-profile]")) {
+    state.page = "access";
+    state.profileOpen = false;
+    state.sidebarOpen = false;
+    state.accessMenuOpen = true;
+    state.recordsMenuOpen = false;
+    state.scheduleMenuOpen = false;
+    state.appointmentsMenuOpen = false;
+    state.filter = "profile";
+    renderAtWorkspaceTop();
+    void refreshCanonicalOwnProfile({ renderAfter: true });
+    return;
+  }
+  if (t.matches("[data-logout]")) return showWorkspaceLogoutConfirmation();
+  if (t.matches("[data-staff-create]")) {
+    return openClinicAccountCreation();
+  }
+  if (t.dataset.staffEdit) {
+    state.subview = "form";
+    state.selectedId = t.dataset.staffEdit;
+    state.formDirty = false;
+    return render();
+  }
+  if (t.dataset.staffToggle) {
+    const s = data.staff.find((x) => x.id === t.dataset.staffToggle);
+    const next = s.status === "active" ? "inactive" : "active";
+    return confirmAction(
+      `${cap(next)} staff account?`,
+      `${esc(s.name)} will be marked as <strong>${cap(next)}</strong>.`,
+      "toggleStaff",
+      s.id,
+      cap(next),
+      next === "inactive",
+    );
+  }
+  if (t.dataset.resetPassword) {
+    const staff = data.staff.find(
+      (item) => item.id === t.dataset.resetPassword,
+    );
+    return confirmAction(
+      "Send password reset email?",
+      `Send a secure password reset link to <strong>${esc(staff.email)}</strong>?`,
+      "resetPassword",
+      staff.id,
+      "Send Reset Link",
+    );
+  }
+  if (t.dataset.staffDelete)
+    return confirmAction(
+      "Delete staff account?",
+      "This permanently removes the staff member's sign-in and account profile. A verification code will be sent to your administrator email before deletion.",
+      "requestAccountDeletion",
+      t.dataset.staffDelete,
+      "Send Verification Code",
+      true,
+    );
+  if (t.matches("[data-back-list]")) {
+    if (state.formDirty)
+      return confirmAction(
+        "Discard unsaved changes?",
+        "Your edits have not been saved.",
+        "discardForm",
+        "yes",
+        "Discard",
+        true,
+      );
+    state.subview = "list";
+    state.selectedId = null;
+    return render();
+  }
+  if (t.dataset.filter) {
+    if (state.formDirty)
+      return confirmAction(
+        "Discard unsaved changes?",
+        "Switch tabs and discard your unsaved edits?",
+        "filterDiscard",
+        t.dataset.filter,
+        "Switch Tab",
+        true,
+      );
+    state.filter = t.dataset.filter;
+    return render();
+  }
+  if (t.dataset.detailFilter) {
+    state.filter = t.dataset.detailFilter;
+    return render();
+  }
+  if (t.dataset.appointmentListView) {
+    state.appointmentListView = t.dataset.appointmentListView === "history" ? "history" : "ongoing";
+    state.appointmentStatusFilter = "all";
+    return render();
+  }
+  if (t.dataset.appointmentQuick) {
+    state.appointmentQuickFilter = t.dataset.appointmentQuick;
+    return render();
+  }
+  if (t.matches("[data-clear-appointment-notice]")) {
+    state.firestoreAppointmentNotice = 0;
+    return render();
+  }
+  if (t.matches("[data-appointment-add]")) return appointmentAddDialog();
+  if (t.dataset.appointmentView) return appointmentDetailsDialog(t.dataset.appointmentView, { readOnly: t.dataset.appointmentReadOnly === "true" });
+  if (t.dataset.appointmentStatus) {
+    const nextStatus = t.dataset.status;
+    const label =
+      nextStatus === "checked_in"
+        ? "Check In"
+        : nextStatus === "in_progress"
+          ? "Start Service"
+          : nextStatus === "completed"
+            ? "Complete Appointment"
+            : nextStatus === "no_show"
+              ? "Mark No Show"
+              : cap(nextStatus);
+    return confirmAction(
+      `${label}?`,
+      `This appointment will be marked as <strong>${cap(nextStatus)}</strong>.`,
+      "appointmentStatus",
+      `${t.dataset.appointmentStatus}|${nextStatus}`,
+      label,
+      ["cancelled", "no_show"].includes(nextStatus),
+    );
+  }
+  if (t.dataset.cancelAppointment) {
+    return appointmentCancelDialog(t.dataset.cancelAppointment);
+  }
+  if (t.dataset.reschedule) {
+    return appointmentRescheduleDialog(t.dataset.reschedule);
+  }
+  if (t.dataset.logView) {
+    return systemLogDetailsDialog(t.dataset.logView);
+  }
+  if (t.matches("[data-patient-add]")) {
+    state.subview = "add";
+    state.selectedId = null;
+    state.formDirty = false;
+    return render();
+  }
+  if (t.dataset.patientEdit) {
+    state.subview = "edit";
+    state.selectedId = t.dataset.patientEdit;
+    state.formDirty = false;
+    return render();
+  }
+  if (t.dataset.patientView) {
+    state.selectedId = t.dataset.patientView;
+    state.subview = "detail";
+    state.filter = t.dataset.detailTab || "info";
+    return render();
+  }
+  if (t.dataset.patientAccess) {
+    if (state.patientAccessPending?.has(t.dataset.patientAccess)) return;
+    const patient = data.patients.find((item) => item.userId === t.dataset.patientAccess);
+    if (!patient) return toast("Patient account was not found. Refresh and try again.", "error");
+    const enabling = t.dataset.patientAccessMode === "enable";
+    return confirmAction(
+      `${enabling ? "Enable" : "Disable"} patient account?`,
+      enabling
+        ? `<strong>${esc(patient.name)}</strong> will be allowed to sign in again.`
+        : `<strong>${esc(patient.name)}</strong> will be signed out and blocked from signing in until an administrator enables the account.`,
+      "togglePatientAccess",
+      `${patient.userId}|${enabling ? "enable" : "disable"}`,
+      enabling ? "Enable Account" : "Disable Account",
+      !enabling,
+    );
+  }
+  if (t.dataset.patientProfile) {
+    state.page = "records";
+    state.selectedId = t.dataset.patientProfile;
+    state.subview = "detail";
+    state.filter = "info";
+    return renderAtWorkspaceTop();
+  }
+  if (t.matches("[data-queue-add-patient]")) return queueAddPatientDialog();
+  if (t.dataset.queueManage) return queueManagementDialog(t.dataset.queueManage);
+  if (t.dataset.patientQueueView) {
+    const patient = data.patients.find(item => item.id === state.selectedId);
+    if (state.page !== "records" || !["admin", "staff"].includes(state.role) || !patient || !patientQueueVisits(patient).some(entry => String(entry.id) === t.dataset.patientQueueView)) return;
+    return queueManagementDialog(t.dataset.patientQueueView, { readOnly: true });
+  }
+  if (t.matches("[data-queue-action-cancel]")) return cancelQueueActionConfirmation();
+  if (t.matches("[data-queue-action-confirm]")) { void submitQueueActionConfirmation(); return; }
+  if (t.dataset.queueStatus) return beginQueueActionConfirmation(t.dataset.queueStatus, t.dataset.status);
+  if (t.matches("[data-refresh-firebase]")) {
+    void loadFirebaseData({ showToast: true, renderAfter: true });
+    return;
+  }
+  if (t.matches("[data-refresh]")) {
+    void loadFirebaseData({ showToast: true, renderAfter: true });
+    return;
+  }
+  if (t.matches("[data-tv-display]")) return showTvDisplay();
+  if (t.matches("[data-exit-tv]")) {
+    closeTvDisplay();
+    return;
+  }
+  if (t.matches("[data-schedule-add]")) return scheduleDialog();
+  if (t.dataset.scheduleDetails) return scheduleDetailsDialog(t.dataset.scheduleDetails);
+  if (t.dataset.scheduleEdit) return scheduleDialog(t.dataset.scheduleEdit);
+  if (t.dataset.scheduleDelete) {
+    const schedule = data.schedules.find(
+      (item) => item.id === t.dataset.scheduleDelete,
+    );
+    return confirmAction(
+      "Delete doctor schedule?",
+      `Remove ${esc(schedule?.doctor || "this doctor schedule")} from Schedule Viewing?`,
+      "deleteSchedule",
+      t.dataset.scheduleDelete,
+      "Delete",
+      true,
+    );
+  }
+  if (t.dataset.appointmentView) {
+    const selectedAppointment = data.appointments.find(
+      (x) => x.id === t.dataset.appointmentView,
+    );
+    if (!selectedAppointment) return toast("Appointment was not found.", "error");
+    const a = {
+      ...selectedAppointment,
+      time: formatClockTime(selectedAppointment?.time),
+    };
+    return showModal({
+      title: `Appointment ${a.ref}`,
+      body: `<div class="detail-grid">${infoBlock("Patient details", [
+        ["Patient", a.patientName],
+        ["Patient account ID", a.patientNo || a.patientUserId || "Guest / no account"],
+        ["Contact number", a.phone || "—"],
+        ["Email address", a.email || "—"],
+        ["Reason", a.reason],
+        ["Notes / concerns", a.notes || "—"],
+      ])}${infoBlock("Schedule", [
+        ["Doctor", a.doctor],
+        ["Date", a.date ? fmtDate(a.date) : "Not scheduled"],
+        ["Time", a.time],
+        ["Status", cap(a.status)],
+        ["Booking source", bookingSourceConfig(bookingSourceForAppointment(a)).label],
+        ["Date booked", appointmentBookedDate(a) ? fmtDate(appointmentBookedDate(a)) : "—"],
+        ...(a.decisionReason ? [["Decision reason", a.decisionReason]] : []),
+      ])}])}</div>`,
+    });
+  }
+  if (t.dataset.contactPatient) {
+    return contactPatientDialog(t.dataset.contactPatient);
+  }
+  if (t.dataset.appointmentHistory) {
+    return appointmentHistoryDialog(t.dataset.appointmentHistory);
+  }
+  if (t.dataset.appointmentStatus && ["approved", "confirmed", "scheduled"].includes(t.dataset.status) && appointmentStatus(data.appointments.find((item) => String(item.id) === String(t.dataset.appointmentStatus))) === "pending")
+    return appointmentDestinationDialog(t.dataset.appointmentStatus, t.dataset.status);
+  if (t.dataset.appointmentStatus)
+    return confirmAction(
+      `${cap(t.dataset.status)} appointment?`,
+      `This booking will be marked as <strong>${cap(t.dataset.status)}</strong>.`,
+      "appointmentStatus",
+      `${t.dataset.appointmentStatus}|${t.dataset.status}`,
+      cap(t.dataset.status),
+      t.dataset.status === "rejected",
+    );
+  if (t.dataset.rejectAppointment)
+    return appointmentDecisionDialog(t.dataset.rejectAppointment, "rejected");
+  if (t.dataset.cancelAppointment)
+    return appointmentDecisionDialog(t.dataset.cancelAppointment, "cancelled");
+  if (t.dataset.appointmentArrived)
+    return confirmAction(
+      "Mark patient as arrived?",
+      "The patient will be added to today’s waiting queue.",
+      "arrived",
+      t.dataset.appointmentArrived,
+      "Mark Arrived",
+    );
+  if (t.dataset.reschedule) {
+    showModal({
+      title: "Reschedule Appointment",
+      body: `<div class="form-row"><div class="form-group"><label>New Date</label><input type="date" id="newDate" min="${todayISO}" value="${todayISO}"></div><div class="form-group"><label>New Time</label><input type="time" id="newTime" value="10:00"></div></div>`,
+      footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" data-confirm="reschedule" data-id="${t.dataset.reschedule}">Save Schedule</button>`,
+    });
+    return;
+  }
+  if (t.matches("[data-inventory-add]")) {
+    if (state.role !== "admin") return toast("Only Admin can add medicines.", "error");
+    state.subview = "form";
+    state.selectedId = null;
+    state.formDirty = false;
+    return render();
+  }
+  if (t.dataset.inventoryEdit) {
+    if (state.inventoryStockAction) return false;
+    if (state.role !== "admin") return toast("Only Admin can edit medicine details.", "error");
+    closeModal();
+    state.subview = "form";
+    state.selectedId = t.dataset.inventoryEdit;
+    state.formDirty = false;
+    return render();
+  }
+  if (t.dataset.inventoryView)
+    return inventoryDetailDialog(t.dataset.inventoryView);
+  if (t.dataset.inventoryDelete) {
+    return false;
+  }
+  if (t.matches("[data-transactions]")) {
+    state.subview = "transactions";
+    return render();
+  }
+  if (t.dataset.stock) return stockDialog(t.dataset.stock, t.dataset.mode);
+  if (t.matches("[data-print]")) {
+    window.print();
+    return;
+  }
+  if (t.matches("[data-add-consultation]"))
+    return consultationDialog(t.dataset.addConsultation);
+  if (t.matches("[data-add-lab]")) return labDialog(t.dataset.addLab);
+  if (t.matches("[data-add-prescription]"))
+    return prescriptionDialog(t.dataset.addPrescription);
+  if (t.matches("[data-dtr-apply]")) {
+    const from = document.querySelector("#dtrFrom")?.value;
+    const to = document.querySelector("#dtrTo")?.value;
+    if (!from || !to || from > to)
+      return toast("Choose a valid DTR date range.", "error");
+    state.dtrFrom = from;
+    state.dtrTo = to;
+    toast("DTR date range applied.");
+    return render();
+  }
+  if (t.matches("[data-change-photo]"))
+    return document.querySelector("#profilePhotoInput")?.click();
+  if (t.matches("[data-remove-photo]"))
+    return confirmAction(
+      "Remove profile photo?",
+      "Your initials will be shown instead.",
+      "removePhoto",
+      "yes",
+      "Remove",
+      true,
+    );
+  if (t.dataset.attendance) {
+    const mode = t.dataset.attendance;
+    return confirmAction(
+      mode === "in" ? "Record time in?" : "Record time out?",
+      mode === "in"
+        ? "Your attendance session will begin now."
+        : "Your active attendance session will end now.",
+      "attendance",
+      mode,
+      mode === "in" ? "Time In" : "Time Out",
+      mode === "out",
+    );
+  }
+  if (t.dataset.calendarShift) {
+    state.calendarOffset += Number(t.dataset.calendarShift);
+    return render();
+  }
+  if (t.matches("[data-calendar-today]")) {
+    state.calendarOffset = 0;
+    return render();
+  }
+
+  if (t.matches("[data-add-unavailable]")) {
+    const date = document.querySelector("#unavailableDate")?.value;
+    if (!date) return toast("Select a date to block.", "error");
+    if (!data.availability.unavailable.includes(date)) {
+      data.availability.unavailable.push(date);
+      const input = document.querySelector("#unavailableDate");
+      input.insertAdjacentHTML(
+        "beforebegin",
+        `<button type="button" class="badge badge-danger date-chip" data-remove-unavailable="${date}" title="Remove date">${fmtDate(date)} <i class="fa-solid fa-xmark"></i></button>`,
+      );
+    }
+    save();
+    document.querySelector("#unavailableDate").value = "";
+    toast("Unavailable date added.");
+    return;
+  }
+  if (t.dataset.removeUnavailable)
+    return confirmAction(
+      "Remove unavailable date?",
+      `${fmtDate(t.dataset.removeUnavailable)} will become bookable again.`,
+      "removeUnavailable",
+      t.dataset.removeUnavailable,
+      "Remove",
+    );
+  if (t.dataset.confirm) return handleConfirm(t.dataset.confirm, t.dataset.id);
+});
+
+// Moving the caret updates the visual box without submitting the PIN again.
+for (const name of ["focusin", "focusout", "keyup", "select"]) {
+  document.addEventListener(name, (event) => {
+    if (event.target.id === "staffLoginPin") syncDesktopPinSlots(event.target, name === "focusout" ? false : document.activeElement === event.target);
+  }, true);
+}
+
+document.addEventListener("toggle", (e) => {
+  const kind = e.target.dataset?.historyActivityOpen;
+  if (!e.target.isConnected || !["queue", "smpe", "home", "logs"].includes(kind)) return;
+  state.historyActivityExpanded ||= {};
+  state.historyActivityExpanded[kind] = e.target.open;
+}, true);
+
+document.addEventListener("input", (e) => {
+  if (e.target.matches("[data-dashboard-history-end]")) {
+    if (e.target.validity.valid && e.target.value) changeDashboardHistoryDate(e.target.value);
+    return;
+  }
+  if (e.target.matches('[data-system-log-filter="date"]')) return applySystemLogDateFilter(e.target);
+  if (e.target.matches('[data-queue-history-filter="date"]')) return applyQueueHistoryDateFilter(e.target);
+  if (e.target.matches("[data-smpe-date-filter]")) return applySmpeDirectoryDateFilter(e.target);
+  if (e.target.form?.id === "queueAddForm") syncQueueAddPatientAvailability(e.target.form, { reset: true });
+  if (e.target.closest("#passwordResetForm")) {
+    const error = e.target.closest("form").querySelector("#passwordResetError");
+    if (error) error.textContent = "";
+    if (e.target.id === "resetOtp") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6);
+    if (e.target.id === "resetNewPassword") updateDesktopResetPasswordRules();
+    return;
+  }
+  if (e.target.id === "staffLoginPin") return updateDesktopPinEntry(e.target);
+  if (e.target.id === "staffLoginConfirmPin") { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); return; }
+  if (e.target.id === "profileNewPassword") updateProfilePasswordRules(e.target.form);
+  if (["clinicAccountPassword", "clinicAccountConfirmPassword"].includes(e.target.id)) {
+    if (e.target.id === "clinicAccountPassword") updateClinicAccountPasswordRules(e.target.form);
+    resetClinicAccountCreationConfirmation(e.target.form, "password");
+  }
+  if (["clinicAccountPin", "clinicAccountConfirmPin"].includes(e.target.id)) {
+    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6);
+    resetClinicAccountCreationConfirmation(e.target.form, "pin");
+  }
+  if (e.target.form?.id === "staffForm" && !e.target.form.classList.contains("account-create-form")) {
+    resetClinicAccountEditConfirmation(e.target.form, e.target.closest("[data-account-section]")?.dataset.accountSection);
+    syncClinicAccountEditSaveState(e.target.form);
+  }
+  if (updateSmpeEditDraft(e.target)) return;
+  if (e.target.closest("#smpeReviewForm") && e.target.name === "remarks" && state.smpeSelection) {
+    state.smpeSelection.reviewRemarks = e.target.value;
+    return;
+  }
+  if (handleBookingScheduleInput(e.target)) return;
+  if (e.target.id === "loginEmail" && state.rememberMe) {
+    saveRememberedLogin(e.target.value, true);
+  }
+  if (e.target.matches("[data-search]")) {
+    state.search = e.target.value;
+    clearTimeout(window.searchTimer);
+    const searchInput = e.target;
+    const searchPage = state.page;
+    window.searchTimer = setTimeout(() => {
+      if (!searchInput.isConnected || state.page !== searchPage || state.screen !== "app") return;
+      const focused = document.activeElement === searchInput;
+      const start = searchInput.selectionStart;
+      const end = searchInput.selectionEnd;
+      const direction = searchInput.selectionDirection;
+      renderWorkspacePageInPlace();
+      if (focused) {
+        const replacement = document.querySelector("#pageContent [data-search]");
+        replacement?.focus({ preventScroll: true });
+        if (replacement && start !== null && end !== null) {
+          replacement.setSelectionRange(start, end, direction || "none");
+        }
+      }
+    }, 180);
+  }
+  if (e.target.classList.contains("otp-input")) {
+    e.target.value = e.target.value.replace(/\D/g, "");
+    if (e.target.value) e.target.nextElementSibling?.focus();
+    if (e.target.classList.contains("account-verification-otp-input")) {
+      const error = document.querySelector("#accountVerificationError");
+      if (error) error.textContent = "";
+      syncAccountVerificationControls();
+    }
+  }
+  const draftForm =
+    e.target.id === "unavailableDate" ? null : editableDraftForm(e.target);
+  if (draftForm) {
+    state.formDirty = true;
+    scheduleFormDraftSave(draftForm);
+    if (draftForm.id === "profileForm") {
+      resetProfileConfirmation(draftForm, e.target.closest("[data-profile-section]")?.dataset.profileSection);
+      syncProfileSaveState(draftForm);
+    }
+  }
+});
+document.addEventListener("change", async (e) => {
+  if (e.target.matches("[data-dashboard-history-end]")) {
+    if (e.target.validity.valid && e.target.value) changeDashboardHistoryDate(e.target.value);
+    return;
+  }
+  if (e.target.matches('[data-clinic-report-date]')) {
+    if (state.page !== 'reports' || !canAccessClinicReports() || state.clinicReportLoading || state.clinicReportExportBusy) return;
+    state.clinicReportDate = e.target.value ? e.target.value + (state.clinicReportKind === 'monthly' ? '-01' : '') : '';
+    state.clinicReportError = ''; return renderWorkspacePageInPlace();
+  }
+  if (e.target.matches("[data-smpe-date-filter]")) {
+    return applySmpeDirectoryDateFilter(e.target);
+  }
+  if (e.target.form?.id === "staffForm" && !e.target.form.classList.contains("account-create-form")) {
+    resetClinicAccountEditConfirmation(e.target.form, e.target.closest("[data-account-section]")?.dataset.accountSection);
+    syncClinicAccountEditSaveState(e.target.form);
+  }
+  if (e.target.id === "patientRegisteredAccount") {
+    selectPatientRecordAccount(e.target.form);
+    return;
+  }
+  if (e.target.matches("[data-queue-history-filter]")) {
+    if (state.page !== "queue" || state.filter !== "history") return;
+    if (e.target.dataset.queueHistoryFilter === "date") return applyQueueHistoryDateFilter(e.target);
+    if (e.target.dataset.queueHistoryFilter === "status") state.queueHistoryStatusFilter = e.target.value || "all";
+    if (e.target.dataset.queueHistoryFilter === "service") state.queueHistoryServiceFilter = e.target.value || "all";
+    return renderWorkspacePageInPlace();
+  }
+  if (updateSmpeEditDraft(e.target)) return;
+  if (e.target.closest("#smpeReviewForm") && e.target.name === "reviewConfirmed" && state.smpeSelection) {
+    state.smpeSelection.reviewConfirmed = e.target.checked;
+    return;
+  }
+  if (handleBookingScheduleSelection(e.target)) return;
+  if (e.target.matches('#queueAddForm select[name="userId"]')) {
+    const patient = queuePatientForSelection(e.target.value);
+    const nameControl = e.target.form.elements.namedItem("patientName");
+    nameControl.value = patient?.name || "";
+    nameControl.readOnly = Boolean(patient);
+    nameControl.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (e.target.form?.id === "queueAddForm") syncQueueAddPatientAvailability(e.target.form, { reset: true });
+  if (e.target.id === "desktopAppointmentPatient") return fillDesktopAppointmentPatient(e.target.value);
+  if (e.target.id === "desktopAppointmentService") return updateAppointmentSlotSelect("desktopAppointmentDate", "desktopAppointmentSlot");
+  if (e.target.id === "rememberLogin") {
+    state.rememberMe = Boolean(e.target.checked);
+    const email =
+      document.querySelector("#loginEmail")?.value ||
+      state.rememberedLoginEmail ||
+      "";
+    saveRememberedLogin(email, state.rememberMe);
+    if (!state.rememberMe) {
+      localStorage.removeItem(APP_SESSION_KEY);
+      localStorage.removeItem(APP_ROLE_KEY);
+      localStorage.removeItem(FIREBASE_SESSION_KEY);
+    }
+    return;
+  }
+  if (e.target.matches("[data-slot-date-target]")) {
+    updateAppointmentSlotSelect(
+      e.target.id,
+      e.target.dataset.slotDateTarget,
+      e.target.dataset.slotExclude || "",
+    );
+    return;
+  }
+  if (e.target.matches("[data-filter-select]")) {
+    state.filter = e.target.value;
+    render();
+  }
+  if (e.target.matches("[data-account-type-filter]")) {
+    state.accountTypeFilter = e.target.value;
+    render();
+  }
+  if (e.target.matches("[data-appointment-filter]")) {
+    const filterName = e.target.dataset.appointmentFilter;
+    const value = e.target.value;
+    if (filterName === "source") state.appointmentSourceFilter = value;
+    if (filterName === "date") state.appointmentDateFilter = value;
+    if (filterName === "dateMode") {
+      state.appointmentDateMode = value || "all";
+      state.appointmentDateFilter = "";
+      if (state.appointmentDateMode === "custom_date" && !state.appointmentDateFrom) {
+        state.appointmentDateFrom = todayISO;
+      }
+      if (state.appointmentDateMode === "custom_range") {
+        state.appointmentDateFrom ||= todayISO;
+        state.appointmentDateTo ||= state.appointmentDateFrom;
+      }
+    }
+    if (filterName === "dateFrom") state.appointmentDateFrom = value;
+    if (filterName === "dateTo") state.appointmentDateTo = value;
+    if (filterName === "booked") state.appointmentBookedFilter = value;
+    if (filterName === "status") state.appointmentStatusFilter = value;
+    if (filterName === "service") state.appointmentServiceFilter = value;
+    if (filterName === "doctor") state.appointmentDoctorFilter = value;
+    render();
+  }
+  if (e.target.matches("[data-system-log-filter]")) {
+    const filterName = e.target.dataset.systemLogFilter;
+    if (filterName === "date") return applySystemLogDateFilter(e.target);
+    const value = e.target.value || (filterName === "date" ? "" : "all");
+    if (filterName === "role") state.systemLogRoleFilter = value;
+    if (filterName === "action") state.systemLogActionFilter = value;
+    if (filterName === "source") state.systemLogSourceFilter = value;
+    render();
+  }
+  if (e.target.matches("[data-appointment-badge-mode]")) {
+    state.appointmentBadgeMode = e.target.value || "total";
+    render();
+  }
+  if (e.target.matches("[data-doctor-filter]")) {
+    state.scheduleDoctor = e.target.value;
+    render();
+  }
+  if (e.target.id === "profilePhotoInput" && e.target.files?.[0]) {
+    const input = e.target;
+    const file = e.target.files[0];
+    try {
+      setSyncStatus("saving", "Preparing profile photo");
+      const photo = await compressProfilePhoto(file);
+      await saveProfilePhoto(photo, "Profile photo saved.");
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Photo save failed");
+      toast(error.message || "The profile photo could not be saved.", "error");
+    } finally {
+      input.value = "";
+    }
+  }
+  const draftForm =
+    e.target.id === "unavailableDate" ? null : editableDraftForm(e.target);
+  if (draftForm) {
+    state.formDirty = true;
+    saveFormDraft(draftForm);
+    if (draftForm.id === "profileForm") {
+      resetProfileConfirmation(draftForm, e.target.closest("[data-profile-section]")?.dataset.profileSection);
+      syncProfileSaveState(draftForm);
+    }
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && e.target.matches("#staffForm.account-edit-form:not(.account-create-form) input")) {
+    e.preventDefault();
+    const section = e.target.closest("[data-account-section]")?.dataset.accountSection;
+    // Match Update Profile: Enter verifies a section; only Save Changes commits it.
+    if (section === "password" || section === "pin") confirmClinicAccountEditSection(e.target.form, section);
+    return;
+  }
+  if (e.key === "Enter" && !e.isComposing && e.target.matches("#profileForm input")) {
+    e.preventDefault();
+    const section = e.target.closest("[data-profile-section]")?.dataset.profileSection;
+    // Enter in a security field checks that section; only the footer submits changes.
+    if (section === "password" || section === "pin") confirmProfileSection(e.target.form, section);
+    return;
+  }
+  if (e.key === "Escape") {
+    if (document.querySelector(".tv-display")) {
+      return;
+    }
+    if (modalRoot.innerHTML) {
+      closeModal();
+      return;
+    }
+  }
+  if (
+    e.target.classList.contains("otp-input") &&
+    e.key === "Backspace" &&
+    !e.target.value
+  )
+    e.target.previousElementSibling?.focus();
+});
+document.addEventListener("paste", (e) => {
+  if (e.target.classList.contains("otp-input")) {
+    e.preventDefault();
+    const inputs = [...e.target.closest("form").querySelectorAll(".otp-input")];
+    const code = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, inputs.length);
+    inputs.forEach((input, index) => { input.value = code[index] || ""; });
+    inputs[Math.min(code.length, inputs.length - 1)]?.focus();
+    if (e.target.classList.contains("account-verification-otp-input")) syncAccountVerificationControls();
+  }
+});
+
+document.addEventListener("submit", async (e) => {
+  if (e.target.id === "serviceSlotScheduleForm") { e.preventDefault(); return saveBookingSchedule(); }
+  e.preventDefault();
+  if (e.target.id === "smpeEditForm") { await submitSmpeEdit(e.target); return; }
+  if (e.target.id === "smpeReviewForm") {
+    await submitSmpeReview(e.target);
+    return;
+  }
+  if (e.target.id === "accountDeleteOtpForm") {
+    const pending = state.pendingAccountDeletion;
+    const code = [...document.querySelectorAll(".account-delete-otp-input")]
+      .map((input) => input.value)
+      .join("");
+    const error = document.querySelector("#accountDeleteError");
+    const submit = document.querySelector('button[form="accountDeleteOtpForm"]');
+    if (!pending?.userId || !pending.challengeToken) {
+      if (error) error.textContent = "Request a new deletion code before continuing.";
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      if (error) error.textContent = "Please enter the complete 6-digit deletion code.";
+      return;
+    }
+    if (!state.firebase?.idToken || !window.AlphaFirebase?.deleteStaffAccount) {
+      if (error) error.textContent = "The secure clinic account session is unavailable. Please sign in again and retry.";
+      return;
+    }
+    submit.disabled = true;
+    submit.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Deleting...';
+    try {
+      await renewSecureDesktopSession();
+      await AlphaFirebase.deleteStaffAccount(
+        state.firebase.idToken,
+        pending.userId,
+        { challengeToken: pending.challengeToken, code },
+      );
+      const deletedName = pending.name;
+      data.staff = data.staff.filter((staff) => staff.userId !== pending.userId);
+      closeModal({ preserveDraft: false });
+      save({ sync: false });
+      setSyncStatus("live", "Account deleted");
+      toast(`${deletedName} was deleted from the Staff Portal.`);
+      render();
+      scheduleRealtimePoll(250);
+    } catch (deleteError) {
+      console.warn(deleteError);
+      submit.disabled = false;
+      submit.innerHTML = '<i class="fa-solid fa-trash"></i> Delete Account';
+      if (error) error.textContent = AlphaFirebase.friendlyError(deleteError);
+    }
+    return;
+  }
+  if (e.target.id === "accountVerificationOtpForm") return submitAccountCreationOtp(e.target);
+  if (e.target.id === "emailChangeOtpForm") {
+    const pending = state.pendingEmailChange;
+    if (!pending) return;
+    const code = [...document.querySelectorAll(".email-change-otp-input")]
+      .map((input) => input.value)
+      .join("");
+    const error = document.querySelector("#emailChangeError");
+    const submit = document.querySelector(
+      'button[form="emailChangeOtpForm"]',
+    );
+
+    if (pending.seconds === 0) {
+      error.textContent = "This code has expired. Please request a new one.";
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      error.textContent = "Please enter the complete 6-digit PIN code.";
+      return;
+    }
+    if (!pending.challengeToken) {
+      error.textContent = "Request a new PIN code before continuing.";
+      return;
+    }
+
+    submit.disabled = true;
+    submit.innerHTML =
+      '<i class="fa-solid fa-circle-notch fa-spin"></i> Verifying...';
+
+    try {
+      await ensureFirebaseSession();
+      const verified = await AlphaFirebase.verifyStaffEmailChange(
+        state.firebase.idToken,
+        pending.challengeToken,
+        code,
+        {
+          newEmail: pending.newEmail,
+          targetUserId: pending.targetUserId,
+        },
+      );
+
+      if (verified.customToken) {
+        const secureSession = await AlphaFirebase.signInWithCustomToken(
+          verified.customToken,
+        );
+        persistFirebaseSession({
+          ...state.firebase,
+          ...secureSession,
+          desktopTwoFactor: true,
+          email: verified.email || pending.newEmail,
+          expiresAt: Date.now() + secureSession.expiresIn * 1000,
+        });
+      }
+
+      await applyVerifiedEmailChange(pending);
+      closeModal();
+    } catch (error) {
+      console.warn(error);
+      submit.disabled = false;
+      submit.innerHTML = '<i class="fa-solid fa-shield-check"></i> Verify Email';
+      const friendly = window.AlphaFirebase?.friendlyError
+        ? AlphaFirebase.friendlyError(error)
+        : String(error?.message || error);
+      errorMessage(error);
+      document.querySelector("#emailChangeError").textContent = friendly;
+      toast(friendly, "error");
+    }
+    return;
+  }
+  if (e.target.id === "queueAddForm") {
+    const queueForm = e.target;
+    const fd = Object.fromEntries(new FormData(e.target));
+    const selectedPatient = queuePatientForSelection(String(fd.userId || ""));
+    if (fd.userId && !selectedPatient) { toast("The selected patient is no longer available. Reopen the form and choose again.", "error"); return; }
+    const patientName = String(fd.patientName || "").trim();
+    const serviceName = String(fd.serviceName || "").trim();
+    const floor = String(fd.floor || "").trim();
+    const room = String(fd.room || "").trim();
+    const submit =
+      e.submitter || document.querySelector('button[form="queueAddForm"]');
+    if (submit?.disabled) return;
+    if (syncQueueAddPatientAvailability(queueForm)) return;
+
+    if (!patientName) {
+      toast("Enter the patient name first.", "error");
+      return;
+    }
+    if (!serviceName) {
+      toast("Select the patient's service first.", "error");
+      return;
+    }
+    if (!["1st Floor", "2nd Floor", "3rd Floor"].includes(floor) || !room) {
+      toast("Choose the destination floor and enter the room first.", "error");
+      return;
+    }
+    if (
+      !state.firebase?.idToken ||
+      !window.AlphaFirebase?.createQueueEntry
+    ) {
+      toast(
+        "The secure Firebase queue session is unavailable. Reload the desktop app and try again.",
+        "error",
+      );
+      return;
+    }
+
+    queueForm.dataset.queueSaving = "true";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Adding...";
+    }
+    setSyncStatus("saving", "Adding to queue");
+
+    try {
+      await renewSecureDesktopSession();
+      if (syncQueueAddPatientAvailability(queueForm)) { setSyncStatus("live", "Queue unchanged"); return; }
+      const result = await AlphaFirebase.createQueueEntry(
+        state.firebase.idToken,
+        {
+          ...(selectedPatient?.userId ? { userId: selectedPatient.userId } : selectedPatient?.clinicRecordId ? { clinicRecordId: selectedPatient.clinicRecordId } : {}),
+          id: String(fd.queueRequestId || ""),
+          serviceName,
+          floor,
+          room,
+          patientName,
+        },
+      );
+      const savedEntry = result?.queueEntry || result?.entry;
+      if (!savedEntry?.id || !savedEntry?.queueNo) throw new Error("The queue was not confirmed by the server. Please try again.");
+      if (selectedPatient?.clinicRecordId && (savedEntry.clinicRecordId !== selectedPatient.clinicRecordId || savedEntry.userId)) {
+        throw new Error("The backend did not confirm the clinic patient link. Update the backend and refresh the queue before retrying.");
+      }
+      if (result?.duplicate && String(savedEntry.id) !== String(fd.queueRequestId)) {
+        applyAddedQueueEntry(savedEntry);
+        const error = new Error(`This patient already has an ongoing queue entry (${savedEntry.queueNo}). Complete or cancel it before adding another.`);
+        error.code = "QUEUE_PATIENT_ALREADY_QUEUED";
+        throw error;
+      }
+      closeModal({ preserveDraft: false });
+      await loadFirebaseData({ renderAfter: false, silent: true });
+      applyAddedQueueEntry(savedEntry);
+      state.filter = "all";
+      setSyncStatus("live", "Queue updated");
+      const savedQueueNo =
+        result?.queueEntry?.queueNo ||
+        (result?.queueEntry?.queueNumber
+          ? `A-${String(Number(result.queueEntry.queueNumber)).padStart(3, "0")}`
+          : savedEntry.queueNo);
+      toast(
+        result?.duplicate
+          ? `${patientName} is already in the queue as ${savedQueueNo}.`
+          : `${patientName} added to the queue as ${savedQueueNo}.`,
+      );
+      render();
+      scheduleRealtimePoll(250);
+    } catch (error) {
+      console.warn(error);
+      if (error.code === "QUEUE_PATIENT_ALREADY_QUEUED") {
+        setSyncStatus("live", "Queue unchanged");
+        if (queueForm.isConnected) syncQueueAddPatientAvailability(queueForm, { serverConflict: error.message });
+      } else {
+        setSyncStatus("error", "Queue update failed");
+        toast(AlphaFirebase.friendlyError(error), "error");
+      }
+    } finally {
+      delete queueForm.dataset.queueSaving;
+      if (queueForm.isConnected) {
+        if (submit) submit.textContent = "Add Patient";
+        syncQueueAddPatientAvailability(queueForm);
+      }
+    }
+    return;
+  }
+  if (e.target.id === "desktopAppointmentForm") {
+    const fd = Object.fromEntries(new FormData(e.target));
+    const submit =
+      e.submitter || e.target.querySelector('button[type="submit"]');
+    const [timeSlotId = "", startTime = "", endTime = ""] = String(
+      fd.slot || "",
+    ).split("|");
+
+    const patient = data.patients.find((item) => item.userId === fd.userId && item.status !== "inactive");
+    if (!patient) { toast("Choose a registered patient before saving the appointment.", "error"); return; }
+    if (!fd.patientName || !fd.contactNumber || !fd.serviceName || !fd.appointmentDate || !timeSlotId) {
+      toast("Complete the patient, service, date, and available time slot first.", "error");
+      return;
+    }
+    if (!window.AlphaFirebase?.createAppointment) {
+      toast("Realtime appointment service is still connecting. Try again in a moment.", "error");
+      return;
+    }
+
+    if (submit) {
+      submit.disabled = true;
+      submit.innerHTML =
+        '<i class="fa-solid fa-circle-notch fa-spin"></i> Saving...';
+    }
+    setSyncStatus("saving", "Saving appointment");
+
+    try {
+      await ensureFirebaseSession();
+      e.target.dataset.requestId ||= 'desktop-' + (window.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2));
+      await AlphaFirebase.createAppointment(state.firebase.idToken, {
+        requestId: e.target.dataset.requestId, userId: patient.userId,
+        scheduledAt: appointmentScheduledAt(fd.appointmentDate, startTime),
+        serviceName: fd.serviceName, contactNumber: fd.contactNumber,
+        doctor: fd.doctor || 'Clinic team', email: fd.email || '',
+        notes: fd.notes || '', patientName: patient.name, patientId: patient.id,
+        startTime, endTime, timeSlotId, bookingSource: 'desktop',
+      });
+      await loadFirebaseData({renderAfter:false,silent:true});
+      closeModal({ preserveDraft: false });
+      setSyncStatus("live", "Appointments live");
+      toast("Desktop appointment saved.");
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Appointment save failed");
+      toast(error.message || "The appointment could not be saved.", "error");
+      if (submit) {
+        submit.disabled = false;
+        submit.innerHTML =
+          '<i class="fa-solid fa-calendar-plus"></i> Save Appointment';
+      }
+    }
+    return;
+  }
+  if (e.target.id === "passwordResetForm") return submitDesktopPasswordReset(e.target);
+  if (e.target.id === "loginForm") {
+    const email = document.querySelector("#loginEmail").value;
+    const pw = document.querySelector("#loginPassword").value;
+    const error = document.querySelector("#loginError");
+    const submit = e.target.querySelector('button[type="submit"]');
+    state.passwordResetEmail = "";
+    state.rememberMe = Boolean(
+      document.querySelector("#rememberLogin")?.checked,
+    );
+    if (!state.rememberMe) {
+      localStorage.removeItem(APP_SESSION_KEY);
+      localStorage.removeItem(APP_ROLE_KEY);
+      localStorage.removeItem(FIREBASE_SESSION_KEY);
+    }
+    if (!email.includes("@") || pw.length < 6) {
+      error.textContent = "Please enter a valid email and password.";
+      return;
+    }
+    saveRememberedLogin(email, state.rememberMe);
+
+    if (!window.AlphaFirebase?.configured()) {
+      error.textContent =
+        window.AlphaFirebase?.configurationError?.() ||
+        "Firebase is not configured for this desktop app. Restart Electron after updating .env.";
+      return;
+    }
+
+    submit.disabled = true;
+    submit.innerHTML =
+      '<i class="fa-solid fa-circle-notch fa-spin"></i> Connecting...';
+    error.textContent = "";
+
+    try {
+      const requestedRole = state.loginMode === "admin" ? "admin" : "staff";
+      const auth = await AlphaFirebase.signIn(email.trim(), pw, requestedRole);
+      const profile = await AlphaFirebase.getUserProfile(
+        auth.idToken,
+        auth.uid,
+        auth.accountProfile,
+      );
+      if (state.loginMode !== requestedRole || state.screen !== "login" || !e.target.isConnected) return;
+      const accountRole = String(profile?.role || "").toLowerCase();
+
+      if (!accountRole) {
+        throw new Error("This Firebase account has no Alpha Star role.");
+      }
+
+      if (
+        profile.status &&
+        String(profile.status).toLowerCase() !== "active"
+      ) {
+        throw new Error("This account is inactive.");
+      }
+
+      if (!["admin", "staff"].includes(accountRole)) {
+        throw new Error(
+          "This account is not authorized to use the Alphastar desktop system.",
+        );
+      }
+
+      if (accountRole !== requestedRole) {
+        throw new Error(
+          requestedRole === "admin"
+            ? "This login is for administrator accounts only. Please use a registered admin email."
+            : "This login is for staff accounts only. Administrators must use Admin Login.",
+        );
+      }
+
+      state.loginMode = accountRole;
+      state.role = accountRole;
+      setAuthenticationValue(APP_ROLE_KEY, state.role, state.rememberMe);
+      const profileEmail = normalizeEmail(profile.email || auth.email || email);
+      saveRememberedLogin(profileEmail, state.rememberMe, accountRole);
+      const profileName =
+        profile.displayName || profile.name || email.split("@")[0] || email;
+      if (profile.role === "admin") {
+        data.adminProfile ||= structuredClone(cleanDefaults.adminProfile);
+        data.adminProfile.name = profileName;
+        data.adminProfile.email = profileEmail;
+      }
+      persistFirebaseSession({
+        ...auth,
+        email: profileEmail,
+        role: accountRole,
+        name: profileName,
+        linkedId: profile.linkedId || "",
+        expiresAt: Date.now() + auth.expiresIn * 1000,
+      });
+      resetOtpSession();
+      await sendCurrentOtpEmail();
+      state.screen = "otp";
+      render();
+    } catch (loginError) {
+      console.warn(loginError);
+      clearFirebaseSession();
+      error.textContent = AlphaFirebase.friendlyError(loginError);
+    } finally {
+      submit.disabled = false;
+      submit.innerHTML = 'Sign In <i class="fa-solid fa-arrow-right"></i>';
+    }
+    return;
+  }
+  if (e.target.id === "otpForm") return submitDesktopPin(e.target, e.submitter);
+  if (e.target.id === "staffForm") {
+    if (!e.target.classList.contains("account-create-form")) {
+      if (!e.submitter?.matches("[data-account-edit-save]")) return;
+      return submitClinicAccountEditSection(e.target, "details");
+    }
+    const fd = cleanStaffFormData(Object.fromEntries(new FormData(e.target)));
+    const found = data.staff.find((s) => s.id === state.selectedId);
+    if (!fd.name || !validEmail(fd.email) || !fd.contact || !fd.role)
+      return toast("Please complete the clinic account details.", "error");
+    if (!found) {
+      if (!syncClinicAccountCreationControls(e.target)) {
+        return toast("Confirm the password and PIN before adding the account.", "error");
+      }
+      const passwordError = clinicAccountPasswordError(fd.password, fd.confirmPassword, { required: true });
+      if (passwordError) return toast(passwordError, "error");
+      if (!/^\d{6}$/.test(fd.pin || "") || fd.pin !== fd.confirmPin) return toast("Create and confirm the same 6-digit PIN.", "error");
+      const submit =
+        e.submitter || e.target.querySelector('button[type="submit"]');
+      if (!submit) {
+        toast(
+          "The create-account button is unavailable. Please reopen this form and try again.",
+          "error",
+        );
+        return;
+      }
+      submit.disabled = true;
+      submit.innerHTML =
+        '<i class="fa-solid fa-circle-notch fa-spin"></i> Sending OTP...';
+      try {
+        await beginAccountCreationVerification({ formData: fd, email: fd.email, name: fd.name });
+      } catch (createError) {
+        console.warn(createError);
+        toast(AlphaFirebase.friendlyError(createError), "error");
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Add Account";
+      }
+      return;
+    }
+    if (didEmailChange(found.email, fd.email)) {
+      toast("The sign-in email cannot be changed from account management. Reload this account's saved details.", "error");
+      return;
+    }
+    return toast("Reopen Add Account before creating an account.", "error");
+  }
+  if (e.target.id === "signupForm") {
+    const fd = Object.fromEntries(new FormData(e.target));
+    const name = (fd.name || "").trim();
+    const email = (fd.email || "").trim();
+    const password = fd.password || "";
+    const error = document.querySelector("#signupError");
+    const submit = e.target.querySelector('button[type="submit"]');
+
+    if (!name || !email.includes("@") || password.length < 6) {
+      error.textContent =
+        "Please enter your full name, a valid email, and a password with at least 6 characters.";
+      return;
+    }
+
+    submit.disabled = true;
+    submit.innerHTML =
+      '<i class="fa-solid fa-circle-notch fa-spin"></i> Creating account...';
+    error.textContent = "";
+
+    try {
+      const auth = await AlphaFirebase.signUp(email, password, name);
+
+      await AlphaFirebase.getUserProfile(auth.idToken, auth.uid).then(
+        (profile) => {
+          if (!profile?.role) {
+            throw new Error("No role assigned to this account.");
+          }
+          state.role = profile.role;
+          setAuthenticationValue(APP_ROLE_KEY, state.role, state.rememberMe);
+          persistFirebaseSession({
+            ...auth,
+            role: profile.role,
+            name: profile.name || name || email,
+            linkedId: profile.linkedId || "",
+            expiresAt: Date.now() + auth.expiresIn * 1000,
+          });
+        },
+      );
+
+      await loadFirebaseData();
+
+      startSession();
+    } catch (signupError) {
+      console.warn(signupError);
+      clearFirebaseSession();
+      error.textContent = AlphaFirebase.friendlyError(signupError);
+      submit.disabled = false;
+      submit.innerHTML = "Create Account";
+    }
+    return;
+  }
+  if (e.target.id === "patientForm") {
+    return savePatientRecordForm(e.target);
+  }
+  if (e.target.id === "inventoryForm") {
+    const fd = Object.fromEntries(new FormData(e.target));
+    ["stock", "reorder"].forEach(
+      (x) => (fd[x] = Number(fd[x])),
+    );
+    const found = data.inventory.find((i) => i.id === state.selectedId);
+    if (found) Object.assign(found, fd);
+    else
+      data.inventory.push({
+        id: `MED-${String(data.inventory.length + 1).padStart(3, "0")}`,
+        ...fd,
+      });
+    save();
+    markFormDraftCommitted(e.target);
+    state.subview = "list";
+    state.formDirty = false;
+    toast(found ? "Medicine updated." : "Medicine added to inventory.");
+    return render();
+  }
+  if (e.target.id === "scheduleForm") {
+    return saveScheduleForm(e.target);
+  }
+  if (e.target.id === "availabilityForm") {
+    const form = new FormData(e.target);
+    const opening = form.get("opening");
+    const closing = form.get("closing");
+    if (opening === closing)
+      return toast("Opening and closing time cannot be the same.", "error");
+    data.availability.days = form.getAll("days");
+    data.availability.opening = opening;
+    data.availability.closing = closing;
+    data.availability.slots = Number(form.get("slots"));
+    save();
+    markFormDraftCommitted(e.target);
+    state.formDirty = false;
+    toast("Clinic availability saved.");
+    return;
+  }
+  if (e.target.id === "profileForm") {
+    if (!e.submitter?.matches("[data-profile-save]")) return;
+    return submitProfileChanges(e.target);
+  }
+});
+
+function startSession() {
+  transitionScreen(
+    () => {
+      state.screen = "app";
+      resetWorkspaceNavigation();
+      persistAppSession(state.role);
+      startDesktopIdleTimer({ verified: true });
+    },
+    {
+      mode: "workspace",
+      workspaceTop: true,
+      afterRender: () => {
+        startRealtimeSync();
+        toast(`Welcome to Alpha Star Clinic, ${welcomeUserName()}!`);
+      },
+    },
+  );
+}
+
+async function resumeFirebaseSession() {
+  if (state.screen !== "app" || !state.firebase?.refreshToken) return;
+  const owner = state.firebase.uid;
+  const generation = state.syncGeneration || 0;
+  const isCurrent = () => owner === state.firebase?.uid && generation === (state.syncGeneration || 0);
+  try {
+    setSyncStatus("connecting", "Connecting");
+    await ensureFirebaseSession();
+    if (!isCurrent()) return;
+    await loadFirebaseData({ renderAfter: true, silent: true });
+    if (!isCurrent()) return;
+    startRealtimeSync();
+    showResumedWelcomeToast();
+  } catch (error) {
+    if (!isCurrent()) return;
+    console.warn(error);
+    if (![401, 403].includes(error.status) && !/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND/.test(String(error.message || ""))) {
+      setSyncStatus("offline", "Connection unavailable - showing cached data");
+      scheduleRealtimePoll(REALTIME_SYNC_FAST_MS);
+      return;
+    }
+    clearAppSession();
+    clearFirebaseSession();
+    state.screen = "login";
+    render();
+    toast("Please sign in again to reconnect Firebase.", "error");
+  }
+}
+
+function desktopPinAuthenticationRevoked(error) {
+  return /INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND|TOKEN_EXPIRED|INVALID_ID_TOKEN|STAFF_PIN_ACCOUNT_INVALID/.test(
+    String(error?.code || "") + " " + String(error?.message || ""));
+}
+
+async function resumeDesktopPinSession() {
+  if (state.screen !== "otp" || state.pinConfigured !== null) return;
+  const owner = state.firebase?.uid, generation = state.syncGeneration || 0;
+  const attemptRevision = state.pinAttemptRevision || 0;
+  const isCurrent = () => owner && owner === state.firebase?.uid && generation === (state.syncGeneration || 0) &&
+    attemptRevision === (state.pinAttemptRevision || 0) && state.screen === "otp";
+  try {
+    if (!(await ensureFirebaseSession()) || !isCurrent()) return;
+    const result = await AlphaFirebase.startStaffTwoFactor(state.firebase.idToken);
+    if (!isCurrent()) return;
+    state.pinConfigured = result.configured === true;
+    persistFirebaseSession({ ...state.firebase, desktopPinConfigured: state.pinConfigured });
+    if (!state.pinVerifying) renderOtp();
+  } catch (error) {
+    if (!isCurrent()) return;
+    if (desktopPinAuthenticationRevoked(error)) {
+      clearAppSession(); clearFirebaseSession(); state.screen = "login"; render();
+      toast("Your account session expired. Please sign in again.", "error");
+    } else {
+      const hint = document.querySelector("#otpError");
+      if (hint) hint.textContent = AlphaFirebase.friendlyError(error);
+    }
+  }
+}
+
+function showResumedWelcomeToast() {
+  if (!resumedAppLaunch || resumedWelcomeToastShown) return;
+  resumedWelcomeToastShown = true;
+  setTimeout(() => {
+    if (state.screen === "app") {
+      toast(`Welcome back to Alpha Star Clinic, ${welcomeUserName()}!`);
+    }
+  }, 350);
+}
+
+function renderDashboard() {
+  const overview = dashboardOverviewModel();
+  const pending = overview.pending;
+  const activeQueue = overview.active.length;
+  const todaysAppointments = overview.homes;
+  const userName = currentUser().shortName;
+  const dashboardUser = currentUser();
+  const dashboardProfile = activeProfile();
+  const portalLogo = `<img class="welcome-brand-logo" src="${esc(dashboardLogoSrc())}" alt="Alphastar logo" />`;
+  const portalTitle = state.role === "admin"
+    ? "ALPHASTAR ADMIN PORTAL"
+    : "ALPHASTAR STAFF PORTAL";
+  const portalAccount =
+    dashboardProfile.accountId ||
+    dashboardProfile.id ||
+    state.firebase?.uid ||
+    "Alpha Star";
+  const portalRole =
+    state.role === "admin" ? "Administrator" : dashboardUser.subtitle || "Clinic Staff";
+  const dashboardWelcome =
+    state.role === "admin"
+      ? "Oversee clinic activity, staff accounts, and daily performance from one place."
+      : "Manage patient appointments, queue updates, and daily clinic tasks with ease.";
+  const todayActivity = AlphaDashboardOverview.renderToday(overview);
+  const adminAnalytics = state.role === "admin" ? AlphaDashboardOverview.renderPerformance(overview) + AlphaDashboardOverview.renderInventory(overview) : "";
+  return `<div class="dashboard-page" data-dashboard-role="${esc(state.role)}"><div class="dashboard-welcome-sticky"><div class="welcome-banner"><div class="welcome-copy"><span class="portal-kicker">${portalTitle}</span><h2>Welcome back, ${esc(userName)}!</h2><p>${dashboardWelcome}</p><div class="portal-pills"><span>ACCOUNT: ${esc(portalAccount)}</span><span>ROLE: ${esc(portalRole)}</span></div></div><div class="welcome-brand">${portalLogo}</div></div></div><div class="dashboard-scroll-content"><div class="metrics-grid">${metric("fa-users-gear", data.staff.length, "Registered Clinic Accounts", "#0f9f8f", "#d4f4ed")}${metric("fa-list-ol", activeQueue, "Patients in Queue", "#14b8a6", "#d4f4ed")}${metric("fa-calendar-check", todaysAppointments.length, "Appointments Today", "#22c55e", "#e4f9eb")}${metric("fa-stethoscope", data.schedules.filter((schedule) => schedule.status !== "unavailable").length, "Available Doctors", "#0b645a", "#d4f4ed")}${metric("fa-file-waveform", data.patients.length, "Patient Records", "#0f766e", "#d4f4ed")}${metric("fa-clipboard-list", pending, "Pending Requests", "#ef4444", "#ffebed")}</div>${renderDashboardHistoryActivity()}${adminAnalytics}${todayActivity}</div></div>`;
+}
+
+function infoBlock(title, rows) {
+  return `<div class="info-block"><h4>${title}</h4><div class="info-list">${rows.map((r) => infoRow(...r)).join("")}</div></div>`;
+}
+function stockDialog(id, mode) {
+  const item = data.inventory.find(row => String(row.id) === String(id)), view = state.inventoryDetailView;
+  if (!item) return toast("Medicine record was not found.", "error");
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role) || !["add", "remove"].includes(mode)) return toast("This stock action is not available for your account.", "error");
+  const modal = modalRoot.querySelector(".inventory-detail-modal");
+  if (!modal || !view || view.id !== String(id) || view.owner !== state.firebase?.uid || view.generation !== (state.syncGeneration || 0) || state.inventoryStockAction || !state.firebase?.idToken) return false;
+  if (mode === "remove" && !(Number(item.stock) > 0)) return toast("This medicine is out of stock.", "error");
+  state.inventoryStockAction = { id: String(id), mode, view, modal, owner: view.owner, generation: view.generation, quantity: "1",
+    requestId: "inventory_" + Date.now() + "_" + Math.random().toString(36).slice(2), saving: false, error: "" };
+  const layer = document.createElement("div"); layer.className = "queue-action-layer inventory-stock-layer";
+  modal.append(layer); modal.setAttribute("aria-modal", "false");
+  for (const child of modal.children) if (child !== layer) child.inert = true;
+  layer.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelInventoryStockAction(); return; }
+    if (event.key !== "Tab") return;
+    const controls = [...layer.querySelectorAll("button:not([disabled]), input:not([disabled])")], index = controls.indexOf(document.activeElement);
+    if (!controls.length) { event.preventDefault(); return; }
+    if (event.shiftKey && index <= 0 || !event.shiftKey && (index < 0 || index === controls.length - 1)) { event.preventDefault(); controls[event.shiftKey ? controls.length - 1 : 0].focus(); }
+    event.stopPropagation();
+  });
+  renderInventoryStockAction(); return true;
+}
+function renderInventoryStockAction() {
+  const action = state.inventoryStockAction, layer = modalRoot.querySelector(".inventory-stock-layer");
+  const item = data.inventory.find(row => String(row.id) === action?.id);
+  if (!action || !layer || !item) return;
+  const label = action.mode === "add" ? "Add Stock" : "Remove Stock", disabled = action.saving ? "disabled" : "";
+  layer.innerHTML = `<section class="queue-action-confirmation inventory-stock-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="inventoryStockTitle" aria-busy="${action.saving}" tabindex="-1"><header class="inventory-stock-heading"><h3 id="inventoryStockTitle">${label}</h3><button type="button" class="modal-close" data-inventory-stock-cancel aria-label="Back to Manage" ${disabled}></button></header><div class="inventory-stock-summary"><strong>${esc(item.name)}</strong><span>${esc(item.id)} · ${Number(item.stock)} ${esc(item.unit || "units")}</span></div><form id="inventoryStockForm"><div class="form-group"><label for="stockQty">Quantity</label><input id="stockQty" type="number" min="1" step="1" max="${action.mode === "add" ? 9999 : Math.min(9999, Number(item.stock))}" value="${esc(action.quantity)}" required ${disabled}></div>${action.error ? `<p class="queue-action-error" role="alert">${esc(action.error)}</p>` : ""}<div class="queue-action-confirm-buttons"><button type="button" class="btn btn-secondary" data-inventory-stock-cancel ${disabled}>Cancel</button><button type="submit" class="btn" ${disabled}>${action.saving ? "Saving..." : label}</button></div></form></section>`;
+  layer.querySelector("form").addEventListener("submit", event => { event.preventDefault(); event.stopImmediatePropagation(); void submitInventoryStockAction(); });
+  layer.querySelector("#stockQty").addEventListener("input", event => { action.quantity = event.target.value; });
+  (layer.querySelector("#stockQty:not([disabled])") || layer.querySelector("section")).focus();
+}
+function cancelInventoryStockAction({ force = false } = {}) {
+  const action = state.inventoryStockAction, modal = modalRoot.querySelector(".inventory-detail-modal");
+  if (!action || action.saving && !force || modal !== action.modal) return false;
+  modal.querySelector(".inventory-stock-layer")?.remove();
+  for (const child of modal.children) child.inert = false;
+  modal.setAttribute("aria-modal", "true"); delete state.inventoryStockAction;
+  if (state.inventoryDetailView === action.view && data.inventory.some(row => String(row.id) === action.id)) inventoryDetailDialog(action.id, { refresh: true });
+  (modal.querySelector('[data-mode="' + action.mode + '"]:not([disabled])') || modal.querySelector("[data-close-modal]"))?.focus();
+  return true;
+}
+async function submitInventoryStockAction() {
+  const action = state.inventoryStockAction;
+  if (!action || action.saving) return false;
+  const isCurrent = () => state.screen === "app" && ["admin", "staff"].includes(state.role) && state.inventoryStockAction === action && state.inventoryDetailView === action.view && action.owner === state.firebase?.uid && action.generation === (state.syncGeneration || 0) && modalRoot.querySelector(".inventory-detail-modal") === action.modal;
+  if (!isCurrent()) return false;
+  action.quantity = action.modal.querySelector("#stockQty")?.value || action.quantity;
+  const quantity = Number(action.quantity);
+  action.saving = true; action.error = ""; renderInventoryStockAction();
+  try {
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 9999) throw Error("Enter a whole quantity from 1 to 9,999.");
+    if (!state.firebase?.idToken || !window.AlphaFirebase?.updateInventoryStock) throw Error("Restart or update the clinic backend before saving stock.");
+    await ensureFirebaseSession(); if (!isCurrent()) return false;
+    const result = await AlphaFirebase.updateInventoryStock(state.firebase.idToken, action.id, { requestId: action.requestId, mode: action.mode, quantity });
+    if (!isCurrent()) return false;
+    if (result?.ok !== true || result.item?.id !== action.id || !Number.isSafeInteger(result.item.stock) || result.item.stock < 0 || !result.transaction?.id || result.transaction.medicineId !== action.id || result.transaction.requestId !== action.requestId || result.transaction.quantity !== (action.mode === "add" ? quantity : -quantity)) throw Error("The server did not confirm this stock change. Retry this request or refresh Manage.");
+    const item = data.inventory.find(row => String(row.id) === action.id);
+    if (!item) throw Error("Medicine record was removed. Close Manage and refresh inventory.");
+    Object.assign(item, result.item);
+    data.transactions = [result.transaction, ...data.transactions.filter(row => row.id !== result.transaction.id)];
+    state.pendingRemoteData = null; state.liveChangePending = true;
+    save({ sync: false }); setSyncStatus("live", "Stock updated");
+    cancelInventoryStockAction({ force: true }); render({ keepWorkspaceScroll: true }); scheduleRealtimePoll(250);
+    toast("Stock updated."); return true;
+  } catch (error) {
+    if (isCurrent()) { action.saving = false; action.error = AlphaFirebase.friendlyError(error); renderInventoryStockAction(); }
+    return false;
+  } finally { action.saving = false; }
+}
+function consultationDialog(patientId) {
+  showModal({
+    title: "Add Consultation",
+    wide: true,
+    body: `<div class="form-row three"><div class="form-group"><label>Date *</label><input id="consultDate" type="date" value="${todayISO}" required></div><div class="form-group"><label>Time *</label><input id="consultTime" type="time" value="09:00" required></div><div class="form-group"><label>Doctor *</label><input id="consultDoctor" value="Dr. Miguel Reyes" required></div></div><div class="form-row"><div class="form-group"><label>Chief Complaint *</label><textarea id="consultComplaint" required></textarea></div><div class="form-group"><label>Vitals</label><textarea id="consultVitals"></textarea></div></div><div class="form-row"><div class="form-group"><label>Findings & Diagnosis *</label><textarea id="consultFindings" required></textarea></div><div class="form-group"><label>Treatment & Recommendation *</label><textarea id="consultTreatment" required></textarea></div></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" data-confirm="consultation" data-id="${patientId}"><i class="fa-solid fa-floppy-disk"></i> Save Consultation</button>`,
+  });
+}
+function labDialog(patientId) {
+  showModal({
+    title: "Add Lab Result",
+    body: `<div class="form-row"><div class="form-group"><label>Test Name *</label><input id="labTest" required></div><div class="form-group"><label>Test Date *</label><input id="labDate" type="date" value="${todayISO}" required></div></div><div class="form-group"><label>Result *</label><textarea id="labResult" required></textarea></div><div class="form-row"><div class="form-group"><label>Remarks</label><input id="labRemarks"></div><div class="form-group"><label>Doctor *</label><input id="labDoctor" value="Dr. Miguel Reyes" required></div></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" data-confirm="lab" data-id="${patientId}"><i class="fa-solid fa-floppy-disk"></i> Save Result</button>`,
+  });
+}
+function prescriptionDialog(patientId) {
+  showModal({
+    title: "Add Prescription",
+    wide: true,
+    body: `<div class="form-row three"><div class="form-group"><label>Medicine *</label><input id="rxMedicine" required></div><div class="form-group"><label>Dosage *</label><input id="rxDosage" required></div><div class="form-group"><label>Frequency *</label><input id="rxFrequency" required></div></div><div class="form-row three"><div class="form-group"><label>Duration *</label><input id="rxDuration" required></div><div class="form-group"><label>Prescribed By *</label><input id="rxDoctor" value="Dr. Miguel Reyes" required></div><div class="form-group"><label>Date *</label><input id="rxDate" type="date" value="${todayISO}" required></div></div><div class="form-group"><label>Instructions</label><textarea id="rxInstructions"></textarea></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn" data-confirm="prescription" data-id="${patientId}"><i class="fa-solid fa-floppy-disk"></i> Save Prescription</button>`,
+  });
+}
+function inventoryDetailDialog(id, { refresh = false } = {}) {
+  const item = data.inventory.find(entry => String(entry.id) === String(id));
+  if (!item) return toast("Medicine record was not found.", "error");
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role)) return false;
+  const existing = refresh && state.inventoryDetailView?.id === String(id) ? modalRoot.querySelector(".inventory-detail-modal") : null;
+  if (!existing && state.inventoryStockAction) return false;
+  const reference = esc(item.id), noStock = !(Number(item.stock) > 0);
+  const actions = `<button type="button" class="btn" data-stock="${reference}" data-mode="add">Add Stock</button><button type="button" class="btn btn-secondary" data-stock="${reference}" data-mode="remove" ${noStock ? 'disabled title="Out of stock"' : ""}>Remove Stock</button>${state.role === "admin" ? `<button type="button" class="btn btn-secondary" data-inventory-edit="${reference}">Edit Medicine</button>` : ""}`;
+  const content = {
+    title: "Manage Medicine", wide: true, className: "inventory-detail-modal",
+    body: `<div class="inventory-detail-hero"><div><span class="portal-kicker">MEDICINE INVENTORY</span><h3>${esc(item.name)}</h3><span class="inventory-detail-reference">${reference}</span></div>${statusBadge(stockStatus(item))}</div>${item.sampleData === true ? '<p class="inventory-sample-note">Demo record: stock and expiry dates are fictional sample values, not physical clinic stock.</p>' : ""}<div class="detail-grid inventory-detail-grid">${infoBlock("Medicine information", [["Generic name", esc(item.generic || "Not recorded")], ["Category", esc(item.category || "None")], ["Unit", esc(item.unit || "Not recorded")]])}${infoBlock("Stock", [["Available", `${item.stock} ${esc(item.unit || "units")}`], ["Reorder level", item.reorder], ["Status", cap(stockStatus(item))]])}${infoBlock("Supply", [["Supplier", esc(item.supplier || "Not recorded")], ["Expiration", fmtDate(item.expiry)], ["Storage Location", esc(item.location || "Not recorded")]])}</div>`,
+    footer: `<div class="inventory-dialog-actions">${actions}</div><button type="button" class="btn btn-secondary" data-close-modal>Close</button>`,
+  };
+  if (existing) { existing.querySelector(".modal-body").innerHTML = content.body; existing.querySelector(".modal-footer").innerHTML = content.footer; }
+  else {
+    showModal(content);
+    state.inventoryDetailView = { id: String(id), owner: state.firebase?.uid || "", generation: state.syncGeneration || 0 };
+  }
+  return true;
+}
+function appointmentDecisionDialog(id, mode) {
+  const appointment = data.appointments.find((item) => item.id === id);
+  const rejecting = mode === "rejected";
+  showModal({
+    title: rejecting
+      ? `Reject ${appointment.ref}?`
+      : `Cancel ${appointment.ref}?`,
+    body: `<p class="confirm-copy">${rejecting ? "Explain why this appointment cannot be approved." : "Enter a reason so staff can communicate the cancellation clearly."}</p><div class="form-group"><label>${rejecting ? "Rejection" : "Cancellation"} reason *</label><textarea id="decisionReason" minlength="5" required></textarea></div>`,
+    footer: `<button class="btn btn-secondary" data-close-modal>Keep Appointment</button><button class="btn btn-danger" data-confirm="appointmentDecision" data-id="${id}|${mode}">${rejecting ? "Reject" : "Cancel Appointment"}</button>`,
+  });
+}
+async function handleConfirm(action, id) {
+  if (action === "exitApp") {
+    persistVisibleFormDrafts();
+    closeModal();
+    if (window.desktopBridge?.exitApp) return window.desktopBridge.exitApp();
+    window.close();
+    return;
+  }
+  if (action === "logout") {
+    persistVisibleFormDrafts();
+    closeModal();
+    if (!(await saveDirtyProfileBeforeLogout())) return;
+    clearTimeout(remoteSaveTimer);
+    if (
+      state.firebase?.idToken &&
+      window.AlphaFirebase &&
+      dataSignature() !== lastRemoteSignature &&
+      !firebaseSyncPaused()
+    ) {
+      await syncFirebaseData();
+      if (dataSignature() !== lastRemoteSignature) {
+        toast(
+          "Your latest changes have not reached Firebase yet. Please retry when the sync badge says Realtime on.",
+          "error",
+        );
+        return;
+      }
+    }
+    if (state.firebase?.idToken && window.AlphaFirebase?.logoutStaffSession) {
+      await AlphaFirebase.logoutStaffSession(
+        state.firebase.idToken,
+        currentDesktopSession(),
+      ).catch((error) => console.warn("Desktop session logout failed:", error));
+    }
+    return completeDesktopLogout();
+  }
+  if (action === "discardForm") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    state.subview = "list";
+    state.selectedId = null;
+    closeModal();
+    return render();
+  }
+  if (action === "navigateDiscard") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    state.page = id;
+    state.recordsMenuOpen = state.page === "records";
+    if (state.page === "records") {
+      state.medicalRecordsView = "patients";
+      state.smpeSelection = null;
+    }
+    state.filter = id === "schedule" ? "doctors" : "all";
+    state.search = "";
+    state.subview = "list";
+    state.selectedId = null;
+    state.pendingNav = null;
+    state.appointmentsMenuOpen = false;
+    closeModal();
+    return renderAtWorkspaceTop();
+  }
+  if (action === "accessViewDiscard") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    return openAccountAccess(id);
+  }
+  if (action === "medicalRecordsViewDiscard") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    return openMedicalRecordsView(id);
+  }
+  if (action === "scheduleMenuDiscard") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    state.page = "schedule";
+    state.filter = "doctors";
+    state.search = "";
+    state.subview = "list";
+    state.selectedId = null;
+    closeModal();
+    state.scheduleMenuOpen = true;
+    state.recordsMenuOpen = false;
+    state.accessMenuOpen = false;
+    state.appointmentsMenuOpen = false;
+    return render();
+  }
+  if (action === "appointmentsMenuDiscard") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    state.page = "appointments";
+    state.filter = "all";
+    state.search = "";
+    state.subview = "list";
+    state.selectedId = null;
+    state.appointmentView = "mobile";
+    closeModal();
+    state.recordsMenuOpen = false;
+    state.appointmentsMenuOpen = false;
+    state.scheduleMenuOpen = false;
+    state.accessMenuOpen = false;
+    return render();
+  }
+  if (action === "filterDiscard") {
+    clearVisibleFormDrafts();
+    state.formDirty = false;
+    state.filter = id;
+    closeModal();
+    return render();
+  }
+  if (action === "toggleStaff") {
+    const staff = data.staff.find((item) => item.id === id);
+    if (!staff) return toast("Staff account was not found.", "error");
+    if (
+      !staff.userId ||
+      !state.firebase?.idToken ||
+      !window.AlphaFirebase?.updateStaffAccount
+    ) {
+      closeModal();
+      toast(
+        "This account is not connected to the secure Firebase staff record. Reload the account list and try again.",
+        "error",
+      );
+      return;
+    }
+    const nextStatus = staff.status === "active" ? "inactive" : "active";
+    closeModal();
+    setSyncStatus("saving", "Saving account");
+    try {
+      await renewSecureDesktopSession();
+      const accountType = clinicAccountTypeLabel(staff);
+      const result = await AlphaFirebase.updateStaffAccount(
+        state.firebase.idToken,
+        staff.userId,
+        {
+          address: staff.address || "",
+          contact: staff.contact || "",
+          jobTitle: clinicJobTitleForAccountType(accountType),
+          name: staff.name || "",
+          photoURL: staff.photoURL || "",
+          schedule: staff.schedule || "",
+          status: nextStatus,
+        },
+      );
+      const savedProfile = result?.profile || {};
+      const savedStatus =
+        savedProfile.status ||
+        (savedProfile.active === false ? "inactive" : nextStatus);
+      Object.assign(staff, {
+        active: savedStatus !== "inactive",
+        accountId:
+          savedProfile.publicId ||
+          savedProfile.accountId ||
+          savedProfile.adminId ||
+          savedProfile.doctorId ||
+          savedProfile.nurseId ||
+          savedProfile.staffId ||
+          staff.accountId ||
+          staff.id,
+        contact: savedProfile.contact ?? staff.contact,
+        name: savedProfile.name ?? staff.name,
+        role: savedProfile.jobTitle ?? staff.role,
+        schedule: savedProfile.schedule ?? staff.schedule,
+        status: savedStatus === "inactive" ? "inactive" : "active",
+      });
+      save({ sync: false });
+      setSyncStatus("live", "Account saved");
+      toast(`${staff.name} is now ${staff.status}.`);
+      render();
+      scheduleRealtimePoll(250);
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Account save failed");
+      toast(AlphaFirebase.friendlyError(error), "error");
+    }
+    return;
+  }
+  if (action === "togglePatientAccess") {
+    const [userId, mode] = String(id || "").split("|");
+    return changePatientAccountAccess(userId, mode);
+  }
+  if (action === "resetPassword") {
+    const staff = data.staff.find((item) => item.id === id);
+    if (!staff?.email) {
+      closeModal();
+      toast("This account does not have a valid reset email.", "error");
+      return;
+    }
+    closeModal();
+    try {
+      await AlphaFirebase.requestPasswordReset(staff.email);
+      toast(`Password reset link sent to ${staff.email}.`);
+    } catch (resetError) {
+      console.warn(resetError);
+      toast(AlphaFirebase.friendlyError(resetError), "error");
+    }
+    return;
+  }
+  if (action === "requestAccountDeletion") {
+    closeModal();
+    return beginStaffAccountDeletion(id);
+  }
+  if (action === "deleteStaff") {
+    closeModal();
+    toast(
+      "Clinic accounts are saved in Firebase Authentication. To remove access safely, mark the account inactive instead.",
+      "error",
+    );
+    return;
+  }
+  if (action === "deleteInventory") {
+    return false;
+  }
+  if (action === "deleteSchedule") {
+    data.schedules = data.schedules.filter((x) => x.id !== id);
+    if (
+      state.scheduleDoctor !== "all" &&
+      !data.schedules.some((schedule) => schedule.doctor === state.scheduleDoctor)
+    ) {
+      state.scheduleDoctor = "all";
+    }
+    save();
+    closeModal();
+    toast("Doctor schedule deleted.");
+    return render();
+  }
+  if (action === "queueStatus") {
+    const [qid, status] = id.split("|");
+    return beginQueueActionConfirmation(qid, status);
+  }
+  if (action === "appointmentStatus") {
+    const [aid, status] = id.split("|");
+    const appointment = data.appointments.find((x) => String(x.id) === String(aid));
+    if (!appointment) {
+      closeModal();
+      toast("Appointment was not found.", "error");
+      return;
+    }
+    // A new booking or a patient reschedule request must never reach the
+    // approval API without the staff-selected destination.
+    if (
+      ["pending", "reschedule_requested"].includes(appointmentStatus(appointment)) &&
+      ["approved", "confirmed", "scheduled"].includes(status)
+    ) {
+      closeModal();
+      return appointmentDestinationDialog(aid, status);
+    }
+    closeModal();
+    setSyncStatus("saving", "Updating appointment");
+    try {
+      const response = await persistAppointmentDecision(appointment, status);
+      if (["checked_in", "in_progress", "in_service", "in_consultation", "serving"].includes(status)) await addCheckedInAppointmentToQueue(response.appointment);
+      save({ sync: false });
+      setSyncStatus("live", "Appointments live");
+      toast(`Appointment marked ${cap(response.appointment.status)}.`);
+      return render();
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Appointment update failed");
+      toast(error.message || "The appointment could not be updated.", "error");
+      return render();
+    }
+  }
+  if (action === "appointmentApprove") {
+    const [aid, status] = id.split("|");
+    const appointment = data.appointments.find((item) => String(item.id) === String(aid));
+    const floor = document.querySelector("#appointmentDestinationFloor")?.value.trim() || "";
+    const room = document.querySelector("#appointmentDestinationRoom")?.value.trim() || "";
+    if (!appointment) return toast("Appointment was not found.", "error");
+    const homeService = isHomeServiceAppointment(appointment);
+    if (!homeService && (!floor || !room)) return toast("Choose a destination floor and enter the destination room.", "error");
+    const isRescheduleRequest = appointmentStatus(appointment) === "reschedule_requested";
+    if (isRescheduleRequest && !appointment.requestedScheduledAt) {
+      return toast("This reschedule request has no requested date and time. Choose another time instead.", "error");
+    }
+    closeModal();
+    setSyncStatus("saving", "Approving appointment");
+    try {
+      isRescheduleRequest
+        ? await approveRequestedAppointmentReschedule(appointment, { floor, room })
+        : await persistAppointmentDecision(appointment, status, "", { floor, room });
+      save({ sync: false });
+      setSyncStatus("live", "Patient notified");
+      toast(homeService ? "Home-service appointment approved and the patient was notified." : "Appointment approved and the patient was notified of the destination.");
+      return render();
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Appointment approval failed");
+      toast(error.message || "The appointment could not be approved.", "error");
+      return render();
+    }
+  }
+  if (action === "appointmentCancel") {
+    const appointment = data.appointments.find((x) => String(x.id) === String(id));
+    const reason = document.querySelector("#decisionReason")?.value.trim() || "";
+    if (!appointment) {
+      closeModal();
+      toast("Appointment was not found.", "error");
+      return;
+    }
+    closeModal();
+    setSyncStatus("saving", "Cancelling appointment");
+    try {
+      await persistAppointmentDecision(appointment, "cancelled", reason);
+      save({ sync: false });
+      setSyncStatus("live", "Appointments live");
+      toast("Appointment cancelled.");
+      return render();
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Appointment cancel failed");
+      toast(error.message || "The appointment could not be cancelled.", "error");
+      return render();
+    }
+  }
+  if (action === "appointmentDecision") {
+    const [appointmentId, status] = id.split("|");
+    const reason = document.querySelector("#decisionReason")?.value.trim();
+    if (!reason || reason.length < 5)
+      return toast("Enter a clear reason with at least 5 characters.", "error");
+    const appointment = data.appointments.find(
+      (item) => item.id === appointmentId,
+    );
+    if (!appointment) return toast("Appointment was not found.", "error");
+    closeModal();
+    setSyncStatus("saving", "Updating appointment");
+    try {
+      await persistAppointmentDecision(appointment, status, reason);
+      save({ sync: false });
+      setSyncStatus("live", "Appointments live");
+      toast(`Appointment ${status}.`);
+    } catch (error) {
+      setSyncStatus("error", "Appointment update failed");
+      toast(error.message || "The appointment could not be updated.", "error");
+    }
+    return render();
+  }
+  if (action === "arrived") {
+    const a = data.appointments.find((x) => x.id === id);
+    if (!a) {
+      closeModal();
+      toast("Appointment was not found.", "error");
+      return render();
+    }
+    closeModal();
+    setSyncStatus("saving", "Checking in patient");
+    try {
+      const response = await persistAppointmentDecision(a, "checked_in");
+      await addCheckedInAppointmentToQueue(response.appointment);
+      await loadFirebaseData({ renderAfter: false, silent: true });
+      setSyncStatus("live", "Appointments live");
+      toast("Patient check-in recorded.");
+      scheduleRealtimePoll(250);
+    } catch (error) {
+      setSyncStatus("error", "Check-in failed");
+      toast(error.message || "Could not check in the patient. Please try again.", "error");
+    }
+    return render();
+  }
+  if (action === "stock") {
+    const pending = state.inventoryStockAction;
+    if (!pending || id !== pending.id + "|" + pending.mode) return false;
+    return submitInventoryStockAction();
+  }
+  if (action === "reschedule") {
+    const a = data.appointments.find((x) => x.id === id);
+    const newDate = document.querySelector("#newDate")?.value;
+    const [timeSlotId = "", startTime = "", endTime = ""] = String(
+      document.querySelector("#newSlot")?.value || "",
+    ).split("|");
+    if (!a) {
+      closeModal();
+      toast("Appointment was not found.", "error");
+      return;
+    }
+    if (!newDate || !timeSlotId || !startTime || !endTime)
+      return toast("Choose an available appointment date and time slot.", "error");
+    closeModal();
+    setSyncStatus("saving", "Rescheduling appointment");
+    try {
+      await persistAppointmentReschedule(a, newDate, startTime);
+      save({ sync: false });
+      setSyncStatus("live", "Appointments live");
+      toast("Appointment rescheduled.");
+      return render();
+    } catch (error) {
+      console.warn(error);
+      setSyncStatus("error", "Reschedule failed");
+      toast(error.message || "The appointment could not be rescheduled.", "error");
+      return render();
+    }
+  }
+  if (action === "attendance") {
+    const now = new Date().toLocaleTimeString("en-PH", {
+      hour: "2-digit",
+      hour12: true,
+      minute: "2-digit",
+    });
+    if (id === "in") {
+      state.timeIn = now;
+      state.timeOut = "";
+      localStorage.setItem("alpha-time-in", state.timeIn);
+      localStorage.removeItem("alpha-time-out");
+      closeModal();
+      toast("Time in recorded successfully.");
+    } else {
+      state.timeOut = now;
+      state.timeIn = "";
+      localStorage.setItem("alpha-time-out", state.timeOut);
+      localStorage.removeItem("alpha-time-in");
+      closeModal();
+      toast("Time out recorded successfully.");
+    }
+    return render();
+  }
+  if (action === "removePhoto") {
+    closeModal();
+    await saveProfilePhoto("", "Profile photo removed.");
+    return;
+  }
+  if (action === "removeUnavailable") {
+    data.availability.unavailable = data.availability.unavailable.filter(
+      (date) => date !== id,
+    );
+    save();
+    closeModal();
+    toast("Unavailable date removed.");
+    document.querySelector(`[data-remove-unavailable="${id}"]`)?.remove();
+    return;
+  }
+  if (action === "consultation") {
+    const patient = data.patients.find((item) => item.id === id);
+    const entry = {
+      id: uid("CONS"),
+      date: document.querySelector("#consultDate")?.value,
+      time: formatClockTime(document.querySelector("#consultTime")?.value),
+      doctor: document.querySelector("#consultDoctor")?.value.trim(),
+      complaint: document.querySelector("#consultComplaint")?.value.trim(),
+      vitals: document.querySelector("#consultVitals")?.value.trim(),
+      findings: document.querySelector("#consultFindings")?.value.trim(),
+      treatment: document.querySelector("#consultTreatment")?.value.trim(),
+    };
+    if (
+      !entry.date ||
+      !entry.time ||
+      !entry.doctor ||
+      !entry.complaint ||
+      !entry.findings ||
+      !entry.treatment
+    )
+      return toast("Complete all required consultation fields.", "error");
+    patient.consultations.unshift(entry);
+    patient.last = entry.date;
+    save();
+    closeModal();
+    toast("Consultation added to patient history.");
+    return render();
+  }
+  if (action === "lab") {
+    const patient = data.patients.find((item) => item.id === id);
+    const entry = {
+      id: uid("LAB"),
+      test: document.querySelector("#labTest")?.value.trim(),
+      date: document.querySelector("#labDate")?.value,
+      result: document.querySelector("#labResult")?.value.trim(),
+      remarks:
+        document.querySelector("#labRemarks")?.value.trim() || "No remarks",
+      doctor: document.querySelector("#labDoctor")?.value.trim(),
+    };
+    if (!entry.test || !entry.date || !entry.result || !entry.doctor)
+      return toast("Complete all required laboratory fields.", "error");
+    patient.labs.unshift(entry);
+    save();
+    closeModal();
+    toast("Laboratory result saved.");
+    return render();
+  }
+  if (action === "prescription") {
+    const patient = data.patients.find((item) => item.id === id);
+    const entry = {
+      id: uid("RX"),
+      medicine: document.querySelector("#rxMedicine")?.value.trim(),
+      dosage: document.querySelector("#rxDosage")?.value.trim(),
+      frequency: document.querySelector("#rxFrequency")?.value.trim(),
+      duration: document.querySelector("#rxDuration")?.value.trim(),
+      instructions:
+        document.querySelector("#rxInstructions")?.value.trim() ||
+        "As directed",
+      doctor: document.querySelector("#rxDoctor")?.value.trim(),
+      date: document.querySelector("#rxDate")?.value,
+    };
+    if (
+      !entry.medicine ||
+      !entry.dosage ||
+      !entry.frequency ||
+      !entry.duration ||
+      !entry.doctor ||
+      !entry.date
+    )
+      return toast("Complete all required prescription fields.", "error");
+    patient.prescriptions.unshift(entry);
+    save();
+    closeModal();
+    toast("Prescription saved.");
+    return render();
+  }
+  if (action === "generic") {
+    closeModal();
+    toast(id);
+    return render();
+  }
+}
+
+function startDesktopApp() {
+  try {
+    // Check before the first clinical workspace render, including F5/relaunch.
+    if (state.screen === "app") startDesktopIdleTimer();
+    render();
+    resumeFirebaseSession();
+    resumeDesktopPinSession();
+  } catch (error) {
+    console.error("Alpha Star desktop failed to render after reload.", error);
+    clearAppSession();
+    state.screen = state.firebase?.uid && state.firebase?.refreshToken ? "otp" : "login";
+    state.page = "dashboard";
+    state.filter = "all";
+    try {
+      if (state.screen === "otp") renderOtp(); else renderFirebaseLogin();
+      toast(state.screen === "otp" ? "The saved screen was reset. Enter your PIN to continue." : "The saved screen was reset. Please sign in again.", "error");
+    } catch {
+      app.innerHTML = `<main class="auth-page"><section class="auth-card"><h1 class="auth-title">Alpha Star Clinic</h1><p class="auth-subtitle">Please restart the desktop app and sign in again.</p></section></main>`;
+    }
+  }
+}
+
+startDesktopApp();
+
