@@ -1606,6 +1606,7 @@ function openDesktopPinRecovery(surface) {
 }
 
 function resetWorkspaceNavigation() {
+  window.AlphaHumanChat?.reset(); delete state.humanChatId;
   delete state.inventoryDetailView; delete state.inventoryStockAction;
   // Explicit logout/fresh sign-in starts a clean workspace. Refresh and PIN
   // unlock keep their existing restore behavior; saved records/drafts stay intact.
@@ -2594,6 +2595,7 @@ async function pollFirebaseData() {
 const navByRole = {
   admin: [
     ["dashboard", "fa-chart-pie", "Dashboard"],
+    ["human-chat", "fa-comments", "Human Chat"],
     ["records", "fa-file-waveform", "Medical Records"],
     ["appointments", "fa-calendar-check", "Appointments"],
     ["queue", "fa-list-ol", "Queue Monitoring"],
@@ -2604,6 +2606,7 @@ const navByRole = {
   ],
   staff: [
     ["dashboard", "fa-chart-pie", "Dashboard"],
+    ["human-chat", "fa-comments", "Human Chat"],
     ["appointments", "fa-calendar-check", "Appointments"],
     ["queue", "fa-list-ol", "Queue Monitoring"],
     ["records", "fa-file-waveform", "Medical Records"],
@@ -2613,6 +2616,7 @@ const navByRole = {
 };
 
 const pageMeta = {
+  "human-chat": ["Human Chat", ""],
   dashboard: ["Dashboard", ""],
   accounts: ["Account Management", ""],
   records: ["Medical Records", ""],
@@ -6040,6 +6044,7 @@ function notificationTypeMeta(notice = {}) {
   ).toLowerCase();
   const text = `${type} ${referenceType} ${notice.title || ""} ${notice.message || ""}`.toLowerCase();
   const reference = referenceType.replace(/[\s_-]/g, "");
+  if (reference === "humanchats" || type === "human_chat") return { action: "Open this Chat", className: "human-chat", icon: "fa-comments", label: "Human Chat" };
   if (["smpe", "medicalrecord", "medicalrecords", "patientmedicalrecord"].includes(reference)) {
     return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: "SMPE" };
   }
@@ -6070,6 +6075,7 @@ function notificationTypeMeta(notice = {}) {
 
 function notificationDestinationPage(notice = {}) {
   const typeMeta = notificationTypeMeta(notice);
+  if (typeMeta.className === "human-chat") return "human-chat";
   if (typeMeta.className === "queue") return "queue";
   if (typeMeta.className === "inventory") return "inventory";
   if (typeMeta.className === "record") return "records";
@@ -6169,7 +6175,7 @@ function notificationFooterMarkup(notifications = visibleNotifications()) {
   const notice = notifications.find(item => notificationStorageId(item) === state.notificationDetailId);
   if (notice) {
     const meta = notificationTypeMeta(notice);
-    const canOpen = ["record", "appointment"].includes(meta.className) && canAccessDesktopPage(meta.className === "record" ? "records" : "appointments");
+    const canOpen = ["record", "appointment", "human-chat"].includes(meta.className) && canAccessDesktopPage(meta.className === "record" ? "records" : meta.className === "human-chat" ? "human-chat" : "appointments");
     return '<button type="button" class="btn btn-secondary" data-notification-detail-back>Close</button>' +
       (canOpen ? `<button type="button" class="btn" data-notification-open-record="${esc(notificationStorageId(notice))}">${esc(meta.action)}</button>` : "");
   }
@@ -6191,6 +6197,11 @@ function returnFromNotificationDetail() {
 function openNotificationRecord(id) {
   const notice = visibleNotifications().find(item => notificationStorageId(item) === id);
   if (!notice || !notificationModalIsOpen() || state.notificationDetailId !== id) return false;
+  if (notificationTypeMeta(notice).className === "human-chat") {
+    if (!canAccessDesktopPage("human-chat") || state.formDirty || state.smpeSaving || state.smpeSelection?.editDraft) { toast("Save or cancel your current edits first.", "error"); return false; }
+    closeModal({ notificationNavigate: true }); state.humanChatId = notice.referenceId || notice.refId || "";
+    state.page = "human-chat"; state.sidebarOpen = false; renderAtWorkspaceTop(); return true;
+  }
   const meta = notificationTypeMeta(notice), page = meta.className === "record" ? "records" : meta.className === "appointment" ? "appointments" : "";
   if (!page || !canAccessDesktopPage(page)) return false;
   if (state.formDirty || state.smpeSaving || state.smpeSelection?.editDraft) { toast("Save or cancel your current edits first.", "error"); return false; }
@@ -6706,6 +6717,7 @@ function renderWorkspacePageInPlace({ keepWorkspaceScroll = true } = {}) {
 function renderPage() {
   if (!canAccessDesktopPage(state.page)) return `<div class="empty card">This page is restricted to administrators.</div>`;
   const pages = {
+    "human-chat": () => window.AlphaHumanChat.markup(),
     dashboard: renderDashboard,
     accounts: renderAccounts,
     records: renderRecords,
@@ -9930,6 +9942,7 @@ function profileView() {
 }
 
 function initPage() {
+  if (state.page === "human-chat") window.AlphaHumanChat.mount({ owner: state.firebase?.uid, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, onSelect: id => { state.humanChatId = id; }, isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
   if (document.querySelector("#serviceSlotScheduleForm")) {
     const editor = bookingScheduleState();
     if (!editor.loadedKey && !editor.loading && !editor.error) void loadBookingSchedule();

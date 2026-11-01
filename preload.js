@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   }),
   getRuntimeConfig: () => ipcRenderer.sendSync("desktop:runtime-config"),
   exitApp: () => ipcRenderer.invoke("desktop:exit"),
+  openTawkDashboard: () => ipcRenderer.invoke("desktop:tawk-dashboard"),
   downloadSmpePdf: (payload) => ipcRenderer.invoke("desktop:smpe-pdf", payload),
   downloadSystemLogs: (payload) => ipcRenderer.invoke("desktop:system-logs-export", payload),
   downloadSmpeHistory: (payload) => ipcRenderer.invoke("desktop:smpe-history-export", payload),

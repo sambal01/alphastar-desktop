@@ -13,6 +13,7 @@ const { registerPatientAccountsExports } = require("./patient-accounts-export");
 const { registerQueueHistoryExports } = require("./queue-history-export");
 const { registerQueueDetailPdf } = require("./queue-detail-pdf");
 const { registerAccountSession } = require("./desktop-account-session");
+const { registerTawkDashboard } = require("./desktop-tawk");
 
 if (require("electron-squirrel-startup")) app.quit();
 
@@ -167,6 +168,7 @@ const createWindow = () => {
   });
 
   registerAccountSession({ app, ipcMain, safeStorage }, mainWindow);
+  registerTawkDashboard({ ipcMain, shell: require("electron").shell }, mainWindow);
   mainWindow.loadFile(path.join(__dirname, "src", "index.html"));
   registerSmpePdf({ ipcMain, BrowserWindow, dialog }, mainWindow);
   registerSystemLogExports({ ipcMain, BrowserWindow, dialog }, mainWindow);
