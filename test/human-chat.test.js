@@ -1,5 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {registerTawkDashboard}=require('../desktop-tawk');
+test('Human Chat summaries have the query index while summaries and messages remain server-only',()=>{
+  const {rules}=JSON.parse(fs.readFileSync(path.join(__dirname,'../firebase/database.rules.json'),'utf8'));
+  assert.equal(rules['.read'],false);assert.equal(rules['.write'],false);
+  assert.deepEqual(rules.humanChats,{'.read':false,'.write':false,'.indexOn':['updatedAt']});
+  assert.deepEqual(rules.humanChatMessages,{'.read':false,'.write':false});
+  const backend=fs.readFileSync(path.join(__dirname,'../backend/src/human-chat.js'),'utf8');
+  assert.match(backend,/ref\("humanChats"\)\.orderByChild\("updatedAt"\)\.limitToLast\(50\)\.get\(\)/);
+});
+
 test('desktop opens only the official agent dashboard and rejects untrusted frames',async()=>{
   let handler;const urls=[],frame={},webContents={mainFrame:frame};registerTawkDashboard({ipcMain:{removeHandler(){},handle(_name,fn){handler=fn;}},shell:{async openExternal(url){urls.push(url);}}},{webContents});
   await assert.rejects(()=>handler({sender:{},senderFrame:frame}));await assert.rejects(()=>handler({sender:webContents,senderFrame:{}}));
