@@ -4,6 +4,6 @@ The sidebar contains Human Chat for staff/admin. The inbox lists saved Tawk visi
 
 Notifications with `referenceType: humanChats` use **Open this Chat** and select the correct saved conversation. The backend accepts only signed events for the configured property, keeps alerts idempotent, and protects inbox endpoints using the existing saved-role/revocation checks. Website-provided names/emails are not proof of patient identity. Active conversations are handled live in Tawk; the full transcript is received after the session ends.
 
-Source changes are local. Before release, follow [the shared activation checklist](../../alphastar-mobile/docs/human-chat-integration.md). It documents backend deployment, server-only Tawk secrets, webhook registration, privacy review and synthetic end-to-end verification.
+The inbox and backend sources are published to their existing GitHub `main` branches. The shared hosted webhook receiver is configured and verified. Fully exit and reopen Alphastar Desktop to load the new main-process launcher and local backend; reloading the window is not enough. This workstation has `TAWK_WEBHOOK_RECEIVER_CONFIGURED=true` in its ignored backend environment file; no Tawk secret is needed in the distributed desktop app. See [the shared activation checklist](../../alphastar-mobile/docs/human-chat-integration.md) for deployment status and remaining live-chat verification.
 
 Verification: `node test/run-human-chat-electron.cjs`, `node --test test/human-chat.test.js`, and `npm --prefix backend test`.
