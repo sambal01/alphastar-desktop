@@ -3,8 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const source = fs.readFileSync(path.join(__dirname, "../src/app.js"), "utf8");
-const firebaseSource = fs.readFileSync(path.join(__dirname, "../src/js/firebase-service.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "../src/app.js"), "utf8").replace(/\r\n/g, "\n");
+const firebaseSource = fs.readFileSync(path.join(__dirname, "../src/js/firebase-service.js"), "utf8").replace(/\r\n/g, "\n");
 
 function functionSource(name, code = source) {
   const start = code.search(new RegExp(`^\\s*(?:async )?function ${name}\\(`, "m"));
