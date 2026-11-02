@@ -2071,6 +2071,7 @@
     humanChat: (token, id, before = "") => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + (before ? "?before=" + encodeURIComponent(before) : ""), token),
     humanChatSend: (token, id, text, clientId, cycle) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/messages", token, { method: "POST", body: JSON.stringify({ text, clientId, cycle }) }),
     humanChatConnect: (token, id, cycle, identity) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/connect", token, { method: "POST", body: JSON.stringify({ cycle, identity }) }),
+    humanChatTyping: (token, id, body) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/typing", token, { method: "POST", body: JSON.stringify(body) }),
     humanChatRead: (token, id, sequence) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/read", token, { method: "POST", body: JSON.stringify({ sequence }) }),
     humanChatEnd: (token, id, cycle) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/end", token, { method: "POST", body: JSON.stringify({ cycle }) }),
     updateInventoryStock,

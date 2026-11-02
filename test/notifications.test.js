@@ -124,3 +124,16 @@ test('live modal refresh updates the section, rows and badge together', () => {
   assert.match(footer.innerHTML, /data-close-modal/);
   assert.equal(badgeUpdates, 1);
 });
+
+test('legacy per-message human chat notices collapse into one stable alert without reviving a read or deleted alert',()=>{
+ const readIds=new Set(['old-1']),deletedIds=new Set(),id='a'.repeat(64);
+ const context=vm.createContext({data:{appointments:[],medicalRecords:[],notifications:[
+  {id:'old-1',type:'human_chat',referenceId:id,userId:'desktop-staff',createdAt:'2026-11-01T00:00:00Z'},
+  {id:'old-2',type:'human_chat',referenceId:id,userId:'desktop-staff',createdAt:'2026-11-02T00:00:00Z'},
+  {id:'native_chat_'+id,type:'human_chat',referenceId:id,userId:'desktop-staff',createdAt:'2026-11-02T01:00:00Z'},
+  {id:'other',type:'human_chat',referenceId:'b'.repeat(64),userId:'desktop-staff',createdAt:'2026-11-02T02:00:00Z'},
+ ]},NOTIFICATION_DELETED_KEY_BASE:'deleted',NOTIFICATION_READ_KEY_BASE:'read',accountStorageKey:key=>key,readStoredIdSet:key=>key==='read'?readIds:deletedIds,notificationIsDesktopRelevant:()=>true,bookingSourceForAppointment:()=>''});
+ for(const name of ['notificationStorageId','notificationTimestampMs','visibleNotifications']){const start=appSource.indexOf(`function ${name}(`),end=appSource.indexOf('\nfunction ',start+1);vm.runInContext(appSource.slice(start,end),context);}
+ let result=context.visibleNotifications();assert.equal(result.length,2);assert.equal(result.find(row=>row.referenceId===id).id,'native_chat_'+id);assert.equal(result.find(row=>row.referenceId===id).read,true);
+ deletedIds.add('old-2');result=context.visibleNotifications();assert.equal(result.length,1);assert.equal(result[0].id,'native_chat_'+'b'.repeat(64));
+});

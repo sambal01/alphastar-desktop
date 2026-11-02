@@ -6148,8 +6148,23 @@ function visibleNotifications() {
       read: false,
     }));
   const smpeNotices = globalThis.AlphaSmpe?.submissionNotices(data.medicalRecords || [], data.patients || []) || [];
+  const chatNotices = new Map();
   return [...new Map([...appointmentNotices, ...smpeNotices, ...(data.notifications || [])].map((notice) => [notificationStorageId(notice), notice])).values()]
     .filter(notificationIsDesktopRelevant)
+    .map((notice) => {
+      const reference = notice.referenceId || notice.refId;
+      if (notice.type !== "human_chat" || !reference) return notice;
+      const id = `native_chat_${reference}`, originalId = notificationStorageId(notice), previous = chatNotices.get(id);
+      const grouped = previous || { ...notice, id, read: false, isRead: false, chatDeleted: false };
+      if (previous && notificationTimestampMs(notice) < notificationTimestampMs(previous)) {
+        grouped.createdAt = notice.createdAt; grouped.timestamp = notice.timestamp;
+      }
+      grouped.read ||= Boolean(notice.read || notice.isRead || readIds.has(originalId));
+      grouped.chatDeleted ||= deletedIds.has(originalId);
+      chatNotices.set(id, grouped);
+      return previous ? null : grouped;
+    })
+    .filter((notice) => notice && !notice.chatDeleted)
     .filter((notice) => !deletedIds.has(notificationStorageId(notice)))
     .map((notice) => ({
       ...notice,

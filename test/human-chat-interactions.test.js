@@ -12,11 +12,12 @@ function harness(api = {}, session = async () => true) {
   const events = {}, state = { owner: "synthetic-staff", selected: "", visible: true, hidden: false, intervalStarts: 0 };
   let uuid = 0, clock = Date.now();
   class ChatDate extends Date { static now() { return clock; } }
-  const calls = { inbox: 0, detail: [], send: [], read: [] };
+  const calls = { inbox: 0, detail: [], send: [], read: [], typing: [] };
   const context = vm.createContext({ window: { AlphaHumanSmartReplies: smartReplies, addEventListener: (name, fn) => { events[name] = fn; } }, Date: ChatDate, crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}` },
-    document: { get hidden() { return state.hidden; }, addEventListener: (name, fn) => { events[name] = fn; }, querySelector: () => null }, setInterval: fn => { state.intervalStarts++; state.poll = fn; return 1; }, clearInterval() {},
+    document: { get hidden() { return state.hidden; }, addEventListener: (name, fn) => { events[name] = fn; }, querySelector: () => null }, setInterval: fn => { state.intervalStarts++; state.poll = fn; return 1; }, clearInterval() {}, setTimeout, clearTimeout,
     AlphaFirebase: {
       humanChatRead: async (_token, id, sequence) => { calls.read.push({ id, sequence }); return {}; },
+      humanChatTyping: async (_token, id, body) => { calls.typing.push({ id, ...body }); return {}; },
       humanChatConnect: async (_token, id, cycle, identity) => api.connect ? api.connect(id, cycle, identity) : {},
       humanChatEnd: async (_token, id, cycle) => api.end ? api.end(id, cycle) : {},
       humanChats: async (_token, before) => { calls.inbox++; return api.inbox ? api.inbox(before) : { conversations: [summary(a, "Patient A"), summary(b, "Patient B")] }; },
@@ -143,7 +144,8 @@ test("staff and admin names are rendered from saved message identity with escape
   ] } }) });
   h.mount(); await tick(); h.click(a); await tick();
   const html = h.chat.markup();
-  assert.match(html, /Saved Staff Name · Staff/); assert.match(html, /Saved &lt;Admin&gt; · Admin/);
+  assert.match(html, /Saved · Staff/); assert.match(html, /Saved · Admin/);
+  assert.doesNotMatch(html, /Saved Staff Name|Saved &lt;Admin&gt;/);
   assert.match(html, /<strong>Clinic staff<\/strong>/); assert.doesNotMatch(html, /Saved <Admin>/);
   h.chat.reset();
 });
@@ -180,11 +182,11 @@ test("waiting chats require an explicit display-name choice and history has no c
   const data = () => ({ ...summary(a, "Patient A"), status, canReply: status === "connected", canConnect: status === "waiting", canEnd: true, messages: [], updatedAt: status === "ended" ? "2026-11-02T05:02:00Z" : status === "connected" ? "2026-11-02T05:01:00Z" : "2026-11-02T05:00:00Z" });
   const h = harness({ detail: () => ({ conversation: data() }), connect: (_id, cycle, chosen) => { assert.equal(cycle, 1); identity = chosen; status = "connected"; return { conversation: data() }; }, end: () => { status = "ended"; return { conversation: data() }; } });
   h.mount(); await tick(); h.click(a); await tick();
-  assert.match(h.chat.markup(), /Anonymous/); assert.match(h.chat.markup(), /First name/);
+  assert.match(h.chat.markup(), /Your account/); assert.match(h.chat.markup(), /Alphastar Staff/);
   assert.doesNotMatch(h.chat.markup(), /human-chat-composer/);
   assert.match(h.chat.markup(), /data-human-connect disabled/);
-  h.action("data-human-identity", { humanIdentity: "anonymous" }); h.action("data-human-connect"); await tick();
-  assert.equal(identity, "anonymous"); assert.match(h.chat.markup(), /human-chat-composer/);
+  h.action("data-human-identity", { humanIdentity: "clinic" }); h.action("data-human-connect"); await tick();
+  assert.equal(identity, "clinic"); assert.match(h.chat.markup(), /human-chat-composer/);
   h.action("data-human-end"); assert.match(h.chat.markup(), /End this conversation/);
   h.action("data-human-end-confirm"); await tick();
   assert.match(h.chat.markup(), /Chats history · read-only/); assert.doesNotMatch(h.chat.markup(), /human-chat-composer/);
@@ -209,7 +211,27 @@ test("Older chats keeps historical patients available during automatic inbox ref
   const h = harness({ inbox: before => before ? { conversations: [{ ...summary(b, "Older patient"), status: "ended" }], before: "" } : { conversations: [summary(a, "Current patient")], before: cursor } });
   h.mount(); await tick(); assert.match(h.chat.markup(), /Older chats/);
   h.action("data-human-older"); await tick(); h.action("data-human-previous");
-  assert.match(h.chat.markup(), /Older patient/);
-  h.refresh(); await tick(); assert.match(h.chat.markup(), /Older patient/);
+  assert.match(h.chat.markup(), /<strong>Older<\/strong>/);
+  h.refresh(); await tick(); assert.match(h.chat.markup(), /<strong>Older<\/strong>/);
   h.chat.reset();
+});
+
+test("typing is throttled and stopped on send, patient switches, blur, hiding and reset without transmitting drafts", async () => {
+  const h = harness();h.mount();await tick();h.click(a);await tick();
+  h.type("Private draft");h.type("Private draft changed");assert.equal(h.calls.typing.length,1);
+  assert.equal(h.calls.typing[0].isTyping,true);assert.doesNotMatch(JSON.stringify(h.calls.typing),/Private draft/);
+  h.click(b);await tick();assert.equal(h.calls.typing.at(-1).id,a);assert.equal(h.calls.typing.at(-1).isTyping,false);
+  h.type("Another draft");h.events.focusout({target:{matches:()=>true}});assert.equal(h.calls.typing.at(-1).isTyping,false);
+  h.type("Next");h.send();await tick();assert.equal(h.calls.typing.at(-1).isTyping,false);
+  h.type("Hidden draft");h.state.hidden=true;h.events.visibilitychange();assert.equal(h.calls.typing.at(-1).isTyping,false);
+  h.state.hidden=false;h.type("Last draft");h.chat.reset();assert.equal(h.calls.typing.at(-1).isTyping,false);
+  const aRows=h.calls.typing.filter(row=>row.id===a);assert.ok(aRows[1].sequence>aRows[0].sequence);
+});
+
+test("patient avatars use full-name initials, names show first names, indicators expire and relative times keep absolute tooltips", async () => {
+  const row={...summary(a,"Fredilito Sambal"),visitorInitials:"FS",typing:{visitor:{expiresAt:Date.now()+8000}},messages:[{...message("now","Synthetic"),name:"Fredilito Sambal",time:new Date().toISOString()}]};
+  const h=harness({inbox:()=>({conversations:[row]}),detail:()=>({conversation:row})});h.mount();await tick();h.click(a);await tick();
+  assert.match(h.chat.markup(),/>FS<\/span>/);assert.match(h.chat.markup(),/<strong>Fredilito<\/strong>/);assert.doesNotMatch(h.chat.markup(),/Fredilito Sambal/);
+  assert.match(h.chat.markup(),/Fredilito is typing/);assert.match(h.chat.markup(),/Just now/);assert.match(h.chat.markup(),/data-human-time=.*datetime=.*title=/);
+  h.refresh();h.refresh();h.refresh();await tick();assert.doesNotMatch(h.chat.markup(),/Fredilito is typing/);h.chat.reset();
 });

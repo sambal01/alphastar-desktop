@@ -18,7 +18,7 @@ test('desktop opens only the official agent dashboard and rejects untrusted fram
 test('Human Chat escapes untrusted visitor details and saved transcript content',async()=>{
   const source=fs.readFileSync(path.join(__dirname,'../src/js/human-chat.js'),'utf8');
   let owner='staff-a'; const pending=[];
-  const context=vm.createContext({window:{},Date,document:{addEventListener(){},querySelector:()=>null},setInterval:()=>1,clearInterval(){},
+  const context=vm.createContext({window:{},Date,document:{addEventListener(){},querySelector:()=>null},setInterval:()=>1,clearInterval(){},setTimeout,clearTimeout,
     AlphaFirebase:{humanChats:()=>new Promise(resolve=>pending.push(resolve)),humanChat:async()=>({conversation:{}})}});
   vm.runInContext(source,context);const chat=context.window.AlphaHumanChat;
   chat.mount({owner,currentOwner:()=>owner,token:()=>'synthetic-token',isCurrent:()=>true});

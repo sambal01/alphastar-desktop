@@ -1,5 +1,15 @@
 # Human Chat
 
+## Release follow-up — 1.0.67 / build 68
+
+Desktop now groups Human Chat alerts into one notification per conversation, preserving existing read/deleted flags. New patient messages appear as a top-right red dot on that patient's card until this staff account views the observed messages. Staff/System replies do not create that dot.
+
+The **Connected to this chat** dropdown offers **Your account** (verified first name and full-name initials) or **Alphastar Staff** (clinic logo). The same choice is required before connecting. Only the assigned assistant can change future reply identity; history remains unchanged. Patient/staff message names use first names. Relative message times retain a full Asia/Manila timestamp in their tooltip and accessible label.
+
+Two-second foreground polling shows temporary patient typing; staff typing is sent without draft text and is visible to the owning website/mobile client. Eight-second server expiry, increasing client sequences, idle/blur/send/switch/background cleanup and lifecycle/ownership checks prevent persistent or cross-patient indicators. Typing does not create notifications, change unread counts or reorder the inbox. The reply draft, caret and scroll are preserved during polling and identity changes.
+
+Verified with the full Node regression suite, focused chat/notification tests and offline Electron checks at 1366, 1024 and 860 pixels, including dark mode. This source update accompanies mobile 1.0.67/build 68 and the matching backend. See the shared native-chat document for the final rollout checkpoint. No desktop installer is built; restart the updated desktop and its local backend.
+
 **Published source update — November 2, 2026:** Human Chat now separates **Current chats** from read-only **Chats history**. Staff/admin choose Anonymous or First name, then Connect to me. Only the assigned assistant can reply; an administrator can also end a conversation. Replies stay in mobile/website Chat with Us, without Tawk branding or redirects. Native and legacy ended threads are retained. Desktop source `9acc622` and backend `6dbe6ac` are pushed; the matching hosted backend and Android 1.0.66/build 67 website download are live. Fully restart the desktop and local backend to load the updated source. No desktop installer or physical phone installation was performed. See [the full lifecycle and verification evidence](../../alphastar-mobile/docs/native-staff-chat.md).
 
 Current-chat selection now shows the selected patient's header and reply box immediately from the already-loaded inbox. Saved messages refresh independently of the inbox; returning to a chat reuses its in-memory messages and draft. Background refresh reconciles message rows without replacing the workspace or textarea, preserving focus, text selection and scroll position. The first uncached message read still requires a network connection. Drafts/cache remain account-scoped and are cleared on reset, not saved to browser storage.
