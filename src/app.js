@@ -2323,6 +2323,8 @@ function scheduleRealtimePoll(delay = realtimeSyncDelay()) {
 
 function handleRealtimeChange(paths = []) {
   if (state.screen !== "app" || !state.firebase?.idToken) return;
+  mountHumanChat();
+  window.AlphaHumanChat?.onLiveChange?.(paths);
   state.liveChangePending = true;
   state.liveChangeRevision = (state.liveChangeRevision || 0) + 1;
   if (!paths.length || paths.some((path) => ["appointments", "homeServiceSlotSchedules", "serviceSlotSchedules"].includes(path))) {
@@ -3563,7 +3565,7 @@ function canRefreshHumanChatInPlace(pageChanged) {
 }
 
 function mountHumanChat() {
-  if (state.screen !== "app" || !state.firebase?.uid || !["admin", "staff"].includes(state.role)) return;
+  if (state.screen !== "app" || !state.firebase?.uid || !["admin", "staff"].includes(state.role) || !window.AlphaHumanChat?.mount) return;
   window.AlphaHumanChat.mount({ owner: state.firebase.uid, role: state.role, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isAuthorized: () => state.screen === "app" && ["admin", "staff"].includes(state.role), isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
 }
 
@@ -3676,6 +3678,7 @@ function transitionScreen(applyState, options = {}) {
 }
 
 function render({ keepWorkspaceScroll = false } = {}) {
+  mountHumanChat();
   window.AlphaInventoryCalculator?.sync();
   if (state.screen !== "app" || !state.tvDisplayOpen) resetTvExitControls();
   if (state.screen === "pin-lock") { renderDesktopPinLock(); return; }

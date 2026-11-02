@@ -4,6 +4,8 @@
   let owner = "", generation = 0, selected = "", previous = false;
   let options, timer, sessionFlight, inboxLoading = false, inboxError = "", lastInboxLoad = 0;
   let conversations = [], olderCursor = "", olderLoading = false, pageInitialized = false;
+  let searches = { current: "", history: "" }, unreadPending = false;
+  const systemLabel = "Alphastar Support (System Message)";
   const chats = new Map();
   const unreadIndex = new Map(), readShadow = new Map(), unreadVersions = new Map();
   let unreadLoading = false, lastUnreadLoad = 0, unreadRevision = 0;
@@ -18,17 +20,34 @@
     else if ((unreadIndex.get(row.id)?.sequence || 0) <= (row.visitorSequence || 0)) unreadIndex.delete(row.id);
   }
   async function loadUnread(force = false) {
-    if (!authorized() || unreadLoading || !AlphaFirebase.humanChatUnread || !force && Date.now() - lastUnreadLoad < 4500) return;
+    if (!authorized() || unreadLoading || !AlphaFirebase.humanChatUnread || !force && Date.now() - lastUnreadLoad < 1800) return;
     const epoch = generation, account = owner, revision = unreadRevision; unreadLoading = true;
+    unreadPending = false;
     try {
-      const auth = await token(epoch, account, false), result = await AlphaFirebase.humanChatUnread(auth);
+      const auth = await token(epoch, account, false);
+      const result = await AlphaFirebase.humanChatUnread(auth).catch(async cause => {
+        if (![400, 404, 501].includes(cause.status) || !AlphaFirebase.humanChats) throw cause;
+        // Older local backends can still provide the authorized inbox. Never
+        // fall back after an authorization failure or mark unopened chats read.
+        const inbox = await AlphaFirebase.humanChats(auth);
+        const native = (inbox.conversations || []).filter(row => row.provider === "alphastar");
+        return { partial: true, read: native.filter(row => !row.unread).map(row => ({ id: row.id, sequence: row.visitorSequence || 0 })), unread: native.filter(row => row.unread).map(row => ({ id: row.id, sequence: row.visitorSequence || 1, history: row.status === "ended" })) };
+      });
       if (!sameSession(epoch, account) || !authorized()) return;
       const incoming = new Map((result.unread || []).map(row => [row.id, row]));
-      for (const id of unreadIndex.keys()) if (!incoming.has(id) && (unreadVersions.get(id) || 0) <= revision) unreadIndex.delete(id);
+      for (const id of unreadIndex.keys()) if (!result.partial && !incoming.has(id) && (unreadVersions.get(id) || 0) <= revision) unreadIndex.delete(id);
+      for (const row of result.read || []) if ((unreadVersions.get(row.id) || 0) <= revision && (unreadIndex.get(row.id)?.sequence || 0) <= row.sequence) unreadIndex.delete(row.id);
       for (const row of incoming.values()) if ((unreadVersions.get(row.id) || 0) <= revision) unreadIndex.set(row.id, row);
       lastUnreadLoad = Date.now(); syncUnread();
     } catch { /* Keep the last known indicator while offline. */ }
-    finally { if (sameSession(epoch, account)) unreadLoading = false; }
+    finally { if (sameSession(epoch, account)) { unreadLoading = false; if (unreadPending && !document.hidden) void loadUnread(true); } }
+  }
+  function onLiveChange(paths = []) {
+    if (!authorized() || paths.length && !paths.some(path => ["humanChats", "notifications"].includes(path))) return;
+    unreadPending = true;
+    if (document.hidden) return;
+    void loadUnread(true);
+    if (active()) refresh(true);
   }
   function acknowledge(chat, sequence) {
     readShadow.set(chat.data.id, Math.max(readShadow.get(chat.data.id) || 0, sequence || 0)); syncUnread();
@@ -72,19 +91,20 @@
   }
 
   function listMarkup() {
-    const visible = conversations.filter(row => previous ? row.provider !== "alphastar" || row.status === "ended" : row.provider === "alphastar" && ["waiting", "connected"].includes(row.status));
-    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : previous ? "Chats history" : "Website")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="empty">${inboxLoading ? "Connecting…" : "No human chats yet"}</div>`;
+    const query = searches[previous ? "history" : "current"].trim().toLocaleLowerCase();
+    const visible = conversations.filter(row => previous ? row.provider !== "alphastar" || row.status === "ended" : row.provider === "alphastar" && ["waiting", "connected"].includes(row.status)).filter(row => !query || [row.visitorName, row.visitorEmail, row.source].join(" ").toLocaleLowerCase().includes(query));
+    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : "Website")} · ${esc(row.status === "waiting" ? "Waiting" : row.status === "connected" ? "Connected" : "Ended")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="empty">${inboxLoading ? "Connecting…" : query ? "No matching chats" : previous ? "No chats in history" : "No current chats"}</div>`;
     return list + (olderCursor ? `<button class="btn btn-secondary" data-human-older ${olderLoading ? "disabled" : ""}>${olderLoading ? "Loading…" : "Older chats"}</button>` : "");
   }
 
   function headerMarkup(chat) {
     const readonly = chat.data.provider !== "alphastar" || chat.data.status === "ended", feedback = chat.data.feedback;
-    return `<div class="human-chat-person">${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div><h2>${esc(firstName(chat.data.visitorName))}</h2><p>${esc(chat.data.visitorEmail || "Email not provided")}</p><small>${readonly ? "Chats history · read-only" : chat.data.status === "connected" ? "Connected · " + esc(firstName(chat.data.connectedName || "Support assistant")) : "Waiting for support"}</small></div></div><div class="human-chat-header-actions">${endMarkup(chat)}</div>${feedback ? `<p class="human-chat-feedback">${feedback.rating === "up" ? "👍" : "👎"}${feedback.comment ? " " + esc(feedback.comment) : ""}</p>` : ""}`;
+    return `<div class="human-chat-person">${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div><h2>${esc(firstName(chat.data.visitorName))}</h2><p>${esc(chat.data.visitorEmail || "Email not provided")}</p><small>${readonly ? "Chats history · read-only" : chat.data.status === "connected" ? "Connected · " + esc(firstName(chat.data.connectedName || "Support assistant")) : "Waiting for support"}</small></div></div><div class="human-chat-header-actions">${endMarkup(chat)}</div>${feedback ? `<div class="human-chat-feedback"><strong>${feedback.rating === "up" ? "👍 Helpful" : "👎 Not helpful"}</strong>${feedback.comment ? `<p>${esc(feedback.comment)}</p>` : ""}</div>` : ""}`;
   }
 
   function messagesMarkup(chat) {
     const earlier = chat.data.before ? `<button class="btn btn-secondary" data-human-earlier ${chat.paging ? "disabled" : ""}>${chat.paging ? "Connecting…" : "Earlier messages"}</button>` : "";
-    const messages = chat.data.messages.map(row => `<div class="human-chat-message ${row.sender === "staff" ? "is-staff" : row.sender === "system" ? "is-system" : ""}" data-human-message="${esc(row.id)}">${row.sender === "system" ? avatar("initials", "S") : avatar(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff", "Clinic staff"].includes(row.name || "Clinic staff") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || chat.data.visitorName : row.name))}<div class="human-chat-message-body"><strong>${esc(row.sender === "staff" ? staffLabel(row) : row.sender === "system" ? "System" : firstName(row.name || chat.data.visitorName))}</strong><div class="human-chat-message-bubble"><p>${esc(row.text)}</p><time data-human-time="${esc(row.time)}" datetime="${esc(row.time)}" title="${esc(time(row.time))}" aria-label="${esc(time(row.time))}">${esc(relative(row.time))}</time></div></div></div>`).join("");
+    const messages = chat.data.messages.map(row => `<div class="human-chat-message ${row.sender === "staff" ? "is-staff" : row.sender === "system" ? "is-system" : ""}" data-human-message="${esc(row.id)}">${row.sender === "system" ? avatar("initials", "S") : avatar(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff", "Clinic staff"].includes(row.name || "Clinic staff") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || chat.data.visitorName : row.name))}<div class="human-chat-message-body"><strong>${esc(row.sender === "staff" ? staffLabel(row) : row.sender === "system" ? systemLabel : firstName(row.name || chat.data.visitorName))}</strong><div class="human-chat-message-bubble"><p>${esc(row.text)}</p><time data-human-time="${esc(row.time)}" datetime="${esc(row.time)}" title="${esc(time(row.time))}" aria-label="${esc(time(row.time))}">${esc(relative(row.time))}</time></div></div></div>`).join("");
     return earlier + (messages || `<div class="empty" role="status">${chat.loaded ? "No messages yet" : chat.error ? "Messages unavailable" : "Connecting…"}</div>`);
   }
 
@@ -123,7 +143,7 @@
 
   function markup() {
     const chat = selected ? entry(selected) : null, error = chat?.sendError || chat?.error || inboxError;
-    return `<section class="human-chat-workspace" aria-label="Human Chat"><header class="human-chat-toolbar"><button class="btn btn-secondary" data-human-previous><span>${previous ? "Current chats" : "Chats history"}</span>${unreadDot(previous ? "current" : "history")}</button></header><p class="human-chat-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p><div class="human-chat-columns"><aside class="human-chat-list" aria-label="Conversations">${listMarkup()}</aside><article class="human-chat-detail" data-human-detail="${esc(selected)}" aria-label="Conversation details">${detailMarkup(chat)}</article></div></section>`;
+    return `<section class="human-chat-workspace" aria-label="Human Chat"><header class="human-chat-toolbar"><h2 data-human-view-title>${previous ? "Chats history" : "Current chats"}</h2><label class="human-chat-search"><span class="sr-only">Search chats by name or email</span><input type="search" data-human-search aria-label="Search chats by name or email" placeholder="Search name or email" maxlength="150" value="${esc(searches[previous ? "history" : "current"])}" /></label><button class="btn btn-secondary" data-human-previous><span>${previous ? "Current chats" : "Chats history"}</span>${unreadDot(previous ? "current" : "history")}</button></header><p class="human-chat-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p><div class="human-chat-columns"><aside class="human-chat-list" aria-label="Conversations">${listMarkup()}</aside><article class="human-chat-detail" data-human-detail="${esc(selected)}" aria-label="Conversation details">${detailMarkup(chat)}</article></div></section>`;
   }
 
   function reconcile(container, html) {
@@ -191,6 +211,9 @@
     const historyButton = root.querySelector("[data-human-previous]");
     historyButton.querySelector("span").textContent = previous ? "Current chats" : "Chats history";
     historyButton.querySelector("[data-human-nav-unread]").dataset.humanNavUnread = previous ? "current" : "history";
+    root.querySelector("[data-human-view-title]").textContent = previous ? "Chats history" : "Current chats";
+    const search = root.querySelector("[data-human-search]"), value = searches[previous ? "history" : "current"];
+    if (search.value !== value) search.value = value;
     syncUnread();
     const error = root.querySelector(".human-chat-error"), message = chat?.sendError || chat?.error || inboxError;
     error.hidden = !message;
@@ -404,7 +427,7 @@
     timer = null;
     owner = ""; selected = ""; previous = false; options = null;
     conversations = []; olderCursor = ""; olderLoading = pageInitialized = false; chats.clear(); sessionFlight = null;
-    unreadIndex.clear(); readShadow.clear(); unreadVersions.clear(); unreadRevision = 0; unreadLoading = false; lastUnreadLoad = 0; syncUnread();
+    unreadIndex.clear(); readShadow.clear(); unreadVersions.clear(); unreadRevision = 0; unreadLoading = unreadPending = false; searches = { current: "", history: "" }; lastUnreadLoad = 0; syncUnread();
     inboxLoading = false; inboxError = ""; lastInboxLoad = 0;
   }
 
@@ -423,6 +446,7 @@
   }
 
   document.addEventListener("input", event => {
+    if (active() && event.target.matches?.("[data-human-search]")) { searches[previous ? "history" : "current"] = event.target.value.slice(0, 150); paint(); return; }
     if (!active() || !selected || !event.target.matches?.(".human-chat-composer textarea")) return;
     const chat = entry(selected);
     chat.draft = event.target.value;
@@ -438,7 +462,15 @@
     if (event.target.dataset.humanChatId === selected) void send();
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && active() && selected) { const chat = entry(selected); chat.identityOpen = false; chat.endConfirm = false; paint(); }
+    if (active() && selected && event.target.matches?.("[data-human-menu-toggle]") && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault(); entry(selected).identityOpen = true; paint();
+      const choices = document.querySelectorAll(".human-chat-identity-menu [data-human-identity]"); choices[event.key === "ArrowUp" ? choices.length - 1 : 0]?.focus(); return;
+    }
+    if (active() && event.target.matches?.("[data-human-identity]") && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault(); const choices = [...document.querySelectorAll(".human-chat-identity-menu [data-human-identity]")], index = choices.indexOf(event.target);
+      choices[event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length]?.focus(); return;
+    }
+    if (event.key === "Escape" && active() && selected) { const chat = entry(selected), menu = chat.identityOpen, end = chat.endConfirm; chat.identityOpen = false; chat.endConfirm = false; paint(); if (menu || end) document.querySelector(menu ? "[data-human-menu-toggle]" : "[data-human-end]")?.focus(); }
     if (event.target.matches?.(".human-chat-composer textarea") && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       if (event.target.closest("form").dataset.humanChatId === selected) void send();
@@ -453,7 +485,7 @@
     else if (button.hasAttribute("data-human-identity")) { const chat = entry(selected); chat.identity = button.dataset.humanIdentity; chat.identityOpen = false; if (chat.data.canReply) void lifecycleAction("connect"); else paint(); }
     else if (button.hasAttribute("data-human-connect")) void lifecycleAction("connect");
     else if (button.hasAttribute("data-human-end-confirm")) void lifecycleAction("end");
-    else if (button.hasAttribute("data-human-end")) { const chat = entry(selected); chat.endConfirm = !chat.endConfirm; chat.identityOpen = false; paint(); }
+    else if (button.hasAttribute("data-human-end")) { const chat = entry(selected); chat.endConfirm = !chat.endConfirm; chat.identityOpen = false; paint(); if (chat.endConfirm) document.querySelector("[data-human-end-back]")?.focus(); }
     else if (button.hasAttribute("data-human-end-back")) { entry(selected).endConfirm = false; paint(); }
     else if (button.hasAttribute("data-human-smart-reply")) {
       if (button.dataset.humanChatId !== selected) return;
@@ -478,5 +510,5 @@
   window.addEventListener?.("online", reconnect);
   window.addEventListener?.("focus", reconnect);
   window.addEventListener?.("blur", stopTyping);
-  window.AlphaHumanChat = { markup, mount, reset, unreadDot, canRefresh: (account, role) => active() && options.owner === account && options.role === role };
+  window.AlphaHumanChat = { markup, mount, reset, unreadDot, onLiveChange, canRefresh: (account, role) => active() && options.owner === account && options.role === role };
 })();

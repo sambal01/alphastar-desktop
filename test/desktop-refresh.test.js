@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const source = fs.readFileSync(require("node:path").join(__dirname, "../src/app.js"), "utf8");
 
 function runtime() {
-  const calls = { accepted: [], requests: [], renders: 0, scheduled: [] };
+  const calls = { accepted: [], requests: [], renders: 0, scheduled: [], chatEvents: [], chatMounts: 0 };
   let editing = false;
   let fetchData = async () => ({ patients: [{ id: "patient", name: "Changed on mobile" }] });
   const state = { screen: "app", role: "admin", firebase: { uid: "admin", idToken: "token" }, syncGeneration: 0 };
@@ -15,7 +15,8 @@ function runtime() {
     acceptClinicData: (value) => calls.accepted.push(value), friendlyError: (error) => error.message,
   };
   const context = vm.createContext({
-    state, data, AlphaFirebase: api, window: { AlphaFirebase: api }, navigator: { onLine: true },
+    state, data, AlphaFirebase: api, window: { AlphaFirebase: api, AlphaHumanChat: { onLiveChange: paths => calls.chatEvents.push(paths) } }, navigator: { onLine: true },
+    mountHumanChat: () => calls.chatMounts++,
     console: { warn() {} }, Date, REALTIME_SYNC_EVENT_MS: 120,
     dataSignature: (value = data) => JSON.stringify(value), userIsEditing: () => editing,
     applyRemoteData: (value) => Object.assign(data, structuredClone(value)),
@@ -44,6 +45,11 @@ test("a mobile update refreshes the visible desktop and accepted cache automatic
   assert.equal(r.calls.accepted.length, 1);
   assert.equal(r.calls.renders, 1);
   assert.equal(r.calls.requests[0][3].incremental, true);
+});
+
+test("chat stream events reach the independent unread watcher even while Dashboard is open",()=>{
+  const r=runtime();r.state.page="dashboard";r.context.handleRealtimeChange(["humanChats"]);
+  assert.equal(r.calls.chatMounts,1);assert.deepEqual(r.calls.chatEvents,[["humanChats"]]);assert.equal(r.calls.renders,0);
 });
 
 test("incoming records wait for an open form without changing the save baseline, then apply without a new fetch", async () => {

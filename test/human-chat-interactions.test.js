@@ -30,7 +30,7 @@ function harness(api = {}, session = async () => true) {
   const mount = () => chat.mount({ owner: state.owner, currentOwner: () => state.owner, token: () => "synthetic-token", ensureSession: session, isCurrent: () => state.visible, onSelect: id => { state.selected = id; } });
   const click = id => events.click({ target: { closest: () => ({ dataset: { humanOpen: id }, closest: () => true, hasAttribute: () => false }) } });
   const form = () => ({ matches: () => true, dataset: { humanChatId: state.selected }, querySelector: () => ({}) });
-  const type = value => events.input({ target: { matches: () => true, value, closest: form } });
+  const type = value => events.input({ target: { matches: selector => selector === ".human-chat-composer textarea", value, closest: form } });
   const send = () => events.submit({ target: form(), preventDefault() {} });
   const refresh = () => { clock += 3000; state.poll(); };
   const earlier = () => events.click({ target: { closest: () => ({ dataset: {}, closest: () => true, hasAttribute: name => name === "data-human-earlier" }) } });
@@ -280,4 +280,34 @@ test("failed read receipts restore the dot and do not hide a later patient messa
  h.state.visible=false;sequence=3;h.state.hidden=false;h.events.online();await tick();
  h.state.visible=true;h.mount();await tick();h.refresh();await tick();
  assert.ok(h.calls.read.some(row=>row.sequence===3));h.chat.reset();
+});
+
+test("a live patient event updates the Dashboard badge immediately without visiting Human Chat or waiting for polling",async()=>{
+ let rows=[];const h=harness({unread:()=>({unread:rows})});h.state.visible=false;h.mount();await tick();
+ assert.match(h.chat.unreadDot(),/hidden/);const before=h.calls.unread;
+ rows=[{id:a,sequence:1,history:false}];h.chat.onLiveChange(["humanChats"]);await tick();
+ assert.equal(h.calls.unread,before+1);assert.equal(h.calls.inbox,0);assert.equal(h.calls.detail.length,0);assert.doesNotMatch(h.chat.unreadDot(),/hidden/);
+ h.chat.onLiveChange(["inventory"]);await tick();assert.equal(h.calls.unread,before+1);h.chat.reset();
+});
+
+test("a patient event during an unread read queues another read instead of dropping the update",async()=>{
+ const pending=deferred();let count=0;const h=harness({unread:()=>++count===1?pending.promise:{unread:[{id:a,sequence:2,history:false}]}});
+ h.state.visible=false;h.mount();await tick();h.chat.onLiveChange(["humanChats"]);pending.resolve({unread:[]});await tick();await tick();
+ assert.equal(count,2);assert.doesNotMatch(h.chat.unreadDot(),/hidden/);h.chat.reset();
+});
+
+test("current/history searches are separate, escaped, account-scoped and do not change the selected draft",async()=>{
+ const rows=[summary(a,"Fredilito Sambal"),{...summary(b,"Balmira Santos"),status:"ended"}];
+ const h=harness({inbox:()=>({conversations:rows})});h.mount();await tick();h.click(a);await tick();h.type("Saved reply draft");
+ const search=value=>h.events.input({target:{matches:selector=>selector==="[data-human-search]",value}});
+ search("Balmira");assert.match(h.chat.markup(),/No matching chats/);assert.match(h.chat.markup(),/Saved reply draft/);
+ h.action("data-human-previous");search("balmira");assert.match(h.chat.markup(),/<strong>Balmira<\/strong>/);assert.doesNotMatch(h.chat.markup(),/<strong>Fredilito<\/strong>/);
+ search('<script>');assert.match(h.chat.markup(),/value="&lt;script&gt;"/);assert.doesNotMatch(h.chat.markup(),/<script>/);assert.equal(h.calls.inbox,1);
+ h.action("data-human-previous");assert.match(h.chat.markup(),/value="Balmira"/);h.chat.reset();assert.doesNotMatch(h.chat.markup(),/value="Balmira"/);
+});
+
+test("an older local backend still supplies a Dashboard badge, but authentication failures never fall back",async()=>{
+ const h=harness({unread:()=>{throw Object.assign(Error("Older backend"),{status:404});},inbox:()=>({conversations:[{...summary(a,"Patient A"),unread:true,visitorSequence:2}]})});
+ h.state.visible=false;h.mount();await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);assert.equal(h.calls.read.length,0);h.chat.reset();
+ const denied=harness({unread:()=>{throw Object.assign(Error("Not authorized"),{status:401});}});denied.state.visible=false;denied.mount();await tick();assert.equal(denied.calls.inbox,0);assert.match(denied.chat.unreadDot(),/hidden/);denied.chat.reset();
 });
