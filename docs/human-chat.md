@@ -1,5 +1,13 @@
 # Human Chat
 
+## Release follow-up — 1.0.69 / build 70
+
+Human Chat unread watching starts before Dashboard fast-path rendering. Authenticated `humanChats` live events force the independent badge read while Dashboard stays open; events arriving during a read queue a follow-up. Only path names are streamed, and only admin/staff can watch chat changes. Typing/heartbeat/outbox writes and other assistants' read markers do not trigger these chat invalidations. Two-second polling and an authorized-inbox fallback for older local backends remain available. Authorization failures never use that fallback. Restart the desktop/local backend to load the event path.
+
+Current/history searches filter loaded name/email summaries separately without fetching or replacing the selected draft. Older chats remains available. Search is cleared across account resets. Connection choices support arrows/Home/End/Escape with focus restoration; End confirmation buttons are equal-sized. System messages show **Alphastar Support (System Message)**, and feedback is organized as a labeled rating/comment panel. Synthetic tests include initial Dashboard (before any Human Chat visit), an incoming chat event, immediate observed-read clearing, dropdown stability and responsive confirmation bounds. Unrelated TV/queue changes remain excluded.
+
+Published November 2, 2026: desktop `dd909f7` and backend `b3ea9e4` are pushed. Hosted backend `dd50758` / Render `dep-dbk7ogrncjis73ebialg` and website/download `bb7b047` / `dep-dbk7qrgae00c73839ri0` are live. At 8:10 PM Asia/Manila, the complete Android 1.0.69/build 70 custom-domain touch download matched 96,873,421 bytes and SHA-256 `f5814049e5b28836102a663aa5b79f3b987c2d6b51ea669fff400a8a40146cc6`. Live assets, download metadata/type/ranges, backend access/CORS and recent error-log checks passed. Fully restart desktop and local backend; no new desktop installer, physical phone installation or real patient conversation was used. See [the shared release record](../../alphastar-mobile/docs/release-1.0.69.md).
+
 ## Release follow-up — 1.0.68 / build 69
 
 Message bubbles now separate the avatar, sender, message and timestamp; System uses **S**, and typing uses an avatar plus bordered three-dot bubble. The connection identity selector slides open/closed and retains its state through polling. **End conversation** sits at the header's top-right, with an anchored confirmation.
