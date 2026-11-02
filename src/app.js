@@ -9942,7 +9942,7 @@ function profileView() {
 }
 
 function initPage() {
-  if (state.page === "human-chat") window.AlphaHumanChat.mount({ owner: state.firebase?.uid, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, onSelect: id => { state.humanChatId = id; }, isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
+  if (state.page === "human-chat") window.AlphaHumanChat.mount({ owner: state.firebase?.uid, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
   if (document.querySelector("#serviceSlotScheduleForm")) {
     const editor = bookingScheduleState();
     if (!editor.loadedKey && !editor.loading && !editor.error) void loadBookingSchedule();

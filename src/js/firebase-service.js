@@ -2068,7 +2068,8 @@
   }
   window.AlphaFirebase = {
     humanChats: token => apiRequest("/staff/human-chats", token),
-    humanChat: (token, id) => apiRequest("/staff/human-chats/" + encodeURIComponent(id), token),
+    humanChat: (token, id, before = "") => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + (before ? "?before=" + encodeURIComponent(before) : ""), token),
+    humanChatSend: (token, id, text, clientId) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/messages", token, { method: "POST", body: JSON.stringify({ text, clientId }) }),
     updateInventoryStock,
     patientAgeFromBirthDate: ageFromBirthDate,
     approveSmpeRecord: (token, key, input) => apiRequest("/staff/medical-records/" + encodeURIComponent(key) + "/review", token, { method: "PATCH", body: JSON.stringify(input) }),
