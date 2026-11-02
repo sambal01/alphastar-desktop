@@ -3555,6 +3555,29 @@ function canRefreshDashboardInPlace(pageChanged) {
   );
 }
 
+function canRefreshHumanChatInPlace(pageChanged) {
+  return state.screen === "app" && state.page === "human-chat" && !pageChanged &&
+    !state.tvDisplayOpen && !document.querySelector(".tv-display") &&
+    canAccessDesktopPage("human-chat") && Boolean(document.querySelector("#pageContent .human-chat-workspace")) &&
+    window.AlphaHumanChat?.canRefresh(state.firebase?.uid, state.role);
+}
+
+function mountHumanChat() {
+  window.AlphaHumanChat.mount({ owner: state.firebase?.uid, role: state.role, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
+}
+
+function refreshHumanChatInPlace() {
+  persistViewState();
+  syncWorkspaceHeading();
+  syncWorkspaceSidebar();
+  syncSidebarOpen();
+  syncThemeControls();
+  syncLogoImages();
+  syncNotificationBadge();
+  mountHumanChat();
+  clearRenderedScreenTransition();
+}
+
 function refreshDashboardInPlace() {
   persistViewState();
   refreshDashboardBlocksInPlace();
@@ -3658,6 +3681,10 @@ function render({ keepWorkspaceScroll = false } = {}) {
   if (state.screen === "app" && state.pendingRemoteData) applyPendingRemoteData({ renderAfter: false });
   const pageChanged = lastRenderedPage !== state.page;
   lastRenderedPage = state.page;
+  if (canRefreshHumanChatInPlace(pageChanged)) {
+    refreshHumanChatInPlace();
+    return;
+  }
   if (canRefreshDashboardInPlace(pageChanged)) {
     refreshDashboardInPlace();
     return;
@@ -6675,6 +6702,10 @@ function renderWorkspacePageInPlace({ keepWorkspaceScroll = true } = {}) {
 
   const pageChanged = lastRenderedPage !== state.page;
   lastRenderedPage = state.page;
+  if (canRefreshHumanChatInPlace(pageChanged)) {
+    refreshHumanChatInPlace();
+    return;
+  }
   if (canRefreshDashboardInPlace(pageChanged)) {
     refreshDashboardInPlace();
     return;
@@ -9942,7 +9973,7 @@ function profileView() {
 }
 
 function initPage() {
-  if (state.page === "human-chat") window.AlphaHumanChat.mount({ owner: state.firebase?.uid, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
+  if (state.page === "human-chat") mountHumanChat();
   if (document.querySelector("#serviceSlotScheduleForm")) {
     const editor = bookingScheduleState();
     if (!editor.loadedKey && !editor.loading && !editor.error) void loadBookingSchedule();

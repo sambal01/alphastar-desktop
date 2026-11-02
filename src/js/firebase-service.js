@@ -2067,9 +2067,12 @@
     return result;
   }
   window.AlphaFirebase = {
-    humanChats: token => apiRequest("/staff/human-chats", token),
+    humanChats: (token, before = "") => apiRequest("/staff/human-chats" + (before ? "?before=" + encodeURIComponent(before) : ""), token),
     humanChat: (token, id, before = "") => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + (before ? "?before=" + encodeURIComponent(before) : ""), token),
-    humanChatSend: (token, id, text, clientId) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/messages", token, { method: "POST", body: JSON.stringify({ text, clientId }) }),
+    humanChatSend: (token, id, text, clientId, cycle) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/messages", token, { method: "POST", body: JSON.stringify({ text, clientId, cycle }) }),
+    humanChatConnect: (token, id, cycle, identity) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/connect", token, { method: "POST", body: JSON.stringify({ cycle, identity }) }),
+    humanChatRead: (token, id, sequence) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/read", token, { method: "POST", body: JSON.stringify({ sequence }) }),
+    humanChatEnd: (token, id, cycle) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/end", token, { method: "POST", body: JSON.stringify({ cycle }) }),
     updateInventoryStock,
     patientAgeFromBirthDate: ageFromBirthDate,
     approveSmpeRecord: (token, key, input) => apiRequest("/staff/medical-records/" + encodeURIComponent(key) + "/review", token, { method: "PATCH", body: JSON.stringify(input) }),

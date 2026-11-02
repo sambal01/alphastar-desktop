@@ -6,7 +6,8 @@ test('Human Chat summaries have the query index while summaries and messages rem
   assert.deepEqual(rules.humanChats,{'.read':false,'.write':false,'.indexOn':['updatedAt']});
   assert.deepEqual(rules.humanChatMessages,{'.read':false,'.write':false});
   const backend=fs.readFileSync(path.join(__dirname,'../backend/src/human-chat.js'),'utf8');
-  assert.match(backend,/ref\("humanChats"\)\.orderByChild\("updatedAt"\)\.limitToLast\(50\)\.get\(\)/);
+  assert.match(backend,/ref\("humanChats"\)\.orderByChild\("updatedAt"\)/);
+  assert.match(backend,/query\.limitToLast\(50\)\.get\(\)/);
 });
 
 test('desktop opens only the official agent dashboard and rejects untrusted frames',async()=>{
@@ -20,11 +21,11 @@ test('Human Chat escapes untrusted visitor details and saved transcript content'
   const context=vm.createContext({window:{},Date,document:{addEventListener(){},querySelector:()=>null},setInterval:()=>1,clearInterval(){},
     AlphaFirebase:{humanChats:()=>new Promise(resolve=>pending.push(resolve)),humanChat:async()=>({conversation:{}})}});
   vm.runInContext(source,context);const chat=context.window.AlphaHumanChat;
-  chat.mount({owner,currentOwner:()=>owner,token:()=>'',isCurrent:()=>true});
+  chat.mount({owner,currentOwner:()=>owner,token:()=>'synthetic-token',isCurrent:()=>true});
   await new Promise(resolve=>setImmediate(resolve));
-  pending[0]({configured:true,conversations:[{id:'a',provider:'alphastar',visitorName:'<img onerror="bad">',visitorEmail:'synthetic@example.test',status:'active'}]});await new Promise(resolve=>setImmediate(resolve));
+  pending[0]({configured:true,conversations:[{id:'a',provider:'alphastar',visitorName:'<img onerror="bad">',visitorEmail:'synthetic@example.test',status:'waiting'}]});await new Promise(resolve=>setImmediate(resolve));
   assert.doesNotMatch(chat.markup(),/<img onerror/);assert.match(chat.markup(),/&lt;img/);
   chat.reset();assert.doesNotMatch(chat.markup(),/synthetic@example.test/);
-  chat.mount({owner:'staff-a',currentOwner:()=>owner,token:()=>'',isCurrent:()=>true});await new Promise(resolve=>setImmediate(resolve));owner='staff-b';pending[1]({configured:true,conversations:[{id:'b',provider:'alphastar',visitorName:'Private old-account message'}]});await new Promise(resolve=>setImmediate(resolve));
+  chat.mount({owner:'staff-a',currentOwner:()=>owner,token:()=>'synthetic-token',isCurrent:()=>true});await new Promise(resolve=>setImmediate(resolve));owner='staff-b';pending[1]({configured:true,conversations:[{id:'b',provider:'alphastar',visitorName:'Private old-account message'}]});await new Promise(resolve=>setImmediate(resolve));
   assert.doesNotMatch(chat.markup(),/Private old-account/);
 });
