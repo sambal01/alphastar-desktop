@@ -1,5 +1,15 @@
 # Human Chat
 
+## Release follow-up — 1.0.68 / build 69
+
+Message bubbles now separate the avatar, sender, message and timestamp; System uses **S**, and typing uses an avatar plus bordered three-dot bubble. The connection identity selector slides open/closed and retains its state through polling. **End conversation** sits at the header's top-right, with an anchored confirmation.
+
+Human Chat navigation polls an authorized, metadata-only unread endpoint while another workspace is open. **Chats history** has its own unread indicator. Selecting a patient immediately fades that patient's observed dot, preserving the same DOM node; failed message loads/read receipts restore it. Delayed unread-index results cannot erase newer messages, and per-account cache/reset and observed-sequence protections remain intact. No extra per-message notification is created.
+
+The matching backend route is required. Synthetic Electron tests cover the stable menu, typing layout, confirmation bounds, background/history dots, immediate fade and draft/caret preservation. Full desktop/backend Node suites also passed in an isolated release checkout, without unrelated TV/queue edits. Live publication evidence is recorded after verification. Restart the updated desktop and its local backend; no new desktop installer is built. No real conversation is sent.
+
+Published November 2, 2026: desktop `cd2de29` and backend `d81a52e` are pushed. Hosted backend `e46e6a1` / Render `dep-dbk6j8favr4c73cpi9q0` and website/download `012b49a` / Render `dep-dbk6ke0473hc73fpcaq0` are live. The 7:05 PM Asia/Manila full public Android 1.0.68/build 69 touch download matched 96,873,401 bytes and SHA-256 `97a3ab492769386bac9e56842945086710576601ea55a5a4908d2267b8d04b66`. Live source, download metadata/type/ranges, backend access/CORS and recent error-log checks passed without using a real conversation or physical installation. Unfinished TV/queue work remains excluded. See [the shared release record](../../alphastar-mobile/docs/release-1.0.68.md).
+
 ## Release follow-up — 1.0.67 / build 68
 
 Desktop now groups Human Chat alerts into one notification per conversation, preserving existing read/deleted flags. New patient messages appear as a top-right red dot on that patient's card until this staff account views the observed messages. Staff/System replies do not create that dot.
