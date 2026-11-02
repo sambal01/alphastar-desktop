@@ -2068,6 +2068,7 @@
   }
   window.AlphaFirebase = {
     humanChats: (token, before = "") => apiRequest("/staff/human-chats" + (before ? "?before=" + encodeURIComponent(before) : ""), token),
+    humanChatUnread: token => apiRequest("/staff/human-chats/unread", token),
     humanChat: (token, id, before = "") => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + (before ? "?before=" + encodeURIComponent(before) : ""), token),
     humanChatSend: (token, id, text, clientId, cycle) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/messages", token, { method: "POST", body: JSON.stringify({ text, clientId, cycle }) }),
     humanChatConnect: (token, id, cycle, identity) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/connect", token, { method: "POST", body: JSON.stringify({ cycle, identity }) }),

@@ -12,11 +12,12 @@ function harness(api = {}, session = async () => true) {
   const events = {}, state = { owner: "synthetic-staff", selected: "", visible: true, hidden: false, intervalStarts: 0 };
   let uuid = 0, clock = Date.now();
   class ChatDate extends Date { static now() { return clock; } }
-  const calls = { inbox: 0, detail: [], send: [], read: [], typing: [] };
+  const calls = { inbox: 0, detail: [], send: [], read: [], typing: [], unread: 0 };
   const context = vm.createContext({ window: { AlphaHumanSmartReplies: smartReplies, addEventListener: (name, fn) => { events[name] = fn; } }, Date: ChatDate, crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}` },
     document: { get hidden() { return state.hidden; }, addEventListener: (name, fn) => { events[name] = fn; }, querySelector: () => null }, setInterval: fn => { state.intervalStarts++; state.poll = fn; return 1; }, clearInterval() {}, setTimeout, clearTimeout,
     AlphaFirebase: {
-      humanChatRead: async (_token, id, sequence) => { calls.read.push({ id, sequence }); return {}; },
+      humanChatRead: async (_token, id, sequence) => { calls.read.push({ id, sequence }); return api.read ? api.read(id, sequence) : {}; },
+      humanChatUnread: async ()=>{calls.unread++;return api.unread?api.unread():{unread:[]};},
       humanChatTyping: async (_token, id, body) => { calls.typing.push({ id, ...body }); return {}; },
       humanChatConnect: async (_token, id, cycle, identity) => api.connect ? api.connect(id, cycle, identity) : {},
       humanChatEnd: async (_token, id, cycle) => api.end ? api.end(id, cycle) : {},
@@ -197,12 +198,12 @@ test("unopened patients keep red dots; viewing one thread reads only that patien
   const h = harness({ inbox: () => ({ conversations: rows }), detail: id => ({ conversation: { ...rows.find(row => row.id === id), messages: [message("visitor-" + id, "Synthetic question")] } }) });
   h.mount(); await tick();
   assert.equal(h.calls.read.length, 0);
-  assert.equal((h.chat.markup().match(/class="human-chat-unread"/g) || []).length, 2);
+  assert.equal((h.chat.markup().match(/data-unread="true"/g) || []).length, 2);
   h.click(a); await tick();
   assert.deepEqual(h.calls.read, [{ id: a, sequence: 1 }]);
   h.refresh(); await tick();
   assert.equal(h.calls.read.length, 1);
-  assert.equal((h.chat.markup().match(/class="human-chat-unread"/g) || []).length, 1);
+  assert.equal((h.chat.markup().match(/data-unread="true"/g) || []).length, 1);
   h.chat.reset();
 });
 
@@ -234,4 +235,49 @@ test("patient avatars use full-name initials, names show first names, indicators
   assert.match(h.chat.markup(),/>FS<\/span>/);assert.match(h.chat.markup(),/<strong>Fredilito<\/strong>/);assert.doesNotMatch(h.chat.markup(),/Fredilito Sambal/);
   assert.match(h.chat.markup(),/Fredilito is typing/);assert.match(h.chat.markup(),/Just now/);assert.match(h.chat.markup(),/data-human-time=.*datetime=.*title=/);
   h.refresh();h.refresh();h.refresh();await tick();assert.doesNotMatch(h.chat.markup(),/Fredilito is typing/);h.chat.reset();
+});
+
+test("connection choices stay open through polling, slide closed explicitly and End confirmation belongs to the header",async()=>{
+ const h=harness({detail:id=>({conversation:{...summary(id,"Patient A"),canEnd:true,messages:[]}})});h.mount();await tick();h.click(a);await tick();
+ h.action("data-human-menu-toggle");assert.match(h.chat.markup(),/human-chat-identity-menu is-open/);
+ h.refresh();await tick();assert.match(h.chat.markup(),/human-chat-identity-menu is-open/);
+ h.events.keydown({key:"Escape",target:{matches:()=>false}});assert.doesNotMatch(h.chat.markup(),/human-chat-identity-menu is-open/);
+ h.action("data-human-end");assert.match(h.chat.markup(),/human-chat-header-actions[\s\S]*role="alertdialog"/);h.chat.reset();
+});
+
+test("dashboard polling shows unseen chats including history and selecting clears the observed dot before a delayed read completes",async()=>{
+ const pending=deferred(),rows=[{id:a,sequence:2,history:true},{id:b,sequence:1,history:false}];
+ const h=harness({unread:()=>({unread:rows}),inbox:()=>({conversations:[{...summary(a,"Patient A"),status:"ended",visitorSequence:2,unread:true},{...summary(b,"Patient B"),visitorSequence:1,unread:true}]}),detail:id=>pending.promise});
+ h.state.visible=false;h.mount();await tick();assert.equal(h.calls.inbox,0);assert.equal(h.calls.unread,1);assert.doesNotMatch(h.chat.unreadDot(),/hidden/);
+ h.state.visible=true;h.mount();await tick();h.click(a);
+ assert.doesNotMatch(h.chat.markup(),/data-human-open="a{64}"[\s\S]*?<i class="human-chat-unread" data-unread="true"/);
+ assert.doesNotMatch(h.chat.unreadDot(),/hidden/);assert.match(h.chat.unreadDot("history"),/hidden/);
+ pending.resolve({conversation:{...summary(a,"Patient A"),status:"ended",visitorSequence:2,unread:true,messages:[]}});await tick();
+ assert.deepEqual(h.calls.read,[{id:a,sequence:2}]);h.chat.reset();
+});
+
+test("a slow background index cannot erase newer unread messages discovered in the inbox",async()=>{
+ const pending=deferred(),h=harness({unread:()=>pending.promise,inbox:()=>({conversations:[{...summary(a,"Patient A"),visitorSequence:2,unread:true}]})});
+ h.mount();await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);
+ pending.resolve({unread:[]});await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);h.chat.reset();
+});
+
+test("failed message reads restore the unread indicator and a successful retry clears only the observed sequence",async()=>{
+ let fail=true;
+ const row={...summary(a,"Patient A"),visitorSequence:2,unread:true};
+ const h=harness({inbox:()=>({conversations:[row]}),detail:()=>{if(fail)throw Error("Synthetic offline");return {conversation:{...row,messages:[]}};}});
+ h.mount();await tick();h.click(a);assert.match(h.chat.unreadDot(),/hidden/);await tick();
+ assert.doesNotMatch(h.chat.unreadDot(),/hidden/);assert.match(h.chat.markup(),/data-unread="true"/);assert.equal(h.calls.read.length,0);
+ fail=false;h.refresh();await tick();assert.match(h.chat.unreadDot(),/hidden/);assert.deepEqual(h.calls.read,[{id:a,sequence:2}]);h.chat.reset();
+});
+
+test("failed read receipts restore the dot and do not hide a later patient message",async()=>{
+ let fail=true,sequence=2;
+ const row=()=>({...summary(a,"Patient A"),visitorSequence:sequence,unread:true});
+ const h=harness({inbox:()=>({conversations:[row()]}),detail:()=>({conversation:{...row(),messages:[]}}),read:()=>{if(fail)throw Error("Synthetic offline");return {};}});
+ h.mount();await tick();h.click(a);await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);
+ fail=false;h.refresh();await tick();assert.match(h.chat.unreadDot(),/hidden/);
+ h.state.visible=false;sequence=3;h.state.hidden=false;h.events.online();await tick();
+ h.state.visible=true;h.mount();await tick();h.refresh();await tick();
+ assert.ok(h.calls.read.some(row=>row.sequence===3));h.chat.reset();
 });

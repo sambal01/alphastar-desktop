@@ -3563,7 +3563,8 @@ function canRefreshHumanChatInPlace(pageChanged) {
 }
 
 function mountHumanChat() {
-  window.AlphaHumanChat.mount({ owner: state.firebase?.uid, role: state.role, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
+  if (state.screen !== "app" || !state.firebase?.uid || !["admin", "staff"].includes(state.role)) return;
+  window.AlphaHumanChat.mount({ owner: state.firebase.uid, role: state.role, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isAuthorized: () => state.screen === "app" && ["admin", "staff"].includes(state.role), isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
 }
 
 function refreshHumanChatInPlace() {
@@ -6460,7 +6461,7 @@ function sidebarNavItem([id, icon, label]) {
     return `<li class="records-nav-item"><button type="button" class="nav-btn ${expanded ? "expanded" : ""}" data-nav="records" aria-expanded="${expanded}" aria-controls="medicalRecordsMenu"><i class="fa-solid ${icon}"></i>${label}<i class="fa-solid fa-chevron-down nav-chevron"></i></button><div id="medicalRecordsMenu" class="records-subnav ${expanded ? "open" : ""}" role="group" aria-label="Medical records sections">${medicalRecordsViewOptions().map(([view, viewIcon, viewLabel]) => `<button type="button" class="records-subnav-btn ${pageActive && activeView === view ? "active" : ""}" data-medical-records-view="${view}" aria-current="${pageActive && activeView === view ? "page" : "false"}"><i class="fa-solid ${viewIcon}" aria-hidden="true"></i><span>${viewLabel}</span></button>`).join("")}</div></li>`;
   }
   if (id !== "access" && id !== "schedule" && id !== "appointments" && id !== "queue") {
-    return `<li><button class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}"><i class="fa-solid ${icon}"></i>${label}</button></li>`;
+    return `<li><button class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}"><i class="fa-solid ${icon}"></i>${label}${id === "human-chat" ? window.AlphaHumanChat?.unreadDot?.() || "" : ""}</button></li>`;
   }
 
   const isAccess = id === "access";
@@ -9988,7 +9989,7 @@ function profileView() {
 }
 
 function initPage() {
-  if (state.page === "human-chat") mountHumanChat();
+  mountHumanChat();
   if (document.querySelector("#serviceSlotScheduleForm")) {
     const editor = bookingScheduleState();
     if (!editor.loadedKey && !editor.loading && !editor.error) void loadBookingSchedule();

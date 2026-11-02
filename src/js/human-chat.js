@@ -5,6 +5,34 @@
   let options, timer, sessionFlight, inboxLoading = false, inboxError = "", lastInboxLoad = 0;
   let conversations = [], olderCursor = "", olderLoading = false, pageInitialized = false;
   const chats = new Map();
+  const unreadIndex = new Map(), readShadow = new Map(), unreadVersions = new Map();
+  let unreadLoading = false, lastUnreadLoad = 0, unreadRevision = 0;
+  const authorized = () => Boolean(owner && options?.currentOwner() === owner && (options.isAuthorized?.() ?? true));
+  const hasUnread = history => [...unreadIndex.values()].some(row => (history === undefined || row.history === history) && row.sequence > (readShadow.get(row.id) || 0));
+  const unreadDot = (target = "all") => `<i class="human-chat-nav-dot" data-human-nav-unread="${target}" ${hasUnread(target === "all" ? undefined : target === "history") ? "" : "hidden"} aria-label="Unread patient messages"></i>`;
+  function syncUnread() { for (const node of document.querySelectorAll?.("[data-human-nav-unread]") || []) node.hidden = !hasUnread(node.dataset.humanNavUnread === "all" ? undefined : node.dataset.humanNavUnread === "history"); }
+  function rememberUnread(row) {
+    if (row.provider !== "alphastar") return;
+    unreadVersions.set(row.id, ++unreadRevision);
+    if (row.unread && (row.visitorSequence || 1) >= (unreadIndex.get(row.id)?.sequence || 0)) unreadIndex.set(row.id, { id: row.id, sequence: row.visitorSequence || 1, history: row.status === "ended" });
+    else if ((unreadIndex.get(row.id)?.sequence || 0) <= (row.visitorSequence || 0)) unreadIndex.delete(row.id);
+  }
+  async function loadUnread(force = false) {
+    if (!authorized() || unreadLoading || !AlphaFirebase.humanChatUnread || !force && Date.now() - lastUnreadLoad < 4500) return;
+    const epoch = generation, account = owner, revision = unreadRevision; unreadLoading = true;
+    try {
+      const auth = await token(epoch, account, false), result = await AlphaFirebase.humanChatUnread(auth);
+      if (!sameSession(epoch, account) || !authorized()) return;
+      const incoming = new Map((result.unread || []).map(row => [row.id, row]));
+      for (const id of unreadIndex.keys()) if (!incoming.has(id) && (unreadVersions.get(id) || 0) <= revision) unreadIndex.delete(id);
+      for (const row of incoming.values()) if ((unreadVersions.get(row.id) || 0) <= revision) unreadIndex.set(row.id, row);
+      lastUnreadLoad = Date.now(); syncUnread();
+    } catch { /* Keep the last known indicator while offline. */ }
+    finally { if (sameSession(epoch, account)) unreadLoading = false; }
+  }
+  function acknowledge(chat, sequence) {
+    readShadow.set(chat.data.id, Math.max(readShadow.get(chat.data.id) || 0, sequence || 0)); syncUnread();
+  }
   const esc = value => String(value || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const time = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("en-PH", { timeZone: "Asia/Manila", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const firstName = value => ["Alphastar Staff", "Support assistant", "Clinic staff"].includes(value) ? value : String(value || "Visitor").trim().split(/\s+/u)[0];
@@ -32,49 +60,49 @@
   }
   function typingMarkup(chat) {
     const visible = chat?.data.provider === "alphastar" && ["waiting", "connected"].includes(chat.data.status) && chat.data.typing?.visitor?.expiresAt > Date.now();
-    return visible ? `<span class="human-chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(firstName(chat.data.visitorName))} is typing…</span>` : "";
+    return visible ? `${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div class="human-chat-typing-content"><span class="human-chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(firstName(chat.data.visitorName))} is typing…</span></div>` : "";
   }
 
   function entry(id) {
     if (!chats.has(id)) {
       const summary = conversations.find(row => row.id === id);
-      chats.set(id, { data: { ...summary, id, messages: [] }, loaded: false, loading: false, paging: false, sending: false, draft: "", error: "", sendError: "", pending: null, lastLoad: 0, identity: "", action: false, readSequence: 0, endConfirm: false });
+      chats.set(id, { data: { ...summary, id, messages: [] }, loaded: false, loading: false, paging: false, sending: false, draft: "", error: "", sendError: "", pending: null, lastLoad: 0, identity: "", identityOpen: false, action: false, readSequence: 0, endConfirm: false });
     }
     return chats.get(id);
   }
 
   function listMarkup() {
     const visible = conversations.filter(row => previous ? row.provider !== "alphastar" || row.status === "ended" : row.provider === "alphastar" && ["waiting", "connected"].includes(row.status));
-    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong>${row.unread ? '<i class="human-chat-unread" aria-label="Unread patient messages"></i>' : ""}<span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : previous ? "Chats history" : "Website")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="empty">${inboxLoading ? "Connecting…" : "No human chats yet"}</div>`;
+    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : previous ? "Chats history" : "Website")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="empty">${inboxLoading ? "Connecting…" : "No human chats yet"}</div>`;
     return list + (olderCursor ? `<button class="btn btn-secondary" data-human-older ${olderLoading ? "disabled" : ""}>${olderLoading ? "Loading…" : "Older chats"}</button>` : "");
   }
 
   function headerMarkup(chat) {
     const readonly = chat.data.provider !== "alphastar" || chat.data.status === "ended", feedback = chat.data.feedback;
-    return `<div class="human-chat-person">${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div><h2>${esc(firstName(chat.data.visitorName))}</h2><p>${esc(chat.data.visitorEmail || "Email not provided")}</p><small>${readonly ? "Chats history · read-only" : chat.data.status === "connected" ? "Connected · " + esc(firstName(chat.data.connectedName || "Support assistant")) : "Waiting for support"}</small></div></div>${feedback ? `<p class="human-chat-feedback">${feedback.rating === "up" ? "👍" : "👎"}${feedback.comment ? " " + esc(feedback.comment) : ""}</p>` : ""}`;
+    return `<div class="human-chat-person">${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div><h2>${esc(firstName(chat.data.visitorName))}</h2><p>${esc(chat.data.visitorEmail || "Email not provided")}</p><small>${readonly ? "Chats history · read-only" : chat.data.status === "connected" ? "Connected · " + esc(firstName(chat.data.connectedName || "Support assistant")) : "Waiting for support"}</small></div></div><div class="human-chat-header-actions">${endMarkup(chat)}</div>${feedback ? `<p class="human-chat-feedback">${feedback.rating === "up" ? "👍" : "👎"}${feedback.comment ? " " + esc(feedback.comment) : ""}</p>` : ""}`;
   }
 
   function messagesMarkup(chat) {
     const earlier = chat.data.before ? `<button class="btn btn-secondary" data-human-earlier ${chat.paging ? "disabled" : ""}>${chat.paging ? "Connecting…" : "Earlier messages"}</button>` : "";
-    const messages = chat.data.messages.map(row => `<div class="human-chat-message ${row.sender === "staff" ? "is-staff" : ""}" data-human-message="${esc(row.id)}">${row.sender === "system" ? "" : avatar(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff", "Clinic staff"].includes(row.name || "Clinic staff") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || chat.data.visitorName : row.name))}<div class="human-chat-message-body"><strong>${esc(row.sender === "staff" ? staffLabel(row) : row.sender === "system" ? "System" : firstName(row.name || chat.data.visitorName))}</strong><p>${esc(row.text)}</p><time data-human-time="${esc(row.time)}" datetime="${esc(row.time)}" title="${esc(time(row.time))}" aria-label="${esc(time(row.time))}">${esc(relative(row.time))}</time></div></div>`).join("");
+    const messages = chat.data.messages.map(row => `<div class="human-chat-message ${row.sender === "staff" ? "is-staff" : row.sender === "system" ? "is-system" : ""}" data-human-message="${esc(row.id)}">${row.sender === "system" ? avatar("initials", "S") : avatar(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff", "Clinic staff"].includes(row.name || "Clinic staff") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || chat.data.visitorName : row.name))}<div class="human-chat-message-body"><strong>${esc(row.sender === "staff" ? staffLabel(row) : row.sender === "system" ? "System" : firstName(row.name || chat.data.visitorName))}</strong><div class="human-chat-message-bubble"><p>${esc(row.text)}</p><time data-human-time="${esc(row.time)}" datetime="${esc(row.time)}" title="${esc(time(row.time))}" aria-label="${esc(time(row.time))}">${esc(relative(row.time))}</time></div></div></div>`).join("");
     return earlier + (messages || `<div class="empty" role="status">${chat.loaded ? "No messages yet" : chat.error ? "Messages unavailable" : "Connecting…"}</div>`);
   }
 
   function composerMarkup(chat) {
     if (chat.data.provider !== "alphastar" || chat.data.status === "ended") return "";
     if (!chat.loaded && !chat.data.canReply && !chat.data.canConnect) return '<div class="empty" role="status">Connecting…</div>';
-    if (chat.data.canConnect) return `<div class="human-chat-connect">${identityMarkup(chat)}<button class="btn" data-human-connect ${!chat.identity || chat.action ? "disabled" : ""}>${chat.action ? "Connecting…" : "Connect to me"}</button>${endMarkup(chat)}</div>`;
-    if (!chat.data.canReply) return `<div class="empty">Connected to ${esc(chat.data.connectedName || "another assistant")}</div>${endMarkup(chat)}`;
+    if (chat.data.canConnect) return `<div class="human-chat-connect"><div class="human-chat-identity">${identityMarkup(chat)}</div><button class="btn" data-human-connect ${!chat.identity || chat.action ? "disabled" : ""}>${chat.action ? "Connecting…" : "Connect to me"}</button></div>`;
+    if (!chat.data.canReply) return `<div class="empty">Connected to ${esc(chat.data.connectedName || "another assistant")}</div>`;
     const suggestion = suggestionMarkup(chat);
-    return `<div class="human-chat-identity">${identityMarkup(chat)}</div><div class="human-chat-suggestion" ${suggestion ? "" : "hidden"}>${suggestion}</div><form class="human-chat-composer" data-human-chat-id="${esc(chat.data.id)}"><textarea aria-label="${chat.data.source === "mobile" ? "Message to patient" : "Message to visitor"}" placeholder="Type a message…" maxlength="2000" rows="2">${esc(chat.draft)}</textarea><button type="submit" class="btn" ${chat.sending || !chat.draft.trim() ? "disabled" : ""}>${chat.sending ? "Sending…" : "Send"}</button></form><div class="human-chat-end">${endMarkup(chat)}</div>`;
+    return `<div class="human-chat-identity">${identityMarkup(chat)}</div><div class="human-chat-suggestion" ${suggestion ? "" : "hidden"}>${suggestion}</div><form class="human-chat-composer" data-human-chat-id="${esc(chat.data.id)}"><textarea aria-label="${chat.data.source === "mobile" ? "Message to patient" : "Message to visitor"}" placeholder="Type a message…" maxlength="2000" rows="2">${esc(chat.draft)}</textarea><button type="submit" class="btn" ${chat.sending || !chat.draft.trim() ? "disabled" : ""}>${chat.sending ? "Sending…" : "Send"}</button></form>`;
   }
   function identityMarkup(chat) {
     const chosen = chat.data.canReply ? chat.data.connectedIdentity || "clinic" : chat.identity;
-    return `<details class="human-chat-identity-menu"><summary>${chat.data.canReply ? avatar(chat.data.connectedAvatar || "clinic", chat.data.connectedInitials) : ""}<span>${chat.data.canReply ? "Connected to this chat" : "Connect to this chat"}</span><span aria-hidden="true">▾</span></summary><div role="group" aria-label="Your display name"><button class="btn btn-secondary" data-human-identity="account" aria-pressed="${chosen === "account"}" ${chat.action ? "disabled" : ""}>Your account</button><button class="btn btn-secondary" data-human-identity="clinic" aria-pressed="${chosen === "clinic"}" ${chat.action ? "disabled" : ""}>Alphastar Staff</button></div></details>`;
+    return `<div class="human-chat-identity-menu ${chat.identityOpen ? "is-open" : ""}"><button type="button" data-human-menu-toggle aria-expanded="${Boolean(chat.identityOpen)}" aria-controls="humanIdentityChoices"><span data-human-identity-avatar>${chat.data.canReply ? avatar(chat.data.connectedAvatar || "clinic", chat.data.connectedInitials) : ""}</span><span data-human-identity-label>${chat.data.canReply ? "Connected to this chat" : "Connect to this chat"}</span><span class="human-chat-chevron" aria-hidden="true">▾</span></button><div class="human-chat-identity-slide" ${chat.identityOpen ? "" : "inert"}><div id="humanIdentityChoices" role="group" aria-label="Your display name"><button class="btn btn-secondary" data-human-identity="account" aria-pressed="${chosen === "account"}" ${chat.action || !chat.identityOpen ? "disabled" : ""}>Your account</button><button class="btn btn-secondary" data-human-identity="clinic" aria-pressed="${chosen === "clinic"}" ${chat.action || !chat.identityOpen ? "disabled" : ""}>Alphastar Staff</button></div></div></div>`;
   }
   function endMarkup(chat) {
     if (!chat.data.canEnd) return "";
-    return chat.endConfirm ? `<span>End this conversation?</span><button class="btn btn-secondary" data-human-end-confirm ${chat.action ? "disabled" : ""}>End conversation</button><button class="btn btn-secondary" data-human-end-back>Keep chatting</button>` : '<button class="btn btn-secondary btn-sm" data-human-end>End conversation</button>';
+    return `<button class="btn btn-secondary btn-sm" data-human-end aria-expanded="${Boolean(chat.endConfirm)}" ${chat.action ? "disabled" : ""}>End conversation</button>${chat.endConfirm ? `<div class="human-chat-end-confirmation" role="alertdialog" aria-label="End this conversation?"><strong>End this conversation?</strong><div><button class="btn btn-secondary" data-human-end-back ${chat.action ? "disabled" : ""}>Keep chatting</button><button class="btn" data-human-end-confirm ${chat.action ? "disabled" : ""}>${chat.action ? "Ending…" : "End conversation"}</button></div></div>` : ""}`;
   }
 
   function suggestedReply(chat) {
@@ -89,12 +117,13 @@
 
   function detailMarkup(chat) {
     if (!chat) return '<div class="empty">Select a conversation</div>';
-    return `<header>${headerMarkup(chat)}</header><div class="human-chat-messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Saved messages">${messagesMarkup(chat)}</div><div class="human-chat-typing" role="status" aria-live="polite">${typingMarkup(chat)}</div><div class="human-chat-reply">${composerMarkup(chat)}</div>`;
+    return `<header>${headerMarkup(chat)}</header><div class="human-chat-messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Saved messages">${messagesMarkup(chat)}</div><div class="human-chat-typing" role="status" aria-live="polite">${typingMarkup(chat)}</div><div class="human-chat-reply" data-mode="${esc(composerMode(chat))}">${composerMarkup(chat)}</div>`;
   }
+  const composerMode = chat => `${chat.data.provider}:${chat.data.status}:${Boolean(chat.data.canReply)}:${Boolean(chat.data.canConnect)}`;
 
   function markup() {
     const chat = selected ? entry(selected) : null, error = chat?.sendError || chat?.error || inboxError;
-    return `<section class="human-chat-workspace" aria-label="Human Chat"><header class="human-chat-toolbar"><button class="btn btn-secondary" data-human-previous>${previous ? "Current chats" : "Chats history"}</button></header><p class="human-chat-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p><div class="human-chat-columns"><aside class="human-chat-list" aria-label="Conversations">${listMarkup()}</aside><article class="human-chat-detail" data-human-detail="${esc(selected)}" aria-label="Conversation details">${detailMarkup(chat)}</article></div></section>`;
+    return `<section class="human-chat-workspace" aria-label="Human Chat"><header class="human-chat-toolbar"><button class="btn btn-secondary" data-human-previous><span>${previous ? "Current chats" : "Chats history"}</span>${unreadDot(previous ? "current" : "history")}</button></header><p class="human-chat-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p><div class="human-chat-columns"><aside class="human-chat-list" aria-label="Conversations">${listMarkup()}</aside><article class="human-chat-detail" data-human-detail="${esc(selected)}" aria-label="Conversation details">${detailMarkup(chat)}</article></div></section>`;
   }
 
   function reconcile(container, html) {
@@ -105,7 +134,18 @@
     const keep = new Set();
     let cursor = container.firstElementChild;
     for (const next of [...template.content.children]) {
-      const old = existing.get(key(next)), node = old && (old.dataset.humanMessage || old.outerHTML === next.outerHTML) ? old : next;
+      const old = existing.get(key(next));
+      if (old?.dataset.humanOpen) {
+        old.className = next.className;
+        old.setAttribute("aria-pressed", next.getAttribute("aria-pressed"));
+        const oldDot = old.querySelector(".human-chat-unread"), nextDot = next.querySelector(".human-chat-unread");
+        if (oldDot && nextDot) oldDot.dataset.unread = nextDot.dataset.unread;
+        for (const selector of [".human-chat-avatar", "strong", ".human-chat-item-email", "small"]) {
+          const child = old.querySelector(selector), replacement = next.querySelector(selector);
+          if (child && replacement && child.outerHTML !== replacement.outerHTML) child.replaceWith(replacement);
+        }
+      }
+      const node = old && (old.dataset.humanOpen || old.dataset.humanMessage || old.outerHTML === next.outerHTML) ? old : next;
       if (node === old && old.dataset.humanMessage) { const timestamp = old.querySelector("time"), nextTime = next.querySelector("time"); if (timestamp && nextTime && timestamp.textContent !== nextTime.textContent) timestamp.textContent = nextTime.textContent; }
       if (node !== cursor) container.insertBefore(node, cursor);
       keep.add(node);
@@ -117,12 +157,22 @@
   function syncComposer(detail, chat) {
     const wrapper = detail.querySelector(".human-chat-reply");
     if (!wrapper) return;
-    if (!chat.data.canReply || chat.data.status === "ended" || chat.data.provider !== "alphastar") { const html = composerMarkup(chat); if (wrapper.innerHTML !== html) wrapper.innerHTML = html; return; }
-    if (!wrapper.querySelector("form")) wrapper.innerHTML = composerMarkup(chat);
-    const identity = wrapper.querySelector(".human-chat-identity"), identityHTML = identityMarkup(chat);
-    if (identity && identity.innerHTML !== identityHTML && !identity.querySelector("details[open]")) identity.innerHTML = identityHTML;
-    const ending = wrapper.querySelector(".human-chat-end");
-    if (ending && ending.innerHTML !== endMarkup(chat)) ending.innerHTML = endMarkup(chat);
+    const mode = composerMode(chat);
+    if (wrapper.dataset.mode !== mode) { wrapper.innerHTML = composerMarkup(chat); wrapper.dataset.mode = mode; }
+    const menu = wrapper.querySelector(".human-chat-identity-menu");
+    if (menu) {
+      menu.classList.toggle("is-open", Boolean(chat.identityOpen));
+      const toggle = menu.querySelector("[data-human-menu-toggle]"); toggle.setAttribute("aria-expanded", String(Boolean(chat.identityOpen))); toggle.disabled = chat.action;
+      menu.querySelector(".human-chat-identity-slide").inert = !chat.identityOpen;
+      const chosen = chat.data.canReply ? chat.data.connectedIdentity || "clinic" : chat.identity;
+      for (const button of menu.querySelectorAll("[data-human-identity]")) { button.setAttribute("aria-pressed", String(button.dataset.humanIdentity === chosen)); button.disabled = chat.action || !chat.identityOpen; }
+      const picture = menu.querySelector("[data-human-identity-avatar]"), pictureKey = `${chat.data.canReply}:${chat.data.connectedAvatar}:${chat.data.connectedInitials}`;
+      if (picture.dataset.key !== pictureKey) { picture.innerHTML = chat.data.canReply ? avatar(chat.data.connectedAvatar || "clinic", chat.data.connectedInitials) : ""; picture.dataset.key = pictureKey; }
+      menu.querySelector("[data-human-identity-label]").textContent = chat.data.canReply ? "Connected to this chat" : "Connect to this chat";
+    }
+    const connect = wrapper.querySelector("[data-human-connect]");
+    if (connect) { connect.disabled = !chat.identity || chat.action; connect.textContent = chat.action ? "Connecting…" : "Connect to me"; }
+    if (!chat.data.canReply || chat.data.status !== "connected") return;
     const suggestion = wrapper.querySelector(".human-chat-suggestion"), html = suggestionMarkup(chat);
     suggestion.hidden = !html;
     if (suggestion.innerHTML !== html) suggestion.innerHTML = html;
@@ -138,7 +188,10 @@
     const root = document.querySelector(".human-chat-workspace");
     if (!root) return;
     const chat = selected ? entry(selected) : null;
-    root.querySelector("[data-human-previous]").textContent = previous ? "Current chats" : "Chats history";
+    const historyButton = root.querySelector("[data-human-previous]");
+    historyButton.querySelector("span").textContent = previous ? "Current chats" : "Chats history";
+    historyButton.querySelector("[data-human-nav-unread]").dataset.humanNavUnread = previous ? "current" : "history";
+    syncUnread();
     const error = root.querySelector(".human-chat-error"), message = chat?.sendError || chat?.error || inboxError;
     error.hidden = !message;
     if (error.textContent !== message) error.textContent = message;
@@ -167,13 +220,13 @@
     if (focus) detail.querySelector("textarea")?.focus({ preventScroll: true });
   }
 
-  async function token(epoch, account) {
+  async function token(epoch, account, viewOnly = true) {
     const currentOptions = options;
     if (!sessionFlight) sessionFlight = Promise.resolve().then(() => currentOptions.ensureSession?.());
     const flight = sessionFlight;
     let allowed;
     try { allowed = await flight; } finally { if (sessionFlight === flight) sessionFlight = null; }
-    if (allowed === false || !sameSession(epoch, account) || !active()) throw Error("Session unavailable");
+    if (allowed === false || !sameSession(epoch, account) || !authorized() || viewOnly && !active()) throw Error("Session unavailable");
     const value = currentOptions.token();
     if (!value) throw Error("Session unavailable");
     return value;
@@ -188,6 +241,8 @@
       const auth = await token(epoch, account);
       const result = await AlphaFirebase.humanChats(auth);
       if (!sameSession(epoch, account) || !active()) return;
+      for (const row of result.conversations || []) rememberUnread(row);
+      syncUnread();
       conversations = [...new Map([...conversations, ...(result.conversations || [])].map(row => [row.id, row])).values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map(row => {
         const cachedChat = chats.get(row.id), cached = cachedChat?.data;
         if (cachedChat && row.visitorSequence > 0 && cachedChat.readSequence >= row.visitorSequence) row = { ...row, unread: false };
@@ -220,6 +275,8 @@
     try {
       const auth = await token(epoch, account), result = await AlphaFirebase.humanChats(auth, cursor);
       if (!sameSession(epoch, account)) return;
+      for (const row of result.conversations || []) rememberUnread(row);
+      syncUnread();
       conversations = [...new Map([...(result.conversations || []), ...conversations].map(row => [row.id, row])).values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       olderCursor = result.before || ""; inboxError = "";
     } catch { if (sameSession(epoch, account)) inboxError = "Unable to load older chats. Please retry."; }
@@ -246,6 +303,8 @@
       chat.loaded = true;
       chat.error = "";
       chat.lastLoad = Date.now();
+      rememberUnread(row);
+      if (id === selected && !document.hidden && document.hasFocus?.() !== false) acknowledge(chat, row.visitorSequence);
       paint({ prepend: paging && id === selected });
       if (id === selected && !document.hidden && document.hasFocus?.() !== false && row.provider === "alphastar" && row.visitorSequence > chat.readSequence) {
         const sequence = row.visitorSequence;
@@ -256,11 +315,14 @@
           if ((chat.data.visitorSequence || 0) <= sequence) chat.data.unread = false;
           const summary = conversations.find(item => item.id === id);
           if (summary && (summary.visitorSequence || 0) <= sequence) summary.unread = false;
-        } catch { /* Retry the read marker on the next poll without hiding loaded messages. */ }
+        } catch { if (sameSession(epoch, account)) { readShadow.set(id, chat.readSequence); syncUnread(); } }
       }
       if (id === selected) previous = chat.data.status === "ended" || chat.data.provider !== "alphastar";
     } catch {
-      if (sameSession(epoch, account) && active()) chat.error = "Unable to load messages. Reconnecting…";
+      if (sameSession(epoch, account) && active()) {
+        chat.error = "Unable to load messages. Reconnecting…";
+        if (!paging) { readShadow.set(id, chat.readSequence); syncUnread(); }
+      }
     } finally {
       if (sameSession(epoch, account)) {
         chat[paging ? "paging" : "loading"] = false;
@@ -326,6 +388,8 @@
     selected = id;
     if (id) {
       const chat = entry(id);
+      chat.identityOpen = false; chat.endConfirm = false;
+      acknowledge(chat, chat.data.visitorSequence);
       previous = Boolean(chat.data.status === "ended" || chat.data.provider && chat.data.provider !== "alphastar");
     }
     options.onSelect?.(id);
@@ -340,16 +404,22 @@
     timer = null;
     owner = ""; selected = ""; previous = false; options = null;
     conversations = []; olderCursor = ""; olderLoading = pageInitialized = false; chats.clear(); sessionFlight = null;
+    unreadIndex.clear(); readShadow.clear(); unreadVersions.clear(); unreadRevision = 0; unreadLoading = false; lastUnreadLoad = 0; syncUnread();
     inboxLoading = false; inboxError = ""; lastInboxLoad = 0;
   }
 
   function mount(next) {
     if (owner !== next.owner) { reset(); owner = next.owner; }
     options = next;
-    if (next.selected && next.selected !== selected) select(next.selected);
+    if (active() && next.selected && next.selected !== selected) select(next.selected);
     paint();
-    if (!timer) timer = setInterval(() => { if (active() && !document.hidden) refresh(); else stopTyping(); }, 2000);
-    refresh();
+    if (!timer) timer = setInterval(() => {
+      if (!authorized()) { stopTyping(); if (!options?.currentOwner()) reset(); return; }
+      if (!document.hidden) { if (active()) refresh(); else { stopTyping(); void loadUnread(); } }
+      else stopTyping();
+    }, 2000);
+    void loadUnread();
+    if (active()) refresh();
   }
 
   document.addEventListener("input", event => {
@@ -368,19 +438,22 @@
     if (event.target.dataset.humanChatId === selected) void send();
   });
   document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && active() && selected) { const chat = entry(selected); chat.identityOpen = false; chat.endConfirm = false; paint(); }
     if (event.target.matches?.(".human-chat-composer textarea") && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       if (event.target.closest("form").dataset.humanChatId === selected) void send();
     }
   });
   document.addEventListener("click", event => {
-    const button = event.target.closest?.("[data-human-open], [data-human-previous], [data-human-earlier], [data-human-smart-reply], [data-human-identity], [data-human-connect], [data-human-end], [data-human-end-confirm], [data-human-end-back], [data-human-older]");
+    if (active() && selected && !event.target.closest?.(".human-chat-identity-menu") && entry(selected).identityOpen) { entry(selected).identityOpen = false; paint(); }
+    const button = event.target.closest?.("[data-human-open], [data-human-previous], [data-human-earlier], [data-human-smart-reply], [data-human-identity], [data-human-menu-toggle], [data-human-connect], [data-human-end], [data-human-end-confirm], [data-human-end-back], [data-human-older]");
     if (!button?.closest(".human-chat-workspace") || !active()) return;
     if (button.hasAttribute("data-human-older")) void loadOlderChats();
-    else if (button.hasAttribute("data-human-identity")) { const chat = entry(selected); chat.identity = button.dataset.humanIdentity; button.closest("details")?.removeAttribute?.("open"); if (chat.data.canReply) void lifecycleAction("connect"); else paint(); }
+    else if (button.hasAttribute("data-human-menu-toggle")) { const chat = entry(selected); chat.identityOpen = !chat.identityOpen; chat.endConfirm = false; paint(); }
+    else if (button.hasAttribute("data-human-identity")) { const chat = entry(selected); chat.identity = button.dataset.humanIdentity; chat.identityOpen = false; if (chat.data.canReply) void lifecycleAction("connect"); else paint(); }
     else if (button.hasAttribute("data-human-connect")) void lifecycleAction("connect");
     else if (button.hasAttribute("data-human-end-confirm")) void lifecycleAction("end");
-    else if (button.hasAttribute("data-human-end")) { entry(selected).endConfirm = true; paint(); }
+    else if (button.hasAttribute("data-human-end")) { const chat = entry(selected); chat.endConfirm = !chat.endConfirm; chat.identityOpen = false; paint(); }
     else if (button.hasAttribute("data-human-end-back")) { entry(selected).endConfirm = false; paint(); }
     else if (button.hasAttribute("data-human-smart-reply")) {
       if (button.dataset.humanChatId !== selected) return;
@@ -400,10 +473,10 @@
     else if (button.hasAttribute("data-human-earlier")) void loadConversation(selected, { before: entry(selected).data.before });
   });
   document.addEventListener("focusout", event => { if (event.target.matches?.(".human-chat-composer textarea")) stopTyping(); });
-  const reconnect = () => { if (document.hidden) stopTyping(); else if (active()) refresh(true); };
+  const reconnect = () => { if (document.hidden) stopTyping(); else if (active()) refresh(true); else void loadUnread(true); };
   document.addEventListener("visibilitychange", reconnect);
   window.addEventListener?.("online", reconnect);
   window.addEventListener?.("focus", reconnect);
   window.addEventListener?.("blur", stopTyping);
-  window.AlphaHumanChat = { markup, mount, reset, canRefresh: (account, role) => active() && options.owner === account && options.role === role };
+  window.AlphaHumanChat = { markup, mount, reset, unreadDot, canRefresh: (account, role) => active() && options.owner === account && options.role === role };
 })();

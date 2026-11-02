@@ -20,6 +20,7 @@ app.whenReady().then(async()=>{
       AlphaFirebase.humanChats=async()=>({configured:true,conversations:[window.__conversation]});AlphaFirebase.humanChat=async()=>({conversation:window.__conversation});window.__sends=[];AlphaFirebase.humanChatSend=async(token,id,text,clientId)=>{window.__sends.push({id,text,clientId});const message={id:'3'.repeat(64),sender:'staff',name:'Server Saved Staff',staffRole:'staff',text,time:'2026-11-02T05:02:00Z'};window.__conversation.messages.push(message);return {message};};
       document.hasFocus=()=>true;
       AlphaFirebase.humanChatRead=async()=>({ok:true});
+      AlphaFirebase.humanChatUnread=async()=>({unread:[]});
       window.__typing=[];AlphaFirebase.humanChatTyping=async(_token,id,body)=>{window.__typing.push({id,...body});return {ok:true};};
       render();
     });
@@ -188,21 +189,38 @@ app.whenReady().then(async()=>{
     await new Promise(resolve=>setTimeout(resolve,80));
     assert.equal(await evaluate(()=>document.querySelector('[data-human-connect]').disabled),true);
     assert.equal(await evaluate(()=>!!document.querySelector('.human-chat-composer')),false);
-    await evaluate(()=>{document.querySelector('[data-human-identity="clinic"]').click();document.querySelector('[data-human-connect]').click();});
+    await evaluate(()=>{document.querySelector('[data-human-menu-toggle]').click();document.querySelector('[data-human-identity="clinic"]').click();document.querySelector('[data-human-connect]').click();});
     await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>!!document.querySelector('.human-chat-composer textarea')),true);
-    assert.equal(await evaluate(()=>document.querySelector('.human-chat-identity summary').textContent.includes('Connected to this chat')),true);
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-menu-toggle]').textContent.includes('Connected to this chat')),true);
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-identity img').getAttribute('src')),'assets/alphastarlogo.png');
-    await evaluate(()=>{window.__identityField=document.querySelector('.human-chat-composer textarea');window.__identityField.value='Identity change preserves draft';window.__identityField.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.human-chat-identity summary').click();document.querySelector('[data-human-identity="account"]').click();});
+    await evaluate(()=>{window.__identityField=document.querySelector('.human-chat-composer textarea');window.__identityField.value='Identity change preserves draft';window.__identityField.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-human-menu-toggle]').click();window.__identityMenu=document.querySelector('.human-chat-identity-menu');window.__chatTick();});
+    await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('.human-chat-identity-menu')===window.__identityMenu&&window.__identityMenu.classList.contains('is-open')),true);
+    await evaluate(()=>document.querySelector('[data-human-identity="account"]').click());
     await new Promise(resolve=>setTimeout(resolve,100));
     assert.deepEqual(await evaluate(()=>({same:document.querySelector('.human-chat-composer textarea')===window.__identityField,draft:window.__identityField.value,letters:document.querySelector('.human-chat-identity .human-chat-avatar').textContent})),{same:true,draft:'Identity change preserves draft',letters:'FS'});
     await evaluate(()=>{window.__waiting.typing={visitor:{expiresAt:Date.now()+8000}};window.__chatTick();});await new Promise(resolve=>setTimeout(resolve,100));
     assert.match(await evaluate(()=>document.querySelector('.human-chat-typing').textContent),/Synthetic is typing/);
+    for(const [width,height] of [[1366,768],[860,620]]){
+      win.setContentSize(width,height);await evaluate(()=>{const toggle=document.querySelector('[data-human-menu-toggle]');if(toggle.getAttribute('aria-expanded')!=='true')toggle.click();});
+      await new Promise(resolve=>setTimeout(resolve,250));
+      assert.equal(await evaluate(()=>{const menu=document.querySelector('.human-chat-identity-menu'),detail=document.querySelector('.human-chat-detail');return menu.scrollWidth<=detail.clientWidth&&document.querySelector('.human-chat-messages').clientHeight>=60;}),true);
+      await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});
+      fs.writeFileSync(path.join(output,'identity-typing-'+width+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+    }
+    await evaluate(()=>document.querySelector('[data-human-menu-toggle]').click());
     await evaluate(()=>{window.__chatNow+=9000;window.__chatTick();});await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-typing').textContent),'');
     assert.equal(await evaluate(()=>window.__typing.some(row=>row.isTyping===true)),true);assert.equal(await evaluate(()=>window.__typing.some(row=>row.isTyping===false)),true);
     assert.equal(await evaluate(()=>window.__typing.some(row=>Object.hasOwn(row,'text'))),false);
-    await evaluate(()=>{document.querySelector('[data-human-end]').click();document.querySelector('[data-human-end-confirm]').click();});
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-end]').closest('.human-chat-header-actions')!==null),true);
+    await evaluate(()=>document.querySelector('[data-human-end]').click());
+    await new Promise(resolve=>setTimeout(resolve,200));
+    assert.equal(await evaluate(()=>{const node=document.querySelector('.human-chat-end-confirmation'),box=node.getBoundingClientRect(),detail=document.querySelector('.human-chat-detail').getBoundingClientRect();return box.height>50&&box.left>=detail.left&&box.right<=detail.right&&box.bottom<=detail.bottom&&!!document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)?.closest('.human-chat-end-confirmation');}),true);
+    await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});
+    fs.writeFileSync(path.join(output,'end-confirmation.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+    await evaluate(()=>document.querySelector('[data-human-end-confirm]').click());
     await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>!!document.querySelector('.human-chat-composer')),false);
     assert.match(await evaluate(()=>document.querySelector('.human-chat-detail').textContent),/Chats history.*read-only/);
@@ -210,6 +228,23 @@ app.whenReady().then(async()=>{
     await evaluate(()=>{document.querySelector('[data-human-open="'+window.__legacy.id+'"]').click();});
     await new Promise(resolve=>setTimeout(resolve,80));
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-composer')),null);
+    // Background navigation and history indicators do not depend on visiting Human Chat first.
+    await evaluate(()=>{
+      AlphaHumanChat.reset();state.page='dashboard';state.humanChatId='';
+      window.__waiting.visitorSequence=2;window.__waiting.unread=true;
+      AlphaFirebase.humanChatUnread=async()=>({unread:[{id:window.__waiting.id,sequence:2,history:true}]});
+      AlphaFirebase.humanChatRead=async()=>new Promise(resolve=>{window.__resolveRead=resolve;});
+      render();
+    });await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]').hidden),false);
+    await evaluate(()=>document.querySelector('[data-nav="human-chat"]').click());await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-previous] [data-human-nav-unread]').hidden),false);
+    await evaluate(()=>document.querySelector('[data-human-previous]').click());
+    assert.deepEqual(await evaluate(()=>{
+      const item=document.querySelector('[data-human-open="'+window.__waiting.id+'"]'),dot=item.querySelector('.human-chat-unread');item.click();
+      return {sameDot:document.querySelector('[data-human-open="'+window.__waiting.id+'"] .human-chat-unread')===dot,read:dot.dataset.unread,nav:document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]').hidden};
+    }),{sameDot:true,read:'false',nav:true});
+    await new Promise(resolve=>setTimeout(resolve,100));await evaluate(()=>{window.__resolveRead({ok:true});AlphaFirebase.humanChatRead=async()=>({ok:true});AlphaFirebase.humanChatUnread=async()=>({unread:[]});});
     await evaluate(()=>{AlphaHumanChat.reset();window.__restoreChatClock();state.humanChatId=window.__patientB.id;render();});
     await new Promise(resolve=>setTimeout(resolve,100));
     await evaluate(()=>{
@@ -221,6 +256,6 @@ app.whenReady().then(async()=>{
     const automatic=await evaluate(()=>({incoming:document.querySelector('.human-chat-messages').textContent.includes('Synthetic real timer update'),sameField:document.querySelector('.human-chat-composer textarea')===window.__automaticField,draft:document.querySelector('.human-chat-composer textarea').value,noRefresh:!document.querySelector('[data-human-refresh]')}));
     assert.deepEqual(automatic,{incoming:true,sameField:true,draft:'Draft stays during automatic refresh',noRefresh:true});
     await evaluate(()=>{AlphaHumanChat.reset();resetWorkspaceNavigation();state.firebase=null;stopRealtimeSync();});
-    safeWrite(1,'PASS: Local smart suggestions from incoming patient messages, staff-only insertion/editing with no automatic sends, latest-topic updates without overwriting drafts, safe named replies, automatic polling, stable textarea/caret/scroll, correct-patient retry, legacy read-only history, notification route and three responsive/theme layouts. No external requests.\n');
+    safeWrite(1,'PASS: Stable sliding identity menu, reference-style bubbles/typing, header End confirmation, dashboard/history unread dots and immediate observed-read fade, smart reply drafts, automatic polling, correct-patient retry, notification route and responsive/theme layouts. No external requests.\n');
   }finally{win.destroy();}
 }).then(()=>app.quit()).catch(error=>{safeWrite(2,String(error.stack||error)+'\n');app.exit(1);});
