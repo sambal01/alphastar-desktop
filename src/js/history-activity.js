@@ -6,7 +6,7 @@
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const kinds = {
     queue: { title: "Daily queue activity", unit: "queue tickets", one: "queue ticket", basis: "Queue/check-in date" },
-    smpe: { title: "Daily SMPE activity", unit: "reviewed versions", one: "reviewed version", basis: "Completed review date" },
+    smpe: { title: "Daily SMAPE / MAPE activity", unit: "reviewed versions", one: "reviewed version", basis: "Completed review date" },
     home: { title: "Daily home-service activity", unit: "appointments", one: "appointment", basis: "Scheduled appointment date" },
     logs: { title: "Daily system activity", unit: "audit events", one: "audit event", basis: "Recorded activity date" },
   };
@@ -65,7 +65,7 @@
   }
   function renderDashboard(datesByKind, end = today()) {
     if (!validDay(end) || !shiftDay(end, -6)) end = today();
-    const labels = { queue: "Queue History", home: "Home Service History", smpe: "SMPE History" };
+    const labels = { queue: "Queue History", home: "Home Service History", smpe: "SMAPE / MAPE History" };
     const previous = shiftDay(end, -7), next = shiftDay(end, 7);
     const cards = Object.entries(labels).map(([kind, title]) => {
       const config = kinds[kind], stats = week(datesByKind[kind] || [], end), all = stats.all;

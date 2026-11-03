@@ -82,7 +82,7 @@ test("native charts remain useful offline, show exact counts and essential label
   assert.equal((html.match(/data-overview-card=/g) || []).length, 2);
   assert.equal((html.match(/class="dashboard-donut"/g) || []).length, 2);
   assert.match(html, /dashboard-donut-segment/); assert.match(html, /Stock Levels/);
-  assert.match(html, /SMPE Reviews/);
+  assert.match(html, /SMAPE \/ MAPE Reviews/);
   assert.doesNotMatch(html, /dashboard-classic-|Weekly Appointments|Stock Attention/);
   assert.doesNotMatch(html, /canvas|<script|<img|<p[\s>]|<!--|NaN|Infinity|Operational trends|Stock levels against/);
   assert.match(html, /&lt;script&gt;/); assert.match(html, /&lt;img/);

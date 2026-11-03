@@ -5,7 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
-const css = fs.readFileSync(path.join(__dirname, "../../styles.css"), "utf8");
+const css = fs.readFileSync(path.join(__dirname, "../../styles.css"), "utf8").replace(/\r\n/g, "\n");
 const firebaseService = fs.readFileSync(path.join(__dirname, "../firebase-service.js"), "utf8");
 const backend = fs.readFileSync(path.join(__dirname, "../../../backend/src/server.js"), "utf8");
 const start = source.indexOf('function filteredPatientAccounts(');

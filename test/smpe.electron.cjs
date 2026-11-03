@@ -9,9 +9,11 @@ const { createSmpePdf } = require("../smpe-pdf");
 const { submitSmpe, __test: workflow } = require("../backend/src/smpe-routes");
 const source = fs.readFileSync(path.join(__dirname, "../src/app.js"), "utf8");
 const moduleSource = fs.readFileSync(path.join(__dirname, "../src/js/smpe.js"), "utf8");
+const layoutSource = fs.readFileSync(path.join(__dirname, "../src/js/examination-forms.js"), "utf8");
+const typesSource = fs.readFileSync(path.join(__dirname, "../backend/src/examination-types.js"), "utf8");
 const font = fs.readFileSync(path.join(__dirname, "../src/assets/fonts/Poppins-Medium.ttf")).toString("base64");
 const logo = "data:image/png;base64," + fs.readFileSync(path.join(__dirname, "../src/assets/alphastarlogo.png")).toString("base64");
-const formImage = "data:image/jpeg;base64," + fs.readFileSync(path.join(__dirname, "../src/assets/smpe-form.jpg")).toString("base64");
+const formImage = "data:image/jpeg;base64," + fs.readFileSync(path.join(__dirname, "../src/assets/SMAPE.jpg")).toString("base64");
 const css = fs.readFileSync(path.join(__dirname, "../src/styles.css"), "utf8").replace("./assets/fonts/Poppins-Medium.ttf", "data:font/ttf;base64," + font);
 const output = path.join(__dirname, "../out/smpe-qa");
 function functionSource(name) {
@@ -38,10 +40,10 @@ submitSmpe(root, { ...payload, personalBackground: { ...personal, firstName: "Up
 submitSmpe(root, { ...payload, personalBackground: { ...personal, firstName: "Second" } }, { uid: "patient" }, { recordKey: "second_form", medicalRecordId: "SMPE-TEST-002" }, NOW + 3000);
 const records = Object.entries(root.medicalRecords).map(([recordKey, record]) => ({ ...record, recordKey }));
 const functions = ["smpeDirectoryDateKey", "filteredSmpeDirectory", "smpeData", "smpeStatusBadge", "renderRecords", "renderSmpeDirectory", "renderPatientSmpeCards", "openSmpeForm", "renderSmpeDetail", "startSmpeEdit", "cancelSmpeEdit", "updateSmpeEditDraft", "submitSmpeEdit", "submitSmpeReview", "downloadSelectedSmpePdf", "statusBadge",
-  "notificationStorageId", "notificationTimestampMs", "notificationTypeMeta", "notificationDestinationPage", "visibleNotifications"];
+  "notificationStorageId", "notificationTimestampMs", "notificationTypeMeta", "notificationDestinationPage", "visibleNotifications", "openNotificationRecord", "medicalRecordsViewOptions", "openMedicalRecordsView"];
 function bootstrap() {
   const recordForm = AlphaSmpe.recordFormHtml;
-  AlphaSmpe.recordFormHtml = (...args) => recordForm(...args).replace('src="./assets/smpe-form.jpg"', 'src="' + window.testFormImage + '"');
+  AlphaSmpe.recordFormHtml = (...args) => recordForm(...args).replace('src="./assets/SMAPE.jpg"', 'src="' + window.testFormImage + '"');
   const style = document.createElement("style"); style.textContent = window.testCss; document.head.append(style);
   Object.assign(window, {
     host: document.querySelector("#content"), data: { medicalRecords: window.testRecords, patients: [{ id: "PAT-TEST-001", patientNo: "PAT-TEST-001", userId: "patient", name: "Synthetic Patient" }], notifications: window.testNotices, appointments: [] },
@@ -58,6 +60,8 @@ function bootstrap() {
     renderPatientRecordsDirectory: () => "<h2>Existing patient records</h2>",
     renewSecureDesktopSession: async () => true, markNotificationsReadInDesktop: rows => rows.forEach(row => window.readIds.add(row.id)),
     scheduleRealtimePoll: () => {}, loadFirebaseData: async () => true,
+    desktopWorkspaceRole: () => state.role,
+    canAccessDesktopPage: () => true, notificationModalIsOpen: () => true,
     modalRoot: document.querySelector("#modalRoot"), restoreVisibleFormDrafts: () => {},
     closeModal: () => { document.querySelector("#modalRoot").innerHTML = ""; }, refreshNotificationsModal: () => {}, relatedAppointmentForNotification: () => null,
   });
@@ -83,7 +87,7 @@ async function browserTest() {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
   renderAtWorkspaceTop();
-  check(document.querySelectorAll("[data-medical-records-view]").length === 0, "Record content no longer duplicates the workspace submenu");
+  check(document.querySelectorAll("[data-medical-records-view]").length === 2, "Approval contains its matching nested History tab");
   check(!document.querySelector("[data-smpe-refresh]"), "SMPE Approval has no manual Refresh button");
   check(!document.querySelector(".smpe-heading") && !host.textContent.includes("Review each patient's submitted form"), "SMPE Approval description is removed");
   check(document.querySelector(".smpe-directory-toolbar") && document.querySelector(".smpe-directory-toolbar .search-box"), "SMPE directory starts with an organized search toolbar");
@@ -94,6 +98,8 @@ async function browserTest() {
   check(visibleNotifications().find(row => row.id === stored.id).read, "Stored read state wins");
   readIds.add("smpe-second_form-r1"); check(visibleNotifications().find(row => row.id === "smpe-second_form-r1").read, "Local read state persists");
   const noticeLink = document.createElement("button"); noticeLink.dataset.noticeOpen = "smpe-test_form-r2"; document.body.append(noticeLink); noticeLink.click(); noticeLink.remove();
+  check(state.notificationDetailId === "smpe-test_form-r2", "Notification first opens its detail rather than bypassing the notice");
+  openNotificationRecord(state.notificationDetailId);
   check(state.smpeSelection.key === "test_form", "Review opens canonical patient form");
   check(document.querySelectorAll(".smpe-accessible-history li").length === 25, "All 25 history answers");
   check(document.querySelectorAll('.smpe-paper').length === 1 && !document.querySelector('.smpe-history-table, .smpe-fields, .smpe-form-preview'), 'One integrated form, without duplicate record panels');
@@ -115,10 +121,8 @@ async function browserTest() {
   const paper = document.querySelector('.smpe-paper').getBoundingClientRect();
   const firstVital = document.querySelector('[data-form-field="height"]').getBoundingClientRect();
   const temperature = document.querySelector('[data-form-field="temperature"]').getBoundingClientRect();
-  const vitalTitleNode = document.querySelector('.smpe-paper-vitals-title');
-  const vitalTitle = vitalTitleNode.getBoundingClientRect();
-  check(vitalTitleNode.textContent.trim() === 'III. VITAL SIGN' && !host.textContent.includes('VITAL SIGN AND PHYSICAL ASSESSMENT'), 'Vital section uses the concise heading');
-  check(vitalTitle.left >= paper.left && vitalTitle.bottom < firstVital.top, 'Vital heading stays above its values');
+  check(!document.querySelector('.smpe-paper-vitals-title'), 'The supplied SMAPE image heading is preserved without an old-image mask');
+  check(firstVital.top > paper.top && temperature.bottom <= paper.bottom, 'Vital values stay inside the supplied image');
   check(editButton.left >= temperature.left - 1 && editButton.right <= paper.right, 'Edit action is right-aligned below Temperature');
   const editButtonNode = document.querySelector('.smpe-vitals-edit-action');
   check(Math.abs(editButton.top - paper.bottom - 4) < 1 && editButton.top >= temperature.bottom + 4 && getComputedStyle(editButtonNode).position === 'static', 'Edit action sits close below Temperature with a small 4px action gap, without overlaying the table');
@@ -283,8 +287,8 @@ app.whenReady().then(async () => {
     // Execute the real pure backend correction workflow inside the isolated
     // browser, with fictional data only and no Firebase or external requests.
     const backendSource = fs.readFileSync(path.join(__dirname, "../backend/src/smpe-routes.js"), "utf8");
-    const workflowBundle = backendSource.replace('const { transactionWithLiveSnapshot } = require("./realtime-transaction");', 'const transactionWithLiveSnapshot = () => { throw new Error("No network in UI tests"); };').replace(/^module\.exports = .*$/m, 'window.testUpdateSmpe = updateSmpe;');
-    const setup = [moduleSource, "(()=>{" + workflowBundle + "})();", "window.testLogo=" + JSON.stringify(logo) + ";", "window.testFormImage=" + JSON.stringify(formImage) + ";", "window.testCss=" + JSON.stringify(css) + ";", "window.testRecords=" + JSON.stringify(records) + ";",
+    const workflowBundle = 'const module={exports:{}};const require=name=>name==="./examination-types"?window.testTypes:name==="./patient-audit"?{buildPatientAudit:()=>({id:"synthetic-audit"})}:{transactionWithLiveSnapshot:()=>{throw Error("No network");}};' + backendSource + ';window.testUpdateSmpe=module.exports.__test.updateSmpe;';
+    const setup = [layoutSource, moduleSource, 'window.testTypes=(()=>{const module={exports:{}};'+typesSource+';return module.exports;})();', "(()=>{" + workflowBundle + "})();", "window.testLogo=" + JSON.stringify(logo) + ";", "window.testFormImage=" + JSON.stringify(formImage) + ";", "window.testCss=" + JSON.stringify(css) + ";", "window.testRecords=" + JSON.stringify(records) + ";",
       "window.testNotices=" + JSON.stringify(Object.values(root.notifications)) + ";", functions.map(functionSource).join("\n"), "(" + bootstrap.toString() + ")();",
       "document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;if(t.matches('[data-close-modal]'))return closeModal();" +
         clickBlock('  if (t.dataset.noticeOpen) {', '  if (t.dataset.medicalRecordsView) {') +
@@ -337,7 +341,7 @@ app.whenReady().then(async () => {
             editFits: edit.left >= bounds.left && edit.width <= bounds.width && edit.height >= 34,
             hasInnerScroll: frame.scrollTop > 0 || frame.scrollLeft > 0 || ['auto','scroll'].includes(style.overflowY),
             frameBackground: style.backgroundColor, cardBackground: card.backgroundColor, cardShadow: card.boxShadow,
-            cardPadding: card.padding, loaded: image.naturalWidth === 2159,
+            cardPadding: card.padding, loaded: image.naturalWidth === 765,
             clipped: fields.filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1).map(node => node.dataset.formField),
             overflow: document.documentElement.scrollWidth > innerWidth };
         })()`);
@@ -353,7 +357,7 @@ app.whenReady().then(async () => {
         assert.ok(Math.abs(preview.width - preview.expectedWidth) < 1, 'Form picture stays at or below 840px and fits smaller windows');
         assert.ok(preview.width <= preview.workspaceWidth, 'The form picture never exceeds the record content width');
         assert.ok(Math.abs(preview.paperLeft - preview.expectedLeft) < 1, 'Record stays centered with equal side spacing');
-        assert.ok(Math.abs(preview.height / preview.width - 2768 / 2159) < 0.001);
+        assert.ok(Math.abs(preview.height / preview.width - 1024 / 765) < 0.001);
         await win.webContents.executeJavaScript("startSmpeEdit();");
         await capture("vitals-" + width + "-" + theme);
         const layout = await win.webContents.executeJavaScript(`({
@@ -362,7 +366,7 @@ app.whenReady().then(async () => {
           gridColumns: getComputedStyle(document.querySelector('.smpe-inline-edit-notes')).gridTemplateColumns.split(' ').length,
           logoLoaded: document.querySelector('.smpe-paper-template').naturalWidth > 0,
           inlineVitals: document.querySelectorAll('#smpeEditForm .smpe-paper-input-cell input').length,
-          expectedInputHeight: document.querySelector('.smpe-paper').getBoundingClientRect().height * 43 / 1792 - 2,
+          expectedInputHeight: document.querySelector('.smpe-paper').getBoundingClientRect().height * 26 / 1024 - 2,
           scaledFont: parseFloat(getComputedStyle(document.querySelector('#smpeEditForm input')).fontSize),
           expectedFont: document.querySelector('.smpe-paper').getBoundingClientRect().width * 0.015782,
           scrollTop: window.scrollY,

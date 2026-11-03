@@ -18,6 +18,8 @@ function functionSource(name) {
 function renderer() {
   const calls = { render: 0, clearDrafts: 0, closeModal: 0, confirm: [] };
   const context = vm.createContext({
+    window: {},
+    activeProfile: () => ({ accountType: 'Staff' }),
     state: { role: "admin", page: "dashboard", filter: "all", search: "", subview: "list", selectedId: null, formDirty: false },
     modalRoot: { innerHTML: "" },
     document: { querySelector: () => null, querySelectorAll: () => [] },
@@ -32,7 +34,7 @@ function renderer() {
     ...Object.fromEntries(["Dashboard", "Accounts", "Queue", "Records", "Schedule", "Appointments", "Patients", "Inventory", "SystemLogs"].map((name) => [`render${name}`, () => `${name} page`])),
   });
   vm.runInContext(`${navigation}\nthis.navByRole = navByRole;`, context);
-  for (const name of ["medicalRecordsViewOptions", "openMedicalRecordsView", "defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "openAppointmentsView", "openQueueView", "openScheduleView", "scheduleViewOptions", "queueViewOptions", "appointmentViewOptions", "sidebarNavItem", "syncWorkspaceSidebar", "renderAccess", "renderPage", "handleConfirm"]) {
+  for (const name of ["clinicAccountTypeLabel", "desktopWorkspaceRole", "medicalRecordsViewOptions", "openMedicalRecordsView", "defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "openAppointmentsView", "openQueueView", "openScheduleView", "scheduleViewOptions", "queueViewOptions", "appointmentViewOptions", "sidebarNavItem", "syncWorkspaceSidebar", "renderAccess", "renderPage", "handleConfirm"]) {
     vm.runInContext(functionSource(name), context);
   }
   return { context, calls };
@@ -197,7 +199,7 @@ test("Admin and Staff use the Medical Records submenu and no longer have Schedul
     let html = context.navByRole[role].map(context.sidebarNavItem).join("");
     assert.doesNotMatch(html, /Schedule Viewing|Doctor Schedules|Manage Availability|data-nav="schedule"/);
     assert.equal(context.canAccessDesktopPage("schedule", role), false);
-    for (const view of ["patients", "approval", "history"]) {
+    for (const view of ["patients", "approval", "history", "mape", "mape_history"]) {
       context.openMedicalRecordsView(view);
       assert.equal(context.state.page, "records");
       assert.equal(context.state.medicalRecordsView, view);
@@ -205,7 +207,8 @@ test("Admin and Staff use the Medical Records submenu and no longer have Schedul
       assert.match(html, /records-subnav open/);
       const parentClasses = html.match(/class="([^"]*)" data-nav="records"/)[1].split(/\s+/);
       assert.ok(!parentClasses.includes("active"), "Only the selected child is highlighted");
-      assert.match(html, new RegExp(`records-subnav-btn active" data-medical-records-view="${view}"`));
+      const section=view==="history"?"approval":view==="mape_history"?"mape":view;
+      assert.match(html, new RegExp(`records-subnav-btn active" data-medical-records-view="${section}"`));
     }
   }
 });
@@ -219,18 +222,18 @@ test("sidebar synchronization keeps Medical Records neutral without losing the s
   });
   const parent = button({ nav: "records" }, ["active"]);
   const otherPage = button({ nav: "inventory" });
-  const children = ["patients", "approval", "history"].map(view => button({ medicalRecordsView: view }));
+  const children = ["patients", "approval", "mape"].map(view => button({ medicalRecordsView: view }));
   for (const element of [parent, otherPage, ...children]) element.classList.owner = element;
   context.document.querySelectorAll = selector => selector === ".nav-list [data-nav]" ? [parent, otherPage]
     : selector === "[data-medical-records-view]" ? children : [];
-  for (const role of ["admin", "staff"]) for (const view of ["patients", "approval", "history"]) {
+  for (const role of ["admin", "staff"]) for (const view of ["patients", "approval", "history", "mape", "mape_history"]) {
     for (const expanded of [true, false]) {
       Object.assign(context.state, { role, page: "records", recordsMenuOpen: expanded, medicalRecordsView: view });
       context.syncWorkspaceSidebar();
       assert.equal(parent.classes.has("active"), false);
       assert.equal(parent.classes.has("expanded"), expanded);
       assert.equal(parent.attributes["aria-expanded"], String(expanded));
-      assert.deepEqual(children.filter(child => child.classes.has("active")).map(child => child.dataset.medicalRecordsView), [view]);
+      assert.deepEqual(children.filter(child => child.classes.has("active")).map(child => child.dataset.medicalRecordsView), [view==="history"?"approval":view==="mape_history"?"mape":view]);
     }
   }
   context.state.page = "inventory";

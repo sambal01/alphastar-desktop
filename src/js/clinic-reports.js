@@ -8,7 +8,7 @@
   const DEFINITIONS = [
     { id: "appointments", title: "Appointments", basis: "Scheduled appointment date; current status", rows: [["total","Scheduled appointments"],["completed","Completed"],["cancelled","Cancelled"],["expired","Expired"],["noShow","No show"],["active","Pending / active"],["other","Other status"]] },
     { id: "queue", title: "Queue", basis: "Check-in date, or ticket creation date; current status", rows: [["total","Queue tickets"],["completed","Completed"],["cancelled","Cancelled"],["active","Waiting / serving"],["other","Other status"]] },
-    { id: "smpe", title: "SMPE", basis: "Unique submitted versions; reviews by completed-review date", rows: [["submissions","Submitted form versions"],["reviews","Completed reviews"],["approved","Approved / completed"],["rejected","Rejected"]] },
+    { id: "smpe", title: "SMAPE / MAPE", basis: "Unique submitted versions; reviews by completed-review date", rows: [["submissions","Submitted form versions"],["reviews","Completed reviews"],["approved","Approved / completed"],["rejected","Rejected"]] },
     { id: "inventory", title: "Medicine Inventory", basis: "Stock transactions in period; item counts at generation time", rows: [["transactions","Stock transactions"],["restocks","Restock transactions"],["dispensed","Dispense transactions"],["otherTransactions","Other transactions"],["items","Medicine items (current)"],["lowStock","Low-stock items (current)"],["outOfStock","Out-of-stock items (current)"],["unknownStock","Items with unknown stock (current)"]] },
   ];
   function validDay(value) {
@@ -99,7 +99,7 @@
   }
   function warnings(report) {
     const messages = [];
-    for (const [key,label] of [["appointments","appointments"],["queue","queue tickets"],["submissions","SMPE form versions"],["reviews","SMPE reviews"],["transactions","stock transactions"]]) if (report.quality[key]) messages.push(report.quality[key] + " " + label + " have no valid report date and are excluded from period totals.");
+    for (const [key,label] of [["appointments","appointments"],["queue","queue tickets"],["submissions","SMAPE / MAPE form versions"],["reviews","SMAPE / MAPE reviews"],["transactions","stock transactions"]]) if (report.quality[key]) messages.push(report.quality[key] + " " + label + " have no valid report date and are excluded from period totals.");
     if (report.quality.missingIds) messages.push(report.quality.missingIds + " records without a stable ID were excluded.");
     if (report.quality.duplicates) messages.push(report.quality.duplicates + " duplicate records were consolidated by stable ID.");
     return messages;

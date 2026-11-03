@@ -61,7 +61,7 @@ function renderClinicReports() {
   const cards = [
     ["Appointments scheduled", report.counts.appointments.total, "By scheduled date"],
     ["Queue tickets", report.counts.queue.total, "By check-in / ticket date"],
-    ["SMPE reviews", report.counts.smpe.reviews, "Completed reviews"],
+    ["SMAPE / MAPE reviews", report.counts.smpe.reviews, "Completed reviews"],
     ["Stock movements", report.counts.inventory.transactions, "Number of transactions"],
   ];
   const overview = '<div class="clinic-report-overview" aria-label="Selected period totals">' + cards.map(([label, value, hint]) =>
@@ -69,7 +69,7 @@ function renderClinicReports() {
   const descriptions = {
     appointments: ["Appointment status", "calendar"],
     queue: ["Queue status", "queue"],
-    smpe: ["SMPE forms", "form"],
+    smpe: ["SMAPE / MAPE forms", "form"],
     inventory: ["Stock movements", "stock"],
   };
   const stockKeys = new Set(["items", "lowStock", "outOfStock", "unknownStock"]);
@@ -85,7 +85,7 @@ function renderClinicReports() {
   const columns = ["appointments", "queue", "submissions", "reviews", "transactions"];
   const activity = '<article class="clinic-report-daily"><div class="clinic-report-table-heading"><h3>' + (selection.kind === 'daily' ? 'Activity on this date' : 'Activity by day') +
     '</h3><small class="clinic-report-scroll-hint">Scroll across the table to see all columns.</small></div><div class="table-scroll" tabindex="0" role="region" aria-label="Daily report activity"><table><caption class="clinic-report-sr-only">Clinic activity: ' +
-    esc(rangeLabel) + '</caption><thead><tr><th scope="col">Date</th><th scope="col">Appointments</th><th scope="col">Queue tickets</th><th scope="col">SMPE submissions</th><th scope="col">SMPE reviews</th><th scope="col">Stock movements</th></tr></thead><tbody>' +
+    esc(rangeLabel) + '</caption><thead><tr><th scope="col">Date</th><th scope="col">Appointments</th><th scope="col">Queue tickets</th><th scope="col">SMAPE / MAPE submissions</th><th scope="col">SMAPE / MAPE reviews</th><th scope="col">Stock movements</th></tr></thead><tbody>' +
     report.daily.map(row => '<tr><th scope="row">' + esc(clinicReportDayLabel(row.date, { weekday: "short", month: "short", day: "numeric" })) + '</th>' + columns.map(key => '<td>' + row[key].toLocaleString('en-PH') + '</td>').join('') + '</tr>').join('') + '</tbody>' +
     (selection.kind !== 'daily' ? '<tfoot><tr><th scope="row">Period total</th>' + columns.map(key => '<td>' + report.daily.reduce((total, row) => total + row[key], 0).toLocaleString('en-PH') + '</td>').join('') + '</tr></tfoot>' : '') + '</table></div></article>';
   const warnings = AlphaReports.warnings(report);

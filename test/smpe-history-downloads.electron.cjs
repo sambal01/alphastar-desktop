@@ -26,7 +26,7 @@ app.whenReady().then(async()=>{
         await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const bar=document.querySelector('.smpe-directory-toolbar'),search=bar.querySelector('[data-search]'),date=bar.querySelector('[data-smpe-date-filter]'),a=search.getBoundingClientRect(),b=date.getBoundingClientRect(),frame=bar.getBoundingClientRect();
         const buttons=[...document.querySelectorAll('[data-smpe-history-export]')];
-        return{dateRight:b.left>=a.right&&Math.abs(a.top-b.top)<2,dateFits:b.right<frame.right&&b.height===38,searchFits:a.width>50&&a.left>frame.left,noOuterOverflow:document.documentElement.scrollWidth<=innerWidth,exportsCorrect:buttons.length===(view==='history'?2:0),borderless:buttons.every(button=>getComputedStyle(button).borderTopWidth==='0px'&&getComputedStyle(button).backgroundColor==='rgba(0, 0, 0, 0)'),actionsRight:buttons.length===0||Math.abs(buttons.at(-1).getBoundingClientRect().right-frame.right)<2};
+        return{dateRight:b.left>=a.right&&Math.abs(a.top-b.top)<2,dateFits:b.right<frame.right&&b.height===38,searchFits:a.width>50&&a.left>frame.left,noOuterOverflow:document.documentElement.scrollWidth<=innerWidth,exportsCorrect:buttons.length===(view==='history'?2:0),borderless:buttons.every(button=>getComputedStyle(button).borderTopWidth==='0px'&&getComputedStyle(button).backgroundColor==='rgba(0, 0, 0, 0)'),actionsRight:buttons.length===0||(innerWidth<600?buttons.every(button=>button.getBoundingClientRect().left>=frame.left&&button.getBoundingClientRect().right<=frame.right):Math.abs(buttons.at(-1).getBoundingClientRect().right-frame.right)<2)};
       }).toString()+')('+JSON.stringify({theme,view})+')');
       for(const [key,value]of Object.entries(layout))assert.equal(value,true,key+' '+width+' '+theme+' '+view);
       if(theme==='light')fs.writeFileSync(path.join(output,view+'-'+width+'.png'),(await win.webContents.capturePage()).toPNG());
@@ -48,7 +48,7 @@ app.whenReady().then(async()=>{
         input.setCustomValidity('');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
         check(document.querySelectorAll('.smpe-directory tbody tr').length===2&&input===date(),role+' '+view+' can clear the date without losing the control');
         input.value='2026-10-23';input.dispatchEvent(new Event('change',{bubbles:true}));
-        check(document.querySelector('.smpe-directory tbody').textContent.includes('No matching SMPE forms.'),role+' '+view+' shows a truthful empty date result');
+        check(document.querySelector('.smpe-directory tbody').textContent.includes('No matching SMAPE forms.'),role+' '+view+' shows a truthful empty date result');
         check([...document.querySelectorAll('[data-smpe-history-export]')].every(button=>button.disabled),role+' '+view+' disables exports for an empty date');
         check(!state.formDirty,role+' '+view+' date filters do not edit patient records');
       }

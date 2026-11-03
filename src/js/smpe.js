@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.AlphaSmpe = factory();
-})(typeof window !== "undefined" ? window : globalThis, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./examination-forms"));
+  else root.AlphaSmpe = factory(root.AlphaExaminationForms);
+})(typeof window !== "undefined" ? window : globalThis, function (forms) {
   "use strict";
   const personalFields = [
     ["lastName", "Last Name"], ["firstName", "First Name"], ["middleName", "Middle Name"], ["sex", "Sex"],
@@ -25,14 +25,24 @@
   ];
   const physicalFields = [["height", "Height (cm)"], ["weight", "Weight (kg)"], ["bloodPressure", "Blood Pressure"],
     ["pulseRate", "Pulse Rate (bpm)"], ["respiratoryRate", "Respiratory Rate (cpm)"], ["temperature", "Temperature (°C)"], ["remarks", "Remarks"]];
-  const guardianFields = new Set(["guardianName", "relationship", "guardianContactNumber"]);
+  const guardianFields = new Set(["guardianName", "relationship", "guardianContactNumber", "emergencyContactName", "emergencyContactNumber"]);
+  const formType = record => record?.examinationType === "mape" ? "mape" : "smape";
+  const formMeta = record => forms[formType(record)];
+  const viewType = view => ["mape", "mape_history"].includes(view) ? "mape" : "smape";
+  const historyView = view => ["history", "mape_history"].includes(view);
+  const viewFor = (type, history = false) => type === "mape" ? history ? "mape_history" : "mape" : history ? "history" : "approval";
+  const dateFilterKey = view => (viewType(view) === "mape" ? "mape" : "smpe") + (historyView(view) ? "History" : "Approval") + "DateFilter";
+  const personalFieldsFor = record => personalFields.map(([key,label]) => {
+    if (formType(record) !== "mape") return [key,label];
+    return ({school:["companyOccupation","Company / Occupation"],guardianName:["emergencyContactName","Emergency Contact Name"],relationship:["relationship","Relationship to You"],guardianContactNumber:["emergencyContactNumber","Emergency Contact Number"]})[key] || [key,label];
+  });
   const editFields = { physicalAssessment: physicalFields };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const text = value => String(value ?? "").trim() || "Not provided";
   const revision = record => Number.isSafeInteger(record?.revision) && record.revision > 0 ? record.revision : 1;
   const submittedAt = record => String(record?.submittedAt || record?.recordedAt || record?.createdAt || "");
   const completed = record => ["approved", "reviewed", "completed", "rejected"].includes(String(record?.status || "").toLowerCase());
-  const isSmpe = record => record?.patientSubmitted === true && record.recordType === "patient_medical_record" && !record.deleted && !record.deletedAt && Boolean(record.userId);
+  const isSmpe = record => record?.patientSubmitted === true && record.recordType === "patient_medical_record" && (!record.examinationType || ["smpe","smape","mape"].includes(record.examinationType)) && !record.deleted && !record.deletedAt && Boolean(record.userId);
   const versionRef = record => revision(record) + ":" + submittedAt(record);
   const array = value => Array.isArray(value) ? value.filter(Boolean) : Object.values(value || {});
   function name(record, patient) {
@@ -49,7 +59,7 @@
   }
   function formSnapshot(record) {
     const copy = {};
-    for (const key of ["recordKey", "id", "userId", "medicalRecordId", "patientSubmitted", "recordType", "revision", "status", "source",
+    for (const key of ["recordKey", "id", "userId", "medicalRecordId", "examinationType", "patientSubmitted", "recordType", "revision", "status", "source",
       "createdAt", "updatedAt", "submittedAt", "recordedAt", "reviewedAt", "reviewedBy", "reviewerName", "staffRemarks", "lastEditedAt", "lastEditedBy", "lastEditorName", "lastEditReason"]) {
       if (record[key] !== undefined) copy[key] = record[key];
     }
@@ -72,7 +82,7 @@
       for (const old of [...array(record.revisionHistory), ...(completed(record) ? [record] : []), ...array(record.reviewHistory)]) {
         if (!completed(old)) continue;
         const snapshot = { ...formSnapshot(old), userId: record.userId, id: key, patientSubmitted: true, recordType: "patient_medical_record",
-          source: record.source || "mobile", medicalRecordId: old.medicalRecordId || record.medicalRecordId, recordKey: key };
+          source: record.source || "mobile", examinationType: old.examinationType || formType(record), medicalRecordId: old.medicalRecordId || record.medicalRecordId, recordKey: key };
         versions.set(versionRef(snapshot), snapshot);
       }
       for (const [ref, snapshot] of versions) history.push({ ...base, record: snapshot, patientName: name(snapshot, patient), ref });
@@ -85,10 +95,12 @@
     return records.filter(record => isSmpe(record) && !completed(record)).map(record => {
       const key = record.recordKey || record.id;
       const patient = patients.find(p => p.userId === record.userId);
+      const label = formMeta(record).label;
       return { id: "smpe-" + key + "-r" + revision(record), userId: "desktop-staff", source: record.lastEditedBy ? "desktop" : "mobile", type: record.lastEditedBy ? "smpe_updated" : "smpe_submitted",
+        examinationType: formType(record),
         referenceType: "medicalRecords", referenceId: key, revision: revision(record), createdAt: record.lastEditedAt || submittedAt(record), read: false,
-        title: record.lastEditedBy ? "SMPE corrected by clinic" : revision(record) > 1 ? "SMPE updated" : "New SMPE submission",
-        message: name(record, patient) + (record.lastEditedBy ? " has a clinic-corrected SMPE version ready for review." : " submitted an SMPE form. Open it to review the patient's answers.") };
+        title: record.lastEditedBy ? label + " corrected by clinic" : revision(record) > 1 ? label + " updated" : "New " + label + " submission",
+        message: name(record, patient) + (record.lastEditedBy ? " has a clinic-corrected " + label + " version ready for review." : " submitted a " + label + " form. Open it to review the patient's answers.") };
     });
   }
   function sectionsHtml(record, { includeVitals = true } = {}) {
@@ -103,8 +115,8 @@
     const legacy = record.medicalHistory?.otherMedicalCondition === "yes" || record.medicalHistoryDetails?.otherMedicalCondition
       ? '<p class="smpe-legacy"><strong>Additional information from an earlier form:</strong> ' +
         escape(historyAnswer(record.medicalHistory?.otherMedicalCondition)) + " - " + escape(text(record.medicalHistoryDetails?.otherMedicalCondition)) + "</p>" : "";
-    return '<section class="smpe-section"><h3>Patient Information</h3>' + fieldRows(personalFields.filter(([key]) => !guardianFields.has(key)), record.personalBackground) +
-      '</section><section class="smpe-section"><h3>Guardian Information</h3>' + fieldRows(personalFields.filter(([key]) => guardianFields.has(key)), record.personalBackground) +
+    return '<section class="smpe-section"><h3>Patient Information</h3>' + fieldRows(personalFieldsFor(record).filter(([key]) => !guardianFields.has(key)), record.personalBackground) +
+      '</section><section class="smpe-section"><h3>' + (formType(record) === "mape" ? "Emergency Contact" : "Guardian Information") + '</h3>' + fieldRows(personalFieldsFor(record).filter(([key]) => guardianFields.has(key)), record.personalBackground) +
       '</section><section class="smpe-section"><h3>Medical History</h3><div class="smpe-history-scroll"><table class="smpe-history-table"><thead><tr><th scope="col">Question</th><th scope="col">Answer</th><th scope="col">Details</th></tr></thead><tbody>' +
       historyRows + "</tbody></table></div>" + legacy + '</section>' + (includeVitals ? '<section class="smpe-section"><h3>Vital Signs</h3>' +
       fieldRows(physicalFields, record.physicalAssessment) + "</section>" : "");
@@ -129,7 +141,7 @@
   }
   // These coordinates use the same 1397 x 1792 reference as the mobile form.
   // Keep one fixed paper geometry for both the desktop preview and native PDF.
-  const formStyles = '.smpe-paper{position:relative;flex:none;width:190mm;height:' + (190 * 2768 / 2159).toFixed(5) + 'mm;background:#fff;color:#151515;box-sizing:border-box}' +
+  const formStyles = '.smpe-paper{position:relative;flex:none;width:190mm;height:' + (190 * 1024 / 765).toFixed(5) + 'mm;background:#fff;color:#151515;box-sizing:border-box}' +
     '.smpe-paper .smpe-paper-template{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;border:0;border-radius:0}' +
     '.smpe-paper .smpe-paper-entry{position:absolute;box-sizing:border-box;display:flex;align-items:center;margin:0;padding:0 1px;color:#151515;font:500 8.5pt/1.1 Arial,Helvetica,sans-serif;white-space:nowrap}' +
     '.smpe-paper .smpe-paper-vitals-title{position:absolute;z-index:1;left:2%;top:89%;width:57.43%;height:2.9%;display:flex;align-items:center;padding-left:1.43%;box-sizing:border-box;background:#fff;color:#087f3c;font:700 11pt/1 Arial,Helvetica,sans-serif;white-space:nowrap}' +
@@ -137,65 +149,48 @@
   function formTextFits(value, width) {
     const raw = String(value ?? '').trim();
     const units = [...raw].reduce((sum, char) => sum + (/[ilI1.,' :;!|]/.test(char) ? 0.32 : /[MW@%]/.test(char) ? 1 : char.charCodeAt(0) > 255 ? 1.1 : 0.66), 0);
-    return !/[\r\n\t]/.test(raw) && units * 8.5 <= width / 1397 * 190 / 25.4 * 72 - 3;
+    return !/[\r\n\t]/.test(raw) && units * 8.5 <= width / 765 * 182 / 25.4 * 72 - 3;
   }
-  function formHtml(record, templateSrc = './assets/smpe-form.jpg', options = {}) {
-    if (templateSrc !== './assets/smpe-form.jpg' && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(templateSrc)) throw new Error('Invalid SMPE form image.');
-    const screen = options.screen === true, draft = screen ? options.draft : null;
-    const personal = record.personalBackground || {}, assessment = draft?.physicalAssessment || record.physicalAssessment || {};
-    const labels = Object.fromEntries([...personalFields, ...physicalFields, ['ageSex', 'Age / Sex']]);
-    const percent = (value, total) => (value / total * 100).toFixed(4) + '%';
-    const entry = (value, x, y, width, height, key, kind = '') => {
-      const raw = String(value ?? '').trim();
-      if (!raw) return screen && labels[key] ? '<span class="smpe-screen-reader-only">' + escape(labels[key]) + ': Not provided</span>' : '';
-      // A conservative Arial width estimate keeps even wide names inside the
-      // printed cell. Never shrink to unreadable text or discard long answers:
-      // the complete value is always retained in the following record details.
-      const shown = formTextFits(raw, width) ? raw : 'See details';
-      if (shown !== raw && options.overflow && labels[key]) options.overflow.push([labels[key], raw]);
-      const attributes = screen && labels[key] ? ' title="' + escape(raw) + '" aria-label="' + escape(labels[key] + ': ' + raw) + '"' : '';
-      const content = screen && (shown !== raw || key === 'remarks' && !draft) ? '<button type="button" class="smpe-paper-details-link" data-smpe-show-notes aria-label="Read full ' + escape(labels[key] || 'form notes') + '">' + escape(shown) + '</button>' : escape(shown);
-      return '<div class="smpe-paper-entry ' + kind + '" data-form-field="' + escape(key) + '" style="left:' + percent(x, 1397) + ';top:' + percent(y, 1792) + ';width:' + percent(width, 1397) + ';height:' + percent(height, 1792) + '"' + attributes + '>' + content + '</div>';
+  function formHtml(record, templateSrc, options = {}) {
+    const form = formMeta(record), expected = './assets/' + form.image;
+    templateSrc ||= expected;
+    if (templateSrc !== expected && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(templateSrc)) throw new Error('Invalid medical form image.');
+    const screen=options.screen===true,draft=screen?options.draft:null;
+    const personal=record.personalBackground||{},assessment=draft?.physicalAssessment||record.physicalAssessment||{};
+    const labels=Object.fromEntries([...personalFieldsFor(record),...physicalFields,['ageSex','Age / Sex']]);
+    const percent=(value,total)=>(value/total*100).toFixed(4)+'%';
+    const entry=(value,x,y,width,height,key,kind='')=>{
+      const raw=String(value??'').trim();
+      if(!raw)return screen&&labels[key]?'<span class="smpe-screen-reader-only">'+escape(labels[key])+': Not provided</span>':'';
+      const shown=formTextFits(raw,width)?raw:'See details';
+      if(shown!==raw&&options.overflow&&labels[key])options.overflow.push([labels[key],raw]);
+      const attributes=screen&&labels[key]?' title="'+escape(raw)+'" aria-label="'+escape(labels[key]+': '+raw)+'"':'';
+      const content=screen&&(shown!==raw||key==='remarks'&&!draft)?'<button type="button" class="smpe-paper-details-link" data-smpe-show-notes aria-label="Read full '+escape(labels[key]||'form notes')+'">'+escape(shown)+'</button>':escape(shown);
+      return '<div class="smpe-paper-entry '+kind+'" data-form-field="'+escape(key)+'" style="left:'+percent(x,form.width)+';top:'+percent(y,form.height)+';width:'+percent(width,form.width)+';height:'+percent(height,form.height)+'"'+attributes+'>'+content+'</div>';
     };
-    const birthMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(personal.dateOfBirth || ''));
-    const birthDate = birthMatch && new Date(personal.dateOfBirth + 'T00:00:00Z');
-    const birth = birthDate && Number.isFinite(birthDate.getTime()) && birthDate.toISOString().slice(0, 10) === personal.dateOfBirth
-      ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(birthDate) : personal.dateOfBirth;
-    const fields = [
-      ['lastName', personal.lastName, 51, 510, 322, 39], ['firstName', personal.firstName, 401, 510, 356, 39],
-      ['middleName', personal.middleName, 784, 510, 360, 39], ['ageSex', [personal.age, personal.sex].filter(value => value !== undefined && value !== null && String(value).trim()).join(' / '), 1180, 510, 171, 39],
-      ['dateOfBirth', birth, 51, 600, 322, 39], ['placeOfBirth', personal.placeOfBirth, 401, 600, 356, 39],
-      ['civilStatus', personal.civilStatus, 784, 600, 360, 39], ['religion', personal.religion, 1180, 600, 171, 39],
-      ['contactNumber', personal.contactNumber, 51, 691, 322, 39], ['emailAddress', personal.emailAddress, 401, 691, 356, 39],
-      ['school', personal.school, 784, 691, 560, 39], ['guardianName', personal.guardianName, 51, 783, 322, 39],
-      ['relationship', personal.relationship, 401, 783, 454, 39], ['guardianContactNumber', personal.guardianContactNumber, 886, 783, 466, 39],
-    ];
-    const values = fields.map(([key, value, ...box]) => entry(value, ...box, key)).join('');
-    const marks = historyFields.map(([key], index) => {
-      const answer = String(record.medicalHistory?.[key] || '').trim().toLowerCase();
-      if (!['yes', 'no'].includes(answer)) return '';
-      const right = index >= 13, row = right ? index - 13 : index;
-      const center = answer === 'yes' ? right ? 724 : 73 : right ? 793 : 143;
-      return entry('X', center - 17, 972 + row * 45.1, 34, 37, key, 'smpe-paper-mark');
+    const birthDate=/^\d{4}-\d{2}-\d{2}$/.test(personal.dateOfBirth||'')?new Date(personal.dateOfBirth+'T00:00:00Z'):null;
+    const values={...personal,ageSex:[personal.age,personal.sex].filter(value=>value!==undefined&&value!==null&&String(value).trim()).join(' / '),
+      dateOfBirth:birthDate&&Number.isFinite(birthDate.getTime())?new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeZone:'UTC'}).format(birthDate):personal.dateOfBirth};
+    const fields=form.personal.map(([key,x,y,width,height])=>entry(values[key],x,y,width,height,key)).join('');
+    const marks=historyFields.map(([key],index)=>{
+      const answer=String(record.medicalHistory?.[key]||'').toLowerCase();if(!['yes','no'].includes(answer))return '';
+      const col=index>=13?2:0,row=index>=13?index-13:index,center=form.history.centers[col+(answer==='no'?1:0)];
+      return entry('X',center-9,form.history.top+row*form.history.row,18,form.history.height,key,'smpe-paper-mark');
     }).join('');
-    const vitalBoxes = [['height', 48, 181], ['weight', 249, 188], ['bloodPressure', 457, 241], ['pulseRate', 718, 174], ['respiratoryRate', 912, 221], ['temperature', 1153, 200]];
-    const vitals = vitalBoxes.map(([key, x, width]) => {
-      if (!draft) return entry(assessment[key], x, 1728, width, 43, key, 'smpe-paper-vital');
-      const id = 'smpe-physicalAssessment-' + key;
-      return '<div class="smpe-paper-input-cell" style="left:' + percent(x, 1397) + ';top:' + percent(1728, 1792) + ';width:' + percent(width, 1397) + ';height:' + percent(43, 1792) + '"><label class="smpe-screen-reader-only" for="' + id + '">' + escape(labels[key]) + '</label><input id="' + id + '" name="physicalAssessment.' + key + '" data-smpe-section="physicalAssessment" data-smpe-field="' + key + '" type="text"' + (key === 'bloodPressure' ? '' : ' inputmode="decimal"') + ' maxlength="120" autocomplete="off" value="' + escape(assessment[key] ?? '') + '"></div>';
+    const vitals=form.vitals.map(([key,x,y,width,height])=>{
+      if(!draft)return entry(assessment[key],x,y,width,height,key,'smpe-paper-vital');
+      const id='smpe-physicalAssessment-'+key;
+      return '<div class="smpe-paper-input-cell" style="left:'+percent(x,form.width)+';top:'+percent(y,form.height)+';width:'+percent(width,form.width)+';height:'+percent(height,form.height)+'"><label class="smpe-screen-reader-only" for="'+id+'">'+escape(labels[key])+'</label><input id="'+id+'" name="physicalAssessment.'+key+'" data-smpe-section="physicalAssessment" data-smpe-field="'+key+'" type="text"'+(key==='bloodPressure'?'':' inputmode="decimal"')+' maxlength="120" autocomplete="off" value="'+escape(assessment[key]??'')+'"></div>';
     }).join('');
-    const hasNotes = String(assessment.remarks || '').trim() || Object.values(record.medicalHistoryDetails || {}).some(value => String(value || '').trim()) || record.medicalHistory?.otherMedicalCondition === 'yes';
-    // Leave the preprinted REMARKS label clear; it extends beyond the mobile
-    // app's old remarks origin. Full notes remain on the detail pages.
-    const notesText = typeof options.remarksText === 'string' ? options.remarksText : !draft && hasNotes ? 'See details' : '';
-    const notes = notesText ? entry(notesText, 1090, 1510, 263, 43, 'remarks') : '';
-    const accessibleHistory = screen ? '<ol class="smpe-accessible-history smpe-screen-reader-only" aria-label="Read-only medical history answers">' + historyFields.map(([key, label]) => '<li>' + escape(label) + ': ' + escape(historyAnswer(record.medicalHistory?.[key])) + (record.medicalHistoryDetails?.[key] ? '. ' + escape(record.medicalHistoryDetails[key]) : '') + '</li>').join('') + '</ol>' : '';
-    const vitalTitle = '<div class="smpe-paper-vitals-title" aria-hidden="true">III. VITAL SIGN</div>';
-    return '<div class="smpe-paper" role="' + (screen ? 'group' : 'img') + '" aria-label="' + (screen ? 'Patient SMPE form; patient answers are read-only' : 'Alphastar SMPE form. Complete readable answers are listed in the record details.') + '"><img class="smpe-paper-template" src="' + templateSrc + '" alt="' + (screen ? '' : 'Original Alphastar SMPE form') + '">' + vitalTitle + values + marks + notes + vitals + accessibleHistory + '</div>';
+    const hasNotes=String(assessment.remarks||'').trim()||Object.values(record.medicalHistoryDetails||{}).some(value=>String(value||'').trim())||record.medicalHistory?.otherMedicalCondition==='yes';
+    const notesText=typeof options.remarksText==='string'?options.remarksText:!draft&&hasNotes?'See details':'';
+    const notes=notesText?entry(notesText,...form.remarks,'remarks'):'';
+    const accessibleHistory=screen?'<ol class="smpe-accessible-history smpe-screen-reader-only" aria-label="Read-only medical history answers">'+historyFields.map(([key,label])=>'<li>'+escape(label)+': '+escape(historyAnswer(record.medicalHistory?.[key]))+(record.medicalHistoryDetails?.[key]?'. '+escape(record.medicalHistoryDetails[key]):'')+'</li>').join('')+'</ol>':'';
+    return '<div class="smpe-paper" role="'+(screen?'group':'img')+'" aria-label="Alphastar '+form.label+' form; patient answers are read-only"><img class="smpe-paper-template" src="'+templateSrc+'" alt="'+(screen?'':'Original Alphastar '+form.label+' form')+'">'+fields+marks+notes+vitals+accessibleHistory+'</div>';
   }
   function recordFormHtml(record, { draft = null, showEditAction = false, editDisabled = false } = {}) {
     const overflow = [];
-    const paper = formHtml(record, './assets/smpe-form.jpg', { screen: true, draft, overflow });
+    const paper = formHtml(record, undefined, { screen: true, draft, overflow });
     const notes = [...overflow];
     for (const [key, label] of historyFields) {
       const detail = String(record.medicalHistoryDetails?.[key] || '').trim();
@@ -205,7 +200,7 @@
     if (!draft && String(record.physicalAssessment?.remarks || '').trim()) notes.push(['Assessment remarks', record.physicalAssessment.remarks]);
     const fullNotes = notes.length ? '<details id="smpeFormNotes" class="smpe-form-notes"><summary>Form notes and full answers (' + notes.length + ')</summary><dl>' + notes.map(([label, value]) => '<div><dt>' + escape(label) + '</dt><dd>' + escape(value) + '</dd></div>').join('') + '</dl></details>' : '';
     const editAction = !draft && showEditAction ? '<div class="smpe-vitals-actions"><button type="button" class="btn btn-sm smpe-vitals-edit-action" data-smpe-edit ' + (editDisabled ? 'disabled ' : '') + 'aria-label="Edit vital signs"><span>Edit Vital Signs</span></button></div>' : '';
-    return '<style>' + formStyles + '</style><div class="smpe-paper-frame" role="group" aria-label="SMPE record">' + paper + editAction + '</div>' + fullNotes + (draft ?
+    return '<style>' + formStyles + '</style><div class="smpe-paper-frame" role="group" aria-label="Medical examination record">' + paper + editAction + '</div>' + fullNotes + (draft ?
       '<div class="smpe-inline-edit-notes"><div class="smpe-edit-reason"><label for="smpe-physicalAssessment-remarks">Assessment remarks</label><textarea id="smpe-physicalAssessment-remarks" name="physicalAssessment.remarks" data-smpe-section="physicalAssessment" data-smpe-field="remarks" maxlength="120" rows="2">' + escape(draft.physicalAssessment?.remarks || '') + '</textarea></div>' +
       '<div class="smpe-edit-reason"><label for="smpeEditReason">Reason for update <span class="muted">(optional)</span></label><textarea id="smpeEditReason" name="reason" maxlength="500" rows="2">' + escape(draft.reason || '') + '</textarea></div></div>' : '');
   }
@@ -233,7 +228,7 @@
     const reviewRemarks = record.staffRemarks ? compact('Review remarks', record.staffRemarks, 50) : '';
     const editor = record.lastEditedBy ? compact('Clinic correction saved by', record.lastEditorName || 'Clinic staff') : '';
     const assessmentRemarks = String(record.physicalAssessment?.remarks || '').trim();
-    if (assessmentRemarks && (notes.length || !formTextFits(assessmentRemarks, 263))) notes.push(['Assessment remarks', assessmentRemarks]);
+    if (assessmentRemarks && (notes.length || !formTextFits(assessmentRemarks, formMeta(record).remarks[2]))) notes.push(['Assessment remarks', assessmentRemarks]);
     const remarksText = notes.length ? 'See notes' : assessmentRemarks;
     const paper = formHtml(record, templateDataUrl, { remarksText });
     const metadata = '<div class="smpe-pdf-meta"><p><strong>Record ID:</strong> ' + escape(recordId) + ' | <strong>Revision:</strong> ' + revision(record) + ' | <strong>Status:</strong> ' + escape(status) +
@@ -241,16 +236,16 @@
       (hasReview ? '<p><strong>Reviewed by:</strong> ' + escape(reviewer) + ' | <strong>Reviewed:</strong> ' + escape(date(record.reviewedAt)) + '</p>' : '') +
       (reviewRemarks ? '<p><strong>Review remarks:</strong> ' + escape(reviewRemarks) + '</p>' : '') +
       (editor ? '<p><strong>Clinic correction saved by:</strong> ' + escape(editor) + ' | ' + escape(date(record.lastEditedAt)) + '</p>' : '') + '</div>';
-    const continuation = notes.length ? '<section class="smpe-continuation"><header><div class="brand">ALPHASTAR</div><h1>SMPE Notes &amp; Continuation</h1><p>Record: ' + escape(recordId) + ' | Revision: ' + revision(record) + ' | Patient: ' + escape(patientId) + '</p></header><dl>' +
+    const continuation = notes.length ? '<section class="smpe-continuation"><header><div class="brand">ALPHASTAR</div><h1>' + formMeta(record).label + ' Notes &amp; Continuation</h1><p>Record: ' + escape(recordId) + ' | Revision: ' + revision(record) + ' | Patient: ' + escape(patientId) + '</p></header><dl>' +
       notes.map(([label, value]) => '<div class="smpe-pdf-note"><dt>' + escape(label) + '</dt><dd>' + escape(value) + '</dd></div>').join('') + '</dl></section>' : '';
-    return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><title>Alphastar SMPE</title><style>' +
+    return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><title>Alphastar ' + formMeta(record).label + '</title><style>' +
       '@page{size:A4;margin:10mm 10mm 14mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:10pt;color:#153f37;margin:0;line-height:1.4}' + formStyles +
-      '.smpe-paper{break-inside:avoid}.smpe-pdf-meta{margin-top:2mm;font-size:7.5pt;line-height:1.15}.smpe-pdf-meta p{margin:0;overflow-wrap:anywhere}' +
+      '.smpe-paper{break-inside:avoid;width:182mm;height:243.61830mm}.smpe-pdf-meta{margin-top:2mm;font-size:7.5pt;line-height:1.15}.smpe-pdf-meta p{margin:0;overflow-wrap:anywhere}' +
       '.smpe-pdf-disclaimer{margin:1mm 0 0;color:#48615b;font-size:7pt;line-height:1.2}.smpe-continuation{break-before:page}.smpe-continuation header{margin-bottom:16px;border-bottom:1px solid #baded6;padding-bottom:10px}' +
       '.brand{color:#087f76;font-size:18pt;font-weight:700}h1{margin:4px 0;font-size:15pt}.smpe-continuation header p{margin:6px 0 0;font-size:9pt;overflow-wrap:anywhere}.smpe-continuation dl{margin:0}.smpe-pdf-note{break-inside:avoid;border-bottom:1px solid #d7e7e2;padding:10px 0}' +
       '.smpe-pdf-note dt{font-size:10pt;font-weight:700;break-after:avoid}.smpe-pdf-note dd{margin:5px 0 0;font-size:10pt;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body>' +
       '<main class="smpe-cover">' + paper + metadata + '<p class="smpe-pdf-disclaimer">Confidential patient record. An unmarked Yes/No box means no answer was provided. Approval records clinic review; it is not a signed medical clearance.' +
       (record.lastEditedBy ? ' Original versions are retained in record history.' : '') + '</p></main>' + continuation + '</body></html>';
   }
-  return { personalFields, historyFields, physicalFields, guardianFields, editFields, editDraft, editorHtml, escape, text, revision, submittedAt, completed, isSmpe, versionRef, name, date, historyAnswer, formSnapshot, collect, submissionNotices, sectionsHtml, formStyles, formHtml, recordFormHtml, buildPdfHtml };
+  return { formType, formMeta, viewType, historyView, viewFor, dateFilterKey, personalFieldsFor, personalFields, historyFields, physicalFields, guardianFields, editFields, editDraft, editorHtml, escape, text, revision, submittedAt, completed, isSmpe, versionRef, name, date, historyAnswer, formSnapshot, collect, submissionNotices, sectionsHtml, formStyles, formHtml, recordFormHtml, buildPdfHtml };
 });

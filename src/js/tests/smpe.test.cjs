@@ -10,7 +10,7 @@ function record(extra = {}) {
     personalBackground: { firstName: "Synthetic", lastName: "Patient", sex: "Female" }, medicalHistory: { tuberculosis: "yes" },
     medicalHistoryDetails: { tuberculosis: "<script>private detail</script>" }, physicalAssessment: { height: "158", remarks: "Measured at home" }, ...extra };
 }
-test("SMPE grouping shows pending current forms and distinct completed history versions", () => {
+test("SMAPE grouping shows pending current forms and distinct completed history versions", () => {
   const previous = { revision: 1, status: "Approved", submittedAt: "2026-10-12T03:00:00Z", personalBackground: { firstName: "Before edit" }, reviewedBy: "staff" };
   const form = record({ reviewHistory: [previous], revisionHistory: [previous, { ...previous, revision: 2, status: "Pending Review" }] });
   const grouped = smpe.collect([form, { ...form, patientSubmitted: false }, { ...form, recordKey: "deleted", deletedAt: "date" }], [{ userId: "patient", id: "PAT-1" }]);
@@ -51,7 +51,7 @@ test("PDF HTML escapes patient data, includes full metadata, answers and review 
   for (const expected of ["SMPE-TEST", "PAT-1", "Revision:", "Measured at home", "Review notes", "Test Reviewer", "Philippine time", "Confidential patient record"]) assert.ok(html.includes(expected), expected);
   assert.ok(!html.includes("<script>")); assert.ok(!html.includes("https://")); assert.doesNotMatch(html, /class="smpe-question">26\./);
 });
-test("PDF requests reject oversized, object-valued, non-SMPE records; filename stays inside a simple basename", () => {
+test("PDF requests reject oversized, object-valued, non-SMAPE records; filename stays inside a simple basename", () => {
   assert.throws(() => pdf.validatePayload({ record: { id: "other" } }));
   assert.throws(() => pdf.validatePayload({ record: record({ personalBackground: { firstName: { arbitrary: true } } }) }));
   assert.throws(() => pdf.validatePayload({ record: record({ staffRemarks: "x".repeat(256001) }) }));
@@ -95,7 +95,7 @@ test("clinic correction provenance stays on saved snapshots and notices never im
   const notice = smpe.submissionNotices([edited], [])[0];
   assert.equal(notice.type, "smpe_updated"); assert.equal(notice.source, "desktop");
   assert.equal(notice.createdAt, edited.lastEditedAt);
-  assert.doesNotMatch(JSON.stringify(notice), /submitted an SMPE|private detail|Checked a fictional/);
+  assert.doesNotMatch(JSON.stringify(notice), /submitted an SMAPE|private detail|Checked a fictional/);
   const html = smpe.buildPdfHtml({ record: edited });
   assert.match(html, /Fictional Staff/); assert.match(html, /Original versions are retained/);
 });
@@ -108,14 +108,14 @@ test("PDF starts with the original mobile form and puts only overflowing answers
   assert.match(html, /src="data:image\/jpeg;base64,\/9j\/2Q=="/);
   assert.match(html, /data-form-field="firstName"[^>]*>See details<\/div>/);
   assert.ok(html.includes(long), 'The complete answer is not shortened on the continuation page');
-  assert.match(html, /data-form-field="remarks" style="left:78\.0243%/); assert.match(html, /unmarked Yes\/No box means no answer/);
+  assert.match(html, /data-form-field="remarks" style="left:73\.8562%/); assert.match(html, /unmarked Yes\/No box means no answer/);
 });
 
-test("ordinary SMPE PDF contains just the filled form without a duplicate report or forced extra page", () => {
+test("ordinary SMAPE PDF contains just the filled form without a duplicate report or forced extra page", () => {
   const html = smpe.buildPdfHtml({ record: record({ medicalHistoryDetails: {}, physicalAssessment: { height: '158', remarks: 'No concerns' },
     status: 'Approved', reviewerName: 'Fictional Reviewer', reviewedAt: '2026-10-20T01:00:00Z', staffRemarks: 'Reviewed.' }), patient: { id: 'PAT-TEST' } });
   assert.equal((html.match(/class="smpe-paper"/g) || []).length, 1);
-  assert.doesNotMatch(html, /class="smpe-continuation"|SMPE Record Details|smpe-history-table|smpe-fields|smpe-cover-meta|break-after:page/);
+  assert.doesNotMatch(html, /class="smpe-continuation"|SMAPE Record Details|smpe-history-table|smpe-fields|smpe-cover-meta|break-after:page/);
   assert.match(html, /data-form-field="remarks"[^>]*>No concerns<\/div>/);
   assert.match(html, /Fictional Reviewer/); assert.match(html, /Reviewed\./);
   assert.ok(html.indexOf('class="smpe-paper"') < html.indexOf('class="smpe-pdf-meta"'), 'The clinic header and filled form come first');
@@ -136,19 +136,18 @@ test("form uses all 25 matching Yes/No marks, no invented answers and correct mo
   const form = smpe.formHtml(record({ medicalHistory: Object.fromEntries(smpe.historyFields.map(([key], index) => [key, index % 2 ? 'no' : 'yes'])), personalBackground: { age: 0, sex: 'Female', firstName: 'Test' } }));
   assert.equal((form.match(/smpe-paper-mark/g) || []).length, 25);
   assert.match(form, /data-form-field="ageSex"[^>]*>0 \/ Female<\/div>/);
-  assert.match(form, /data-form-field="firstName" style="left:28\.7044%;top:28\.4598%/);
+  assert.match(form, /data-form-field="firstName" style="left:28\.2353%;top:29\.8828%/);
   assert.equal((smpe.formHtml(record({ medicalHistory: {} })).match(/smpe-paper-mark/g) || []).length, 0);
-  assert.match(smpe.recordFormHtml(record()), /class="smpe-paper-frame" role="group" aria-label="SMPE record"/);
+  assert.match(smpe.recordFormHtml(record()), /class="smpe-paper-frame" role="group" aria-label="Medical examination record"/);
   assert.throws(() => smpe.formHtml(record(), 'https://example.test/form.jpg'), /Invalid/);
   assert.throws(() => smpe.formHtml(record(), 'data:image/svg+xml,<svg onload=alert(1)>'), /Invalid/);
 });
 
-test("the physical assessment wording is replaced by a concise Vital Sign heading on screen and PDF", () => {
-  const screen = smpe.recordFormHtml(record());
-  const pdf = smpe.buildPdfHtml({ record: record() });
-  for (const html of [screen, pdf]) {
-    assert.match(html, /class="smpe-paper-vitals-title" aria-hidden="true">III\. VITAL SIGN<\/div>/);
-    assert.doesNotMatch(html, /VITAL SIGN AND PHYSICAL ASSESSMENT/);
+test("SMAPE and MAPE retain the genuine image heading without painting an old mask over it", () => {
+  for (const examinationType of ["smape","mape"]) {
+    const current=record({examinationType}),screen=smpe.recordFormHtml(current),pdf=smpe.buildPdfHtml({record:current});
+    assert.ok(screen.includes('./assets/'+examinationType.toUpperCase()+'.jpg'));
+    for(const html of [screen,pdf])assert.doesNotMatch(html,/class="smpe-paper-vitals-title"/);
   }
 });
 
@@ -164,8 +163,8 @@ test("the record is one integrated form with inline vital inputs, not a preview 
   assert.match(html, /Reason for update <span class="muted">\(optional\)<\/span>/);
   assert.doesNotMatch(html, /name="reason"[^>]*(?:required|placeholder)/);
   assert.doesNotMatch(html, /Edit below/);
-  assert.doesNotMatch(html, /SMPE form preview|smpe-history-table|smpe-fields|role="img"|name="(?:personalBackground|medicalHistory|medicalHistoryDetails)\./);
-  assert.match(html, /aria-label="Patient SMPE form; patient answers are read-only"/);
+  assert.doesNotMatch(html, /SMAPE form preview|smpe-history-table|smpe-fields|role="img"|name="(?:personalBackground|medicalHistory|medicalHistoryDetails)\./);
+  assert.match(html, /aria-label="Alphastar SMAPE form; patient answers are read-only"/);
   assert.equal((html.match(/<li>/g) || []).length, 25, 'All history answers remain accessible');
   const view = smpe.recordFormHtml(original);
   assert.doesNotMatch(view, /<input|<textarea/); assert.match(view, /Measured at home/);
@@ -193,20 +192,20 @@ test("integrated form keeps full long answers and patient notes readable without
   const html = smpe.recordFormHtml(record({ personalBackground: { firstName: full } }));
   assert.match(html, /id="smpeFormNotes"/); assert.match(html, /data-smpe-show-notes/);
   assert.ok(html.includes(smpe.escape(full))); assert.match(html, /&lt;script&gt;private detail/);
-  assert.doesNotMatch(html, /<script>|smpe-history-table|SMPE form preview/);
+  assert.doesNotMatch(html, /<script>|smpe-history-table|SMAPE form preview/);
 });
 
 test("screen form uses a centered compact natural-height layout without a nested scroll region or colored frame", () => {
   const html = smpe.recordFormHtml(record());
   assert.match(html, /smpe-paper-frame/);
-  assert.doesNotMatch(html, /smpe-paper-scroll|Scrollable SMPE record|tabindex="0"/);
+  assert.doesNotMatch(html, /smpe-paper-scroll|Scrollable SMAPE record|tabindex="0"/);
   const css = fs.readFileSync(path.join(__dirname, '../../styles.css'), 'utf8');
   assert.match(css, /\.smpe-document\s*\{[^}]*width:\s*100%;\s*max-width:\s*900px;\s*margin-inline:\s*auto/);
   assert.match(css, /\.smpe-form-record\s*\{[^}]*width:\s*100%;\s*max-width:\s*840px;[^}]*margin:\s*0 auto 16px/);
   assert.match(css, /\.smpe-record-shell\s*\{[^}]*padding:\s*22px;[^}]*border:\s*1px solid var\(--smpe-outline\)[^}]*background:\s*var\(--white\)/);
   assert.match(css, /\.smpe-review-summary \.form-group\s*\{[^}]*border-top:\s*1px solid var\(--smpe-outline\)/);
   assert.match(css, /\.smpe-paper-frame\s*\{[^}]*max-height:\s*none[^}]*overflow:\s*visible[^}]*background:\s*transparent/);
-  assert.match(css, /\.smpe-document \.smpe-paper\s*\{[^}]*width:\s*100%;\s*height:\s*auto;[^}]*aspect-ratio:\s*2159\s*\/\s*2768/);
+  assert.match(css, /\.smpe-document \.smpe-paper\s*\{[^}]*width:\s*100%;\s*height:\s*auto;[^}]*aspect-ratio:\s*765\s*\/\s*1024/);
   assert.match(css, /\.smpe-document \.smpe-paper \.smpe-paper-entry\s*\{\s*font-size:\s*1\.5782cqw/);
   assert.match(css, /\.smpe-document \.smpe-paper \.smpe-paper-vitals-title\s*\{\s*font-size:\s*2\.05cqw/);
   assert.doesNotMatch(css, /\.smpe-paper-scroll/);

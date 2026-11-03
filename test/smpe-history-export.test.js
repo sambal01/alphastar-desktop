@@ -4,13 +4,13 @@ const {validatePayload,buildSmpeHistoryWorkbook,createSmpeHistoryPdf,registerSmp
 const row={patientName:'Synthetic Patient',patientNo:'PAT-QA',recordId:'SMPE-QA',revision:2,submittedAt:'2026-10-20T16:30:00Z',reviewedAt:'2026-10-21T16:30:00Z',reviewer:'Synthetic Reviewer',status:'Approved'};
 const payload=(patch={})=>({format:'xlsx',rows:[row],filters:{search:'Synthetic',date:'2026-10-22'},...patch});
 function entries(buffer){const files={};let offset=0;while(buffer.readUInt32LE(offset)===0x04034b50){const size=buffer.readUInt32LE(offset+18),n=buffer.readUInt16LE(offset+26),extra=buffer.readUInt16LE(offset+28),name=buffer.subarray(offset+30,offset+30+n).toString(),start=offset+30+n+extra;files[name]=inflateRawSync(buffer.subarray(start,start+size)).toString();offset=start+size;}return files;}
-test('SMPE export is an actual XLSX with numeric revision/dates, filters, frozen headers and only directory fields',()=>{
+test('SMAPE export is an actual XLSX with numeric revision/dates, filters, frozen headers and only directory fields',()=>{
   const files=entries(buildSmpeHistoryWorkbook(payload())),sheet=files['xl/worksheets/sheet1.xml'];
-  assert.match(files['xl/workbook.xml'],/sheet name="SMPE History"/);assert.match(sheet,/autoFilter ref="A7:H8"/);assert.match(sheet,/state="frozen"/);
+  assert.match(files['xl/workbook.xml'],/sheet name="SMAPE History"/);assert.match(sheet,/autoFilter ref="A7:H8"/);assert.match(sheet,/state="frozen"/);
   assert.match(sheet,/<c r="D8" s="4"><v>2<\/v>/);assert.match(sheet,/<c r="E8" s="6"><v>[0-9.]+<\/v>/);assert.match(sheet,/<c r="F8" s="6"><v>[0-9.]+<\/v>/);
   assert.equal(Number(sheet.match(/<c r="F8"[^>]*><v>([^<]+)/)[1]),Date.parse(row.reviewedAt)/86400000+25569+8/24);
-  assert.match(sheet,/Completed review date: 2026-10-22/);assert.match(sheet,/Confidential SMPE History/);
-  assert.match(exportFilename('pdf',new Date('2026-10-21T16:02:03Z')),/alphastar-smpe-history-2026-10-22-00-02-03.pdf/);
+  assert.match(sheet,/Completed review date: 2026-10-22/);assert.match(sheet,/Confidential SMAPE History/);
+  assert.match(exportFilename('pdf',new Date('2026-10-21T16:02:03Z')),/alphastar-smape-history-2026-10-22-00-02-03.pdf/);
 });
 test('untrusted fields are not exported and spreadsheet formulas/HTML remain literal escaped text',()=>{
   const p=payload({rows:[{...row,patientName:'=HYPERLINK("https://example.invalid")',reviewer:'<script>bad()</script>',password:'NEVER',physicalAssessment:{height:'SECRET'}}]});
@@ -37,6 +37,6 @@ test('PDF export is sandboxed, offline, escaped, paginated and landscape A4 with
   let html,settings,filter,destroyed=false;
   class PdfWindow{constructor(options){assert.equal(options.show,false);assert.equal(options.webPreferences.sandbox,true);assert.equal(options.webPreferences.javascript,false);this.webContents={setWindowOpenHandler(){},session:{webRequest:{onBeforeRequest:fn=>{filter=fn;}}},on(){},printToPDF:async options=>{settings=options;return Buffer.from('%PDF-qa');}};}async loadURL(url){html=decodeURIComponent(url.split('charset=utf-8,')[1]);}isDestroyed(){return destroyed;}destroy(){destroyed=true;}}
   await createSmpeHistoryPdf(PdfWindow,payload({format:'pdf',rows:[{...row,reviewer:'<script>bad()</script>'}]}));assert.equal(destroyed,true);assert.equal(settings.landscape,true);assert.equal(settings.pageSize,'A4');assert.match(settings.footerTemplate,/pageNumber.*totalPages/);
-  assert.match(html,/SMPE History/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>|src="https?:/);assert.match(html,/display:table-header-group/);
+  assert.match(html,/SMAPE History/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>|src="https?:/);assert.match(html,/display:table-header-group/);
   filter({url:'https://example.invalid'},reply=>assert.equal(reply.cancel,true));filter({url:'data:image/png;base64,qa'},reply=>assert.equal(reply.cancel,false));
 });

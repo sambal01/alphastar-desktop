@@ -6785,6 +6785,10 @@ html[data-theme="dark"] #staffForm .account-confirm-status.error { color: #fca5a
 .smpe-tabs .tab-btn { display: inline-flex; align-items: center; gap: 8px; }
 .smpe-count { border-radius: 14px; padding: 1px 7px; font-size: 11px; background: var(--mint); color: var(--teal-solid); }
 .smpe-directory-toolbar { justify-content: flex-start; margin-bottom: 14px; }
+.smpe-review-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.smpe-review-tabs { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.smpe-review-tabs .btn { min-height: 40px; min-width: 138px; justify-content: center; }
+.smpe-review-header .smpe-history-export-actions { margin: 0; display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
 .smpe-document { --smpe-accent: var(--teal-solid, #087f76); --smpe-outline: rgba(8, 127, 118, .34); width: 100%; max-width: 900px; margin-inline: auto; min-width: 0; font-size: 14px; line-height: 1.6; }
 html[data-theme="dark"] .smpe-document { --smpe-accent: var(--teal); --smpe-outline: rgba(94, 234, 212, .34); }
 .smpe-detail-toolbar, .smpe-detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -6964,7 +6968,7 @@ html[data-theme="dark"] .patient-records-export-actions .system-log-export-butto
 .smpe-vitals-actions { display: flex; justify-content: flex-end; padding: 4px 2.1% 0; }
 .smpe-vitals-edit-action { position: static; min-width: 0; min-height: 34px; padding: 8px 12px; border-radius: 9px; font-size: 12px; line-height: 1.4; white-space: nowrap; box-shadow: 0 2px 6px rgba(11, 84, 75, .16); }
 /* Screen-only scaling: the saved PDF keeps its original fixed A4 geometry. */
-.smpe-document .smpe-paper { width: 100%; height: auto; aspect-ratio: 2159 / 2768; margin: 0; }
+.smpe-document .smpe-paper { width: 100%; height: auto; aspect-ratio: 765 / 1024; margin: 0; }
 .smpe-document .smpe-paper .smpe-paper-entry { font-size: 1.5782cqw; }
 .smpe-document .smpe-paper .smpe-paper-mark { font-size: 1.6711cqw; }
 .smpe-document .smpe-paper .smpe-paper-vitals-title { font-size: 2.05cqw; }

@@ -18,6 +18,7 @@ function appFunction(name) {
 function renderer() {
   const context = vm.createContext({
     AlphaSmpe: smpe,
+    activeProfile: () => ({ accountType: 'Staff' }),
     state: { page: "records", role: "staff", search: "", subview: "list", medicalRecordsView: "patients" },
     data: { medicalRecords: [], patients: [
       { id: "PAT-TEST-001", userId: "synthetic-one", name: "Synthetic Patient One", last: "", age: "18", sex: "Female", contact: "" },
@@ -27,6 +28,7 @@ function renderer() {
     esc: smpe.escape, initials: () => "SP", statusBadge: () => "", infoRow: (label, value) => label + ": " + value, cap: value => value,
   });
   vm.runInContext(formatter, context);
+  for (const name of ['clinicAccountTypeLabel', 'desktopWorkspaceRole']) vm.runInContext(appFunction(name), context);
   for (const name of ["smpeData", "medicalRecordsViewOptions", "workspacePageMeta", "renderRecords", "filteredPatientRecords", "renderPatientRecordsDirectory", "renderPatientDetail", "patientDetailTab", "isHomeServiceAppointment", "patientSubmittedRecords", "patientHomeServiceAppointments", "patientMedicalBackground", "patientQueueVisits", "renderPatientQueueVisits", "queueDetailData", "renderPatientHomeServices", "renderPatientSmpeCards", "renderPatientForm", "filteredPatientAccounts", "renderPatients"]) {
     vm.runInContext(appFunction(name), context);
   }
@@ -51,8 +53,8 @@ test("Medical Records default entry renders every patient, even when no previous
   assert.equal((html.match(/> View<\/button>/g) || []).length, 3);
   assert.match(html, /patient-records-scroll/);
   assert.doesNotMatch(html, /smpe-tabs|data-medical-records-view/);
-  assert.deepEqual(Array.from(context.medicalRecordsViewOptions(), option => option[2]), ["Patient Records", "SMPE Approval", "SMPE History"]);
-  for (const [view, heading] of [["patients", "Patient Records"], ["approval", "SMPE Approval"], ["history", "SMPE History"]]) {
+  assert.deepEqual(Array.from(context.medicalRecordsViewOptions(), option => option[2]), ["Patient Records", "SMAPE Approval", "MAPE Approval"]);
+  for (const [view, heading] of [["patients", "Patient Records"], ["approval", "SMAPE Approval"], ["history", "SMAPE Approval"], ["mape","MAPE Approval"], ["mape_history","MAPE Approval"]]) {
     context.state.medicalRecordsView = view;
     assert.equal(context.workspacePageMeta()[0], heading);
   }
@@ -136,7 +138,7 @@ test("patient demographics and directory search show only saved email/contact wi
   c.state.search = '09123456789'; assert.match(c.renderRecords(), /PAT-TEST-001/);
 });
 
-test("medical background contains only this patient's submitted SMPE forms and home-service bookings", () => {
+test("medical background contains only this patient's submitted SMAPE forms and home-service bookings", () => {
   const c = renderer(), patient = c.data.patients[0];
   c.data.medicalRecords = [
     { id:'own', userId:patient.userId, patientSubmitted:true, recordType:'patient_medical_record' },
@@ -154,7 +156,7 @@ test("medical background contains only this patient's submitted SMPE forms and h
   assert.equal(c.patientSubmittedRecords(patient).length, 1);
   assert.equal(c.patientHomeServiceAppointments(patient).map(row=>row.id).join(), 'home');
   const html = c.patientMedicalBackground(patient);
-  assert.match(html, /1 submitted SMPE form/); assert.match(html, /1 home-service booking/);
+  assert.match(html, /1 submitted medical form/); assert.match(html, /1 home-service booking/);
   assert.doesNotMatch(html, /Consultation|Prescriptions|Allergies|Conditions|Blood Type|Private/);
   c.data.medicalRecords = []; c.data.appointments = [c.data.appointments[1]];
   const empty = c.patientMedicalBackground(patient); assert.equal((empty.match(/>None</g)||[]).length,3);
@@ -197,7 +199,7 @@ test("F5 restores only a valid Medical Records section, scoped to the signed-in 
   stored.set("alpha-medical-records-view-v1:second-owner", "invalid");
   assert.equal(context.readMedicalRecordsView(), "patients");
 });
-test("changing signed-in accounts clears old SMPE records and frozen form selections before reloading cache", () => {
+test("changing signed-in accounts clears old SMAPE records and frozen form selections before reloading cache", () => {
   const context = renderer();
   const defaultsStart = source.indexOf("const cleanDefaults = {");
   const defaultsEnd = source.indexOf("\n};", defaultsStart) + 4;

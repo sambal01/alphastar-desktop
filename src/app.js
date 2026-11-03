@@ -834,13 +834,13 @@ function persistViewState() {
   setStoredValue(APP_PAGE_KEY, state.page || "dashboard");
   setStoredValue(APP_FILTER_KEY, state.filter || "all");
   if (state.page === "records") {
-    const section = ["patients", "approval", "history"].includes(state.medicalRecordsView) ? state.medicalRecordsView : "patients";
+    const section = ["patients", "approval", "history", "mape", "mape_history"].includes(state.medicalRecordsView) ? state.medicalRecordsView : "patients";
     setStoredValue(accountStorageKey(MEDICAL_RECORDS_VIEW_KEY_BASE), section);
   }
 }
 function readMedicalRecordsView() {
   const section = storedValue(accountStorageKey(MEDICAL_RECORDS_VIEW_KEY_BASE));
-  return ["patients", "approval", "history"].includes(section) ? section : "patients";
+  return ["patients", "approval", "history", "mape", "mape_history"].includes(section) ? section : "patients";
 }
 
 function clearAppSession() {
@@ -1386,7 +1386,7 @@ function persistFirebaseSession(session) {
     state.medicalRecordsView = readMedicalRecordsView();
     state.smpeSelection = null;
     state.smpeSaving = false;
-    state.smpeApprovalDateFilter = ""; state.smpeHistoryDateFilter = "";
+    state.smpeApprovalDateFilter = ""; state.smpeHistoryDateFilter = ""; state.mapeApprovalDateFilter = ""; state.mapeHistoryDateFilter = "";
     state.queueHistoryDateFilter = "";
     Object.assign(data, readLocalData() || {});
     ensureDataShape();
@@ -1426,7 +1426,7 @@ function clearFirebaseSession() {
   data.patientLinkArchive = [];
   state.smpeSelection = null;
   state.smpeSaving = false;
-  state.smpeApprovalDateFilter = ""; state.smpeHistoryDateFilter = "";
+  state.smpeApprovalDateFilter = ""; state.smpeHistoryDateFilter = ""; state.mapeApprovalDateFilter = ""; state.mapeHistoryDateFilter = "";
   state.queueHistoryDateFilter = "";
   state.medicalRecordsView = "patients";
   activeAccountUid = "";
@@ -2632,11 +2632,18 @@ const pageMeta = {
   access: ["Update Profile", ""],
 };
 
+function desktopWorkspaceRole(role = state.role) {
+  if (role === "admin") return "admin";
+  if (role === "doctor") return "doctor";
+  return role === "staff" && clinicAccountTypeLabel(activeProfile()) === "Doctor" ? "doctor" : role;
+}
+
 function medicalRecordsViewOptions() {
+  if (desktopWorkspaceRole() === "doctor") return [["patients", "fa-users", "Patient Records"]];
   return [
     ["patients", "fa-users", "Patient Records"],
-    ["approval", "fa-file-circle-check", "SMPE Approval"],
-    ["history", "fa-clock-rotate-left", "SMPE History"],
+    ["approval", "fa-file-circle-check", "SMAPE Approval"],
+    ["mape", "fa-file-circle-check", "MAPE Approval"],
   ];
 }
 
@@ -2647,7 +2654,7 @@ function workspacePageMeta(page = state.page) {
     return [view[2], ""];
   }
   if (page === "records") {
-    const view = medicalRecordsViewOptions().find(([id]) => id === state.medicalRecordsView) || medicalRecordsViewOptions()[0];
+    const view = medicalRecordsViewOptions().find(([id]) => id === (state.medicalRecordsView === "history" ? "approval" : state.medicalRecordsView === "mape_history" ? "mape" : state.medicalRecordsView)) || medicalRecordsViewOptions()[0];
     return [view[2], ""];
   }
   if (page === "appointments") {
@@ -2660,9 +2667,9 @@ function workspacePageMeta(page = state.page) {
 }
 
 function openMedicalRecordsView(view = "patients") {
-  if (!canAccessDesktopPage("records") || !medicalRecordsViewOptions().some(([id]) => id === view)) return false;
+  if (!canAccessDesktopPage("records") || !medicalRecordsViewOptions().some(([id]) => id === (view === "history" ? "approval" : view === "mape_history" ? "mape" : view))) return false;
   if (state.smpeSaving) return toast("Please wait for the review to finish saving.");
-  if (state.smpeSelection?.editDraft) return toast("Save or cancel your SMPE edits before changing sections.");
+  if (state.smpeSelection?.editDraft) return toast("Save or cancel your medical form edits before changing sections.");
   if (state.formDirty) return confirmAction("Discard unsaved changes?", "Leave this page and discard your unsaved edits?", "medicalRecordsViewDiscard", view, "Leave Page", true);
   state.page = "records";
   state.medicalRecordsView = view;
@@ -6076,8 +6083,8 @@ function notificationTypeMeta(notice = {}) {
   const text = `${type} ${referenceType} ${notice.title || ""} ${notice.message || ""}`.toLowerCase();
   const reference = referenceType.replace(/[\s_-]/g, "");
   if (reference === "humanchats" || type === "human_chat") return { action: "Open this Chat", className: "human-chat", icon: "fa-comments", label: "Human Chat" };
-  if (["smpe", "medicalrecord", "medicalrecords", "patientmedicalrecord"].includes(reference)) {
-    return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: "SMPE" };
+  if (["smpe", "smape", "mape", "medicalrecord", "medicalrecords", "patientmedicalrecord"].includes(reference)) {
+    return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: notice.examinationType === "mape" || /\bMAPE\b/i.test(notice.title || "") ? "MAPE" : "SMAPE" };
   }
   if (["appointment", "appointments", "homeserviceappointment"].includes(reference)) {
     return { action: "Open this Appointment", className: "appointment", icon: "fa-calendar-check", label: "Appointment" };
@@ -6089,8 +6096,8 @@ function notificationTypeMeta(notice = {}) {
   if (text.includes("inventory") || text.includes("stock") || text.includes("medicine")) {
     return { action: "Open inventory", className: "inventory", icon: "fa-pills", label: "Inventory" };
   }
-  if (text.includes("smpe") || text.includes("medicalrecord") || text.includes("medical record") || text.includes("result")) {
-    return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: "SMPE" };
+  if (text.includes("smpe") || text.includes("smape") || text.includes("mape") || text.includes("medicalrecord") || text.includes("medical record") || text.includes("result")) {
+    return { action: "Open this Form", className: "record", icon: "fa-file-medical", label: notice.examinationType === "mape" || /\bMAPE\b/i.test(notice.title || "") ? "MAPE" : "SMAPE" };
   }
   if (text.includes("account") || text.includes("email") || text.includes("profile")) {
     return { action: "Open accounts", className: "account", icon: "fa-user-gear", label: "Account" };
@@ -6257,7 +6264,7 @@ function openNotificationRecord(id) {
   if (reference && (!record || record.deleted || record.deletedAt)) { toast("This record is no longer available. Refresh Notifications.", "error"); return false; }
   closeModal({ notificationNavigate: true });
   if (page === "records") {
-    openMedicalRecordsView(record && AlphaSmpe.completed(record) ? "history" : "approval");
+    openMedicalRecordsView(AlphaSmpe.viewFor(AlphaSmpe.formType(record), Boolean(record && AlphaSmpe.completed(record))));
     if (record) openSmpeForm(String(record.recordKey || record.id));
   } else {
     const historical = record && isAppointmentHistoryEntry(record);
@@ -6460,7 +6467,7 @@ function sidebarNavItem([id, icon, label]) {
   if (id === "records") {
     const pageActive = state.page === "records";
     const expanded = Boolean(state.recordsMenuOpen ?? pageActive);
-    const activeView = state.medicalRecordsView || "patients";
+    const activeView = state.medicalRecordsView === "history" ? "approval" : state.medicalRecordsView === "mape_history" ? "mape" : state.medicalRecordsView || "patients";
     return `<li class="records-nav-item"><button type="button" class="nav-btn ${expanded ? "expanded" : ""}" data-nav="records" aria-expanded="${expanded}" aria-controls="medicalRecordsMenu"><i class="fa-solid ${icon}"></i>${label}<i class="fa-solid fa-chevron-down nav-chevron"></i></button><div id="medicalRecordsMenu" class="records-subnav ${expanded ? "open" : ""}" role="group" aria-label="Medical records sections">${medicalRecordsViewOptions().map(([view, viewIcon, viewLabel]) => `<button type="button" class="records-subnav-btn ${pageActive && activeView === view ? "active" : ""}" data-medical-records-view="${view}" aria-current="${pageActive && activeView === view ? "page" : "false"}"><i class="fa-solid ${viewIcon}" aria-hidden="true"></i><span>${viewLabel}</span></button>`).join("")}</div></li>`;
   }
   if (id !== "access" && id !== "schedule" && id !== "appointments" && id !== "queue") {
@@ -6663,7 +6670,7 @@ function syncWorkspaceSidebar() {
     ?.classList.toggle("open", Boolean(state.queueMenuOpen));
   document.querySelector(".records-subnav")?.classList.toggle("open", Boolean(state.recordsMenuOpen ?? (state.page === "records")));
   document.querySelectorAll("[data-medical-records-view]").forEach(button => {
-    const active = state.page === "records" && button.dataset.medicalRecordsView === (state.medicalRecordsView || "patients");
+    const active = state.page === "records" && button.dataset.medicalRecordsView === (state.medicalRecordsView === "history" ? "approval" : state.medicalRecordsView === "mape_history" ? "mape" : state.medicalRecordsView || "patients");
     button.classList.toggle("active", active);
     button.setAttribute("aria-current", active ? "page" : "false");
   });
@@ -7339,9 +7346,10 @@ function smpeStatusBadge(record) {
   return '<span class="badge badge-' + color + '">' + esc(status) + "</span>";
 }
 function renderRecords() {
+  if (desktopWorkspaceRole() === "doctor" && ["approval", "history", "mape", "mape_history"].includes(state.medicalRecordsView)) state.medicalRecordsView = "patients";
   if (state.subview === "smpe_detail") return renderSmpeDetail();
   if (["detail", "add", "edit"].includes(state.subview)) return renderPatientRecordsDirectory();
-  if (["approval", "history"].includes(state.medicalRecordsView)) return renderSmpeDirectory();
+  if (["approval", "history", "mape", "mape_history"].includes(state.medicalRecordsView)) return renderSmpeDirectory();
   return renderPatientRecordsDirectory();
 }
 function smpeDirectoryDateKey(value) {
@@ -7359,17 +7367,18 @@ function smpeDirectoryDateKey(value) {
   return parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day;
 }
 function filteredSmpeDirectory({ ignoreDate = false } = {}) {
-  const history = state.medicalRecordsView === "history";
+  const history = AlphaSmpe.historyView(state.medicalRecordsView);
   const forms = smpeData();
   const search = state.search.trim().toLowerCase();
-  const date = ignoreDate ? "" : (history ? state.smpeHistoryDateFilter : state.smpeApprovalDateFilter) || "";
+  const date = ignoreDate ? "" : state[AlphaSmpe.dateFilterKey(state.medicalRecordsView)] || "";
   return forms[history ? "history" : "pending"].filter(item =>
+    AlphaSmpe.formType(item.record) === AlphaSmpe.viewType(state.medicalRecordsView) &&
     (!date || smpeDirectoryDateKey(history ? item.record.reviewedAt : AlphaSmpe.submittedAt(item.record)) === date) &&
     [item.patientName, item.patientNo, item.record.medicalRecordId, item.record.status, item.record.reviewerName].join(" ").toLowerCase().includes(search))
     .sort((left, right) => String(left.patientName || "").trim().localeCompare(String(right.patientName || "").trim(), "en", { sensitivity: "base", numeric: true }));
 }
 function applySmpeDirectoryDateFilter(input) {
-  if (state.page !== "records" || !["admin", "staff"].includes(state.role) || !["approval", "history"].includes(state.medicalRecordsView) || !input?.isConnected || input.dataset.smpeDateFilter !== state.medicalRecordsView) return false;
+  if (state.page !== "records" || !["admin", "staff"].includes(state.role) || !["approval", "history", "mape", "mape_history"].includes(state.medicalRecordsView) || !input?.isConnected || input.dataset.smpeDateFilter !== state.medicalRecordsView) return false;
   const body = document.querySelector("#pageContent .smpe-directory tbody");
   if (!body) return false;
   const value = input.value || "";
@@ -7378,7 +7387,7 @@ function applySmpeDirectoryDateFilter(input) {
     return false;
   }
   input.removeAttribute("aria-invalid");
-  const key = state.medicalRecordsView === "history" ? "smpeHistoryDateFilter" : "smpeApprovalDateFilter";
+  const key = AlphaSmpe.dateFilterKey(state.medicalRecordsView);
   if ((state[key] || "") === value) return true;
   state[key] = value;
   // Native date inputs emit changes while typing individual date segments.
@@ -7393,17 +7402,17 @@ function applySmpeDirectoryDateFilter(input) {
   return true;
 }
 function smpeHistoryExportPayload(format) {
-  return { format, filters: { search: String(state.search || ""), date: state.smpeHistoryDateFilter || "" },
+  return { format, examinationType: AlphaSmpe.viewType(state.medicalRecordsView), filters: { search: String(state.search || ""), date: state[AlphaSmpe.dateFilterKey(state.medicalRecordsView)] || "" },
     rows: filteredSmpeDirectory().map(item => ({ patientName: item.patientName, patientNo: item.patientNo,
       recordId: String(item.record.medicalRecordId || item.key), revision: AlphaSmpe.revision(item.record),
       submittedAt: AlphaSmpe.submittedAt(item.record), reviewedAt: String(item.record.reviewedAt || ""),
       reviewer: String(item.record.reviewerName || ""), status: String(item.record.status || "") })) };
 }
 async function downloadSmpeHistory(format) {
-  if (state.page !== "records" || state.medicalRecordsView !== "history" || !["admin", "staff"].includes(state.role) || !["xlsx", "pdf"].includes(format) || state.smpeHistoryExportBusy) return false;
+  if (state.page !== "records" || !AlphaSmpe.historyView(state.medicalRecordsView) || !["admin", "staff"].includes(state.role) || !["xlsx", "pdf"].includes(format) || state.smpeHistoryExportBusy) return false;
   const payload = smpeHistoryExportPayload(format), owner = state.firebase?.uid, generation = state.syncGeneration || 0;
-  if (!payload.rows.length) { toast("No matching SMPE history to export.", "error"); return false; }
-  if (!window.desktopBridge?.downloadSmpeHistory) { toast("Restart Alphastar Desktop to load SMPE history exports.", "error"); return false; }
+  if (!payload.rows.length) { toast("No matching medical form history to export.", "error"); return false; }
+  if (!window.desktopBridge?.downloadSmpeHistory) { toast("Restart Alphastar Desktop to load medical form history exports.", "error"); return false; }
   const operation = {}; state.smpeHistoryExportOperation = operation; state.smpeHistoryExportBusy = format;
   const syncControls = () => document.querySelectorAll("[data-smpe-history-export]").forEach(button => {
     button.disabled = Boolean(state.smpeHistoryExportBusy) || !filteredSmpeDirectory().length;
@@ -7415,51 +7424,43 @@ async function downloadSmpeHistory(format) {
     const result = await window.desktopBridge.downloadSmpeHistory(payload);
     if (state.firebase?.uid !== owner || (state.syncGeneration || 0) !== generation) return false;
     if (result?.canceled) return false;
-    if (!result?.ok) throw new Error(result?.error || "SMPE history could not be saved.");
+    if (!result?.ok) throw new Error(result?.error || "medical form history could not be saved.");
     toast((format === "xlsx" ? "Excel" : "PDF") + " saved: " + result.filename); return true;
   } catch (error) {
-    if (state.firebase?.uid === owner && (state.syncGeneration || 0) === generation) toast(error.message || "SMPE history could not be saved.", "error");
+    if (state.firebase?.uid === owner && (state.syncGeneration || 0) === generation) toast(error.message || "medical form history could not be saved.", "error");
     return false;
   } finally {
     if (state.smpeHistoryExportOperation === operation) { state.smpeHistoryExportBusy = ""; delete state.smpeHistoryExportOperation; syncControls(); }
   }
 }
 function renderSmpeDirectory() {
-  const history = state.medicalRecordsView === "history", search = state.search.trim();
-  const rows = filteredSmpeDirectory(), date = (history ? state.smpeHistoryDateFilter : state.smpeApprovalDateFilter) || "";
-  const exports = history ? '<div class="system-logs-export-actions smpe-history-export-actions" role="group" aria-label="Export filtered SMPE history">' + [["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => '<button type="button" class="system-log-export-button" data-smpe-history-export="' + format + '" ' + (state.smpeHistoryExportBusy || !rows.length ? "disabled" : "") + ' aria-busy="' + (state.smpeHistoryExportBusy === format) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>' + (state.smpeHistoryExportBusy === format ? "Saving..." : "Export to " + label) + '</span></button>').join("") + '</div>' : "";
-  return exports + '<div class="toolbar smpe-directory-toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search SMPE forms" placeholder="Search patient, record ID or status" value="' + esc(state.search) +
-    '"></div><input class="smpe-directory-date" type="date" data-smpe-date-filter="' + (history ? 'history' : 'approval') + '" aria-label="' + (history ? 'Completed review date' : 'Submitted date') + ' (Asia/Manila)" title="' + (history ? 'Completed review date' : 'Submitted date') + ' (Asia/Manila)" value="' + esc(date) + '"></div>' +
-    '<article class="card table-card"><div class="table-scroll smpe-directory-scroll" role="region" aria-label="SMPE forms" tabindex="0"><table class="smpe-directory"><thead><tr><th>Patient</th><th>SMPE Record</th><th>Submitted</th>' +
-    (history ? "<th>Completed Review</th>" : "") + "<th>Status</th><th>Actions</th></tr></thead><tbody>" +
-    (rows.length ? rows.map(item => '<tr><td><strong>' + esc(item.patientName) + '</strong><small>' + esc(item.patientNo) +
-      '</small></td><td><strong>' + esc(item.record.medicalRecordId || item.key) + "</strong><small>Revision " + AlphaSmpe.revision(item.record) +
-      '</small></td><td>' + esc(AlphaSmpe.date(AlphaSmpe.submittedAt(item.record))) + "</td>" +
-      (history ? "<td>" + esc(AlphaSmpe.date(item.record.reviewedAt)) + "<small>" + esc(item.record.reviewerName || "Reviewer not recorded") + "</small></td>" : "") +
-      "<td>" + smpeStatusBadge(item.record) + '</td><td><button class="btn btn-secondary btn-sm" data-smpe-open="' + esc(item.key) +
-      '" data-smpe-version="' + esc(history ? item.ref : "") + '"><i class="fa-solid fa-eye"></i> ' + (history ? "View & Export" : "Review Form") + "</button></td></tr>").join("") :
-      '<tr><td colspan="' + (history ? 6 : 5) + '"><div class="empty"><i class="fa-solid fa-file-medical"></i>' +
-      (search || date ? "No matching SMPE forms." : history ? "No completed SMPE reviews yet." : "No SMPE forms are waiting for review.") + "</div></td></tr>") + "</tbody></table></div></article>";
+  const history=AlphaSmpe.historyView(state.medicalRecordsView),type=AlphaSmpe.viewType(state.medicalRecordsView),label=type.toUpperCase();
+  const rows=filteredSmpeDirectory(),date=state[AlphaSmpe.dateFilterKey(state.medicalRecordsView)]||"";
+  const tabs='<div class="smpe-review-tabs" role="tablist" aria-label="'+label+' review sections">'+[[false,'Approval'],[true,'History']].map(([old,title])=>'<button type="button" role="tab" aria-selected="'+(history===old)+'" class="btn '+(history===old?'':'btn-secondary')+'" data-medical-records-view="'+AlphaSmpe.viewFor(type,old)+'">'+label+' '+title+'</button>').join('')+'</div>';
+  const exports=history?'<div class="system-logs-export-actions smpe-history-export-actions" role="group" aria-label="Export filtered '+label+' history">'+[['xlsx','Excel'],['pdf','PDF']].map(([format,title])=>'<button type="button" class="system-log-export-button" data-smpe-history-export="'+format+'" '+(state.smpeHistoryExportBusy||!rows.length?'disabled':'')+' aria-busy="'+(state.smpeHistoryExportBusy===format)+'"><span>'+(state.smpeHistoryExportBusy===format?'Saving...':'Export to '+title)+'</span></button>').join('')+'</div>':'';
+  return '<div class="smpe-review-header">'+tabs+exports+'</div><div class="toolbar smpe-directory-toolbar"><div class="search-box"><i class="fa-solid fa-magnifying-glass"></i><input data-search aria-label="Search '+label+' forms" placeholder="Search patient, record ID or status" value="'+esc(state.search)+'"></div><input class="smpe-directory-date" type="date" data-smpe-date-filter="'+state.medicalRecordsView+'" aria-label="'+(history?'Completed review date':'Submitted date')+' (Asia/Manila)" value="'+esc(date)+'"></div>'+
+    '<article class="card table-card"><div class="table-scroll smpe-directory-scroll" role="region" aria-label="'+label+' forms" tabindex="0"><table class="smpe-directory"><thead><tr><th>Patient</th><th>'+label+' Record</th><th>Submitted</th>'+(history?'<th>Completed Review</th>':'')+'<th>Status</th><th>Actions</th></tr></thead><tbody>'+
+    (rows.length?rows.map(item=>'<tr><td><strong>'+esc(item.patientName)+'</strong><small>'+esc(item.patientNo)+'</small></td><td><strong>'+esc(item.record.medicalRecordId||item.key)+'</strong><small>Revision '+AlphaSmpe.revision(item.record)+'</small></td><td>'+esc(AlphaSmpe.date(AlphaSmpe.submittedAt(item.record)))+'</td>'+(history?'<td>'+esc(AlphaSmpe.date(item.record.reviewedAt))+'<small>'+esc(item.record.reviewerName||'Reviewer not recorded')+'</small></td>':'')+'<td>'+smpeStatusBadge(item.record)+'</td><td><button class="btn btn-secondary btn-sm" data-smpe-open="'+esc(item.key)+'" data-smpe-version="'+esc(history?item.ref:'')+'">'+(history?'View & Export':'Review Form')+'</button></td></tr>').join(''):'<tr><td colspan="'+(history?6:5)+'"><div class="empty">No matching '+label+' forms.</div></td></tr>')+'</tbody></table></div></article>';
 }
 function renderPatientSmpeCards(patient) {
   const records = (data.medicalRecords || patient.submittedMedicalRecords || []).filter(record => record.userId === patient.userId && AlphaSmpe.isSmpe(record));
-  if (!records.length) return '<div class="empty card"><i class="fa-solid fa-file-medical"></i>No patient-submitted SMPE form yet.</div>';
+  if (!records.length) return '<div class="empty card"><i class="fa-solid fa-file-medical"></i>No patient-submitted medical form form yet.</div>';
   const history = AlphaSmpe.collect(records, [patient]).history;
-  return '<div class="smpe-patient-cards">' + records.map(record => '<article class="card"><div class="card-body"><h3>Student Medical &amp; Physical Examination</h3><p class="muted">' +
+  return '<div class="smpe-patient-cards">' + records.map(record => '<article class="card"><div class="card-body"><h3>' + esc(AlphaSmpe.formMeta(record).title) + '</h3><p class="muted">' +
     esc(record.medicalRecordId || record.recordKey || record.id) + " - Revision " + AlphaSmpe.revision(record) + "</p>" + smpeStatusBadge(record) +
     '<p>Submitted: ' + esc(AlphaSmpe.date(AlphaSmpe.submittedAt(record))) + '</p><div class="actions"><button class="btn btn-sm" data-smpe-open="' +
-    esc(record.recordKey || record.id) + '">View SMPE Form</button>' +
+    esc(record.recordKey || record.id) + '">View ' + AlphaSmpe.formMeta(record).label + ' Form</button>' +
     history.filter(item => item.key === (record.recordKey || record.id) && item.ref !== AlphaSmpe.versionRef(record)).map(item =>
       '<button class="btn btn-secondary btn-sm" data-smpe-open="' + esc(item.key) + '" data-smpe-version="' + esc(item.ref) + '">Reviewed revision ' + AlphaSmpe.revision(item.record) + "</button>").join("") +
     "</div></div></article>").join("") + "</div>";
 }
 function openSmpeForm(key, version = "") {
-  if (state.smpeSaving) return toast("Please wait for the SMPE save to finish.");
-  if (state.smpeSelection?.editDraft) return toast("Save or cancel your SMPE edits before opening another version.");
+  if (state.smpeSaving) return toast("Please wait for the medical form save to finish.");
+  if (state.smpeSelection?.editDraft) return toast("Save or cancel your medical form edits before opening another version.");
   const forms = smpeData();
   const item = version ? forms.history.find(item => item.key === key && item.ref === version) :
     forms.pending.find(item => item.key === key) || forms.history.find(item => item.key === key && item.ref === AlphaSmpe.versionRef((data.medicalRecords || []).find(record => record.recordKey === key || record.id === key)));
-  if (!item) return toast("This SMPE form is no longer available. Refresh the records.", "error");
+  if (!item) return toast("This medical form form is no longer available. Refresh the records.", "error");
   state.smpeSelection = JSON.parse(JSON.stringify({ ...item, historical: Boolean(version) || AlphaSmpe.completed(item.record) }));
   state.page = "records";
   state.subview = "smpe_detail";
@@ -7481,10 +7482,10 @@ function renderSmpeDetail() {
     (changed || state.smpeSaving ? "disabled" : "") + '><legend class="smpe-screen-reader-only">Edit vital signs and assessment remarks</legend>' + AlphaSmpe.recordFormHtml(record, { draft: item.editDraft }) +
     '</fieldset><p class="text-danger" data-smpe-edit-error role="alert">' + esc(item.editError || "") + '</p><div class="smpe-edit-actions"><button type="button" class="btn btn-secondary" data-smpe-edit-cancel ' +
     (state.smpeSaving ? "disabled" : "") + '>Cancel</button><button class="btn" type="submit" ' + (!canEdit ? "disabled" : "") + '>' + (state.smpeSaving ? "Saving Changes..." : "Save Changes") + '</button></div></form>' :
-    '<article class="card smpe-form-record" aria-label="Patient SMPE record">' + AlphaSmpe.recordFormHtml(record, { showEditAction: !item.historical, editDisabled: !canEdit }) + '</article>';
+    '<article class="card smpe-form-record" aria-label="Patient medical form record">' + AlphaSmpe.recordFormHtml(record, { showEditAction: !item.historical, editDisabled: !canEdit }) + '</article>';
   return '<div class="smpe-document"><div class="smpe-detail-toolbar"><button class="btn btn-secondary btn-sm" data-smpe-back><i class="fa-solid fa-arrow-left"></i> Medical Records</button><div class="smpe-detail-actions">' +
     (canDownload ? '<button class="btn" data-smpe-pdf><i class="fa-solid fa-file-pdf"></i> Export to PDF</button>' : "") + '</div></div>' +
-    '<section class="smpe-record-shell" aria-labelledby="smpeRecordTitle"><header class="card smpe-record-heading"><h2 id="smpeRecordTitle">Student Medical &amp; Physical Examination</h2><p class="smpe-record-owner"><strong>' + esc(item.patientName) + '</strong><span>' + esc(item.patientNo) + '</span></p>' +
+    '<section class="smpe-record-shell" aria-labelledby="smpeRecordTitle"><header class="card smpe-record-heading"><h2 id="smpeRecordTitle">' + esc(AlphaSmpe.formMeta(record).title) + '</h2><p class="smpe-record-owner"><strong>' + esc(item.patientName) + '</strong><span>' + esc(item.patientNo) + '</span></p>' +
     '<div class="smpe-metadata"><div><span>Record ID</span><strong>' + esc(record.medicalRecordId || item.key) + "</strong></div><div><span>Version</span><strong>Revision " +
     AlphaSmpe.revision(record) + "</strong></div><div><span>Submitted</span><strong>" + esc(AlphaSmpe.date(AlphaSmpe.submittedAt(record))) +
     "</strong></div><div><span>Status</span>" + smpeStatusBadge(record) + "</div></div>" +
@@ -7498,7 +7499,7 @@ function renderSmpeDetail() {
       '<form id="smpeReviewForm" class="card smpe-review-summary"><h3>Clinic Review</h3><p class="muted">Approval records review of this submission. It is not a signed medical clearance.</p>' +
       '<div class="form-group"><label for="smpeRemarks">Review remarks (optional)</label><textarea id="smpeRemarks" name="remarks" rows="3" maxlength="2000" placeholder="Add notes about this review." ' +
       (state.smpeSaving ? "disabled" : "") + ">" + esc(item.reviewRemarks || "") + '</textarea></div><div class="smpe-review-check"><input id="smpeReviewConfirmed" type="checkbox" name="reviewConfirmed" required aria-labelledby="smpeReviewConfirmationText" ' +
-      (item.reviewConfirmed ? "checked " : "") + (!canApprove ? "disabled" : "") + "><p id=\"smpeReviewConfirmationText\" class=\"smpe-review-check-text\">I have checked this patient's SMPE form, revision " + AlphaSmpe.revision(record) + '.</p></div><div class="form-actions"><button class="btn" type="submit" ' +
+      (item.reviewConfirmed ? "checked " : "") + (!canApprove ? "disabled" : "") + "><p id=\"smpeReviewConfirmationText\" class=\"smpe-review-check-text\">I have checked this patient's " + AlphaSmpe.formMeta(record).label + " form, revision " + AlphaSmpe.revision(record) + '.</p></div><div class="form-actions"><button class="btn" type="submit" ' +
       (!canApprove ? "disabled" : "") + '>' + (state.smpeSaving ? '<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Saving Review...' : 'Approve & Complete') +
       '</button></div><p class="text-danger" data-smpe-error role="alert"></p></form>') + '</section></div>';
 }
@@ -7506,7 +7507,7 @@ function startSmpeEdit() {
   const item = state.smpeSelection;
   if (!item || item.historical || state.smpeSaving || !state.firebase?.idToken) return;
   const live = (data.medicalRecords || []).find(record => (record.recordKey || record.id) === item.key && record.userId === item.record.userId);
-  if (!live || AlphaSmpe.completed(live) || AlphaSmpe.versionRef(live) !== AlphaSmpe.versionRef(item.record)) return toast("Open the latest SMPE form before editing.", "error");
+  if (!live || AlphaSmpe.completed(live) || AlphaSmpe.versionRef(live) !== AlphaSmpe.versionRef(item.record)) return toast("Open the latest SMAPE form before editing.", "error");
   const paperTop = document.querySelector(".smpe-paper")?.getBoundingClientRect().top;
   const scrollTopBefore = Math.max(window.scrollY || 0, document.querySelector(".app-main")?.scrollTop || 0);
   if (!item.editDraft) item.editDraft = AlphaSmpe.editDraft(item.record);
@@ -7550,7 +7551,7 @@ function updateSmpeEditDraft(target) {
 async function submitSmpeEdit(form) {
   if (state.smpeSaving || !form.reportValidity()) return;
   const selected = state.smpeSelection;
-  if (!selected?.editDraft || selected.historical || !state.firebase?.idToken || !window.AlphaFirebase?.updateSmpeRecord) return toast("SMPE editing is unavailable. Sign in again or update the desktop backend.", "error");
+  if (!selected?.editDraft || selected.historical || !state.firebase?.idToken || !window.AlphaFirebase?.updateSmpeRecord) return toast("medical form editing is unavailable. Sign in again or update the desktop backend.", "error");
   const input = { expectedRevision: AlphaSmpe.revision(selected.record), expectedSubmittedAt: AlphaSmpe.submittedAt(selected.record), ...JSON.parse(JSON.stringify(selected.editDraft)) };
   const reviewerUid = state.firebase.uid;
   state.smpeSaving = true;
@@ -7573,10 +7574,10 @@ async function submitSmpeEdit(form) {
     delete selected.editError;
     if (state.smpeSelection === selected) state.formDirty = Boolean(selected.reviewRemarks);
     AlphaFirebase.invalidateClinicData(["medicalRecords", "notifications", "auditLogs"]);
-    toast(result.unchanged ? "No form values changed." : "SMPE changes saved. Review the updated version before approval.");
+    toast(result.unchanged ? "No form values changed." : "medical form changes saved. Review the updated version before approval.");
     scheduleRealtimePoll(250);
   } catch (error) {
-    selected.editError = window.AlphaFirebase?.friendlyError(error) || "The SMPE changes could not be saved. Try again.";
+    selected.editError = window.AlphaFirebase?.friendlyError(error) || "The medical form changes could not be saved. Try again.";
     toast(selected.editError, "error");
     if (["SMPE_STALE", "SMPE_COMPLETED"].includes(error.code)) { AlphaFirebase.invalidateClinicData(["medicalRecords"]); scheduleRealtimePoll(250); }
   } finally {
@@ -7590,7 +7591,7 @@ async function submitSmpeEdit(form) {
 async function submitSmpeReview(form) {
   if (state.smpeSaving || !form.reportValidity()) return;
   const selected = state.smpeSelection;
-  if (selected?.editDraft) return toast("Save or cancel the SMPE changes before approving this form.", "error");
+  if (selected?.editDraft) return toast("Save or cancel the medical form changes before approving this form.", "error");
   if (!selected || selected.historical || !state.firebase?.idToken || !window.AlphaFirebase?.approveSmpeRecord) return toast("Sign in to review this form.", "error");
   const input = { expectedRevision: AlphaSmpe.revision(selected.record), expectedSubmittedAt: AlphaSmpe.submittedAt(selected.record), remarks: form.elements.remarks.value.trim() };
   const reviewerUid = state.firebase.uid;
@@ -7609,10 +7610,10 @@ async function submitSmpeReview(form) {
     AlphaFirebase.invalidateClinicData(["medicalRecords", "notifications", "auditLogs"]);
     // Never overwrite another page if the user navigated while the request ran.
     if (state.page === "records" && state.smpeSelection === selected) {
-      state.medicalRecordsView = "history"; state.subview = "list"; state.smpeSelection = null;
+      state.medicalRecordsView = AlphaSmpe.viewFor(AlphaSmpe.formType(result.record), true); state.subview = "list"; state.smpeSelection = null;
       renderAtWorkspaceTop();
     }
-    toast(result.duplicate ? "This form was already reviewed. It is in SMPE History." : "SMPE approved and moved to history. The patient has been notified.");
+    toast(result.duplicate ? "This form was already reviewed. It is in history." : AlphaSmpe.formMeta(result.record).label + " approved and moved to history. The patient has been notified.");
     scheduleRealtimePoll(250);
   } catch (error) {
     const message = window.AlphaFirebase?.friendlyError(error) || error.message || "The review could not be saved.";
@@ -7637,8 +7638,8 @@ async function downloadSelectedSmpePdf(button) {
   const selected = state.smpeSelection;
   const downloadStatus = String(selected?.record?.status || "").toLowerCase();
   const canDownload = ["approved", "reviewed", "completed"].includes(downloadStatus) && Boolean(selected?.record?.reviewedAt);
-  if (!canDownload) return toast("Approve and complete the SMPE review before exporting the PDF.", "error");
-  if (selected?.editDraft || state.smpeSaving) return toast("Save or cancel changes before exporting the saved SMPE form.", "error");
+  if (!canDownload) return toast("Approve and complete the medical form review before exporting the PDF.", "error");
+  if (selected?.editDraft || state.smpeSaving) return toast("Save or cancel changes before exporting the saved medical form form.", "error");
   if (!selected || !window.desktopBridge?.downloadSmpePdf) return toast("PDF export is available in the desktop app.", "error");
   button.disabled = true;
   try {
@@ -7840,7 +7841,7 @@ function patientHomeServiceAppointments(patient) {
 }
 function patientMedicalBackground(patient) {
   const records = patientSubmittedRecords(patient), appointments = patientHomeServiceAppointments(patient), queues = patientQueueVisits(patient);
-  return '<div class="patient-background-list"><div><div><strong>Medical Records</strong><p>' + (records.length ? records.length + ' submitted SMPE form' + (records.length === 1 ? '' : 's') : 'None') +
+  return '<div class="patient-background-list"><div><div><strong>Medical Records</strong><p>' + (records.length ? records.length + ' submitted medical form' + (records.length === 1 ? '' : 's') : 'None') +
     '</p></div>' + (records.length ? '<button class="action-btn patient-record-view" data-detail-filter="medical_record"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button>' : '') + '</div><div><div><strong>Home-service Appointments</strong><p>' +
     (appointments.length ? appointments.length + ' home-service booking' + (appointments.length === 1 ? '' : 's') : 'None') + '</p></div>' + (appointments.length ? '<button class="action-btn patient-record-view" data-detail-filter="home_service"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button>' : '') + '</div><div><div><strong>Queue Visits</strong><p>' +
     (queues.length ? queues.length + ' recorded queue visit' + (queues.length === 1 ? '' : 's') : 'None') + '</p></div>' + (queues.length ? '<button class="action-btn patient-record-view" data-detail-filter="queue_visits"><i class="fa-solid fa-eye" aria-hidden="true"></i> View</button>' : '') + '</div></div>';
@@ -9554,11 +9555,11 @@ function systemLogActionLabel(action = "") {
     patient_pin_reset: "Account PIN Reset",
     patient_password_changed: "Password Changed",
     patient_password_reset: "Password Reset",
-    patient_medical_record_submitted: "SMPE Submitted",
-    patient_medical_record_updated: "SMPE Updated",
-    smpe_submitted: "SMPE Submitted",
-    smpe_updated: "SMPE Updated",
-    smpe_approved: "SMPE Approved",
+    patient_medical_record_submitted: "Medical Form Submitted",
+    patient_medical_record_updated: "Medical Form Updated",
+    smpe_submitted: "Medical Form Submitted",
+    smpe_updated: "Medical Form Updated",
+    smpe_approved: "Medical Form Approved",
     medical_record_created: "Medical Record Created",
     staff_profile_updated: "Staff Profile Updated",
     service_started: "Service Started",
@@ -9861,7 +9862,7 @@ function renderSystemLogs() {
     ["registration", "Patient Registration"],
     ["authentication", "Authentication / PIN Checks"],
     ["security", "Security Changes"],
-    ["medical_records", "SMPE / Medical Records"],
+    ["medical_records", "SMAPE / MAPE / Medical Records"],
     ["login", "Login"],
     ["logout", "Logout"],
     ["appointment_created", "Appointment Created"],
@@ -10569,7 +10570,7 @@ document.addEventListener("click", (e) => {
   if (t.dataset.smpeOpen) return openSmpeForm(t.dataset.smpeOpen, t.dataset.smpeVersion || "");
   if (t.matches("[data-smpe-back]")) {
     if (state.smpeSaving) return toast("Please wait for the review to finish saving.");
-    if (state.smpeSelection?.editDraft) return toast("Save or cancel your SMPE edits before returning to Medical Records.");
+    if (state.smpeSelection?.editDraft) return toast("Save or cancel your medical form edits before returning to Medical Records.");
     state.subview = "list"; state.smpeSelection = null;
     return renderAtWorkspaceTop();
   }
