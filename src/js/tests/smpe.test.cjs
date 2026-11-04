@@ -46,11 +46,12 @@ test("notices use canonical keys and version IDs, never include patient answers"
   assert.ok(!JSON.stringify(notices).includes("private detail"));
   assert.equal(smpe.submissionNotices([record({ revision: 3 })], [])[0].id, "smpe-canonical-r3");
 });
-test("PDF HTML escapes patient data, includes full metadata, answers and review details", () => {
-  const html = smpe.buildPdfHtml({ record: record({ reviewerName: "Test Reviewer", reviewedAt: "2026-10-13T04:00:00Z", staffRemarks: "Review notes" }), patient: { id: "PAT-1" } });
-  for (const expected of ["SMPE-TEST", "PAT-1", "Revision:", "Measured at home", "Review notes", "Test Reviewer", "Philippine time", "Confidential patient record"]) assert.ok(html.includes(expected), expected);
-  assert.ok(!html.includes("<script>")); assert.ok(!html.includes("https://")); assert.doesNotMatch(html, /class="smpe-question">26\./);
+test("PDF contains only the filled form, escaping patient answers without metadata or extra comments",()=>{
+ const html=filledPdf({record:record({reviewerName:"Do not export reviewer",reviewedAt:"2026-10-13T04:00:00Z",staffRemarks:"Do not export review notes"}),patient:{id:"PAT-PRIVATE"}});
+ assert.match(html,/Measured at home/);assert.match(html,/&lt;script&gt;private detail/);
+ assert.doesNotMatch(html,/<script>|https?:|SMPE-TEST|PAT-PRIVATE|Revision:|Do not export|Confidential|Page [0-9]|See notes|Notes &amp; Continuation/);
 });
+
 test("PDF requests reject oversized, object-valued, non-SMAPE records; filename stays inside a simple basename", () => {
   assert.throws(() => pdf.validatePayload({ record: { id: "other" } }));
   assert.throws(() => pdf.validatePayload({ record: record({ personalBackground: { firstName: { arbitrary: true } } }) }));
@@ -96,40 +97,28 @@ test("clinic correction provenance stays on saved snapshots and notices never im
   assert.equal(notice.type, "smpe_updated"); assert.equal(notice.source, "desktop");
   assert.equal(notice.createdAt, edited.lastEditedAt);
   assert.doesNotMatch(JSON.stringify(notice), /submitted an SMAPE|private detail|Checked a fictional/);
-  const html = smpe.buildPdfHtml({ record: edited });
-  assert.match(html, /Fictional Staff/); assert.match(html, /Original versions are retained/);
+  const html = filledPdf({ record: edited });
+  assert.doesNotMatch(html, /Fictional Staff|Original versions are retained|Checked a fictional/);
 });
 
-test("PDF starts with the original mobile form and puts only overflowing answers on continuation pages", () => {
-  const long = 'TEST ONLY - Full answer '.repeat(30) + 'END OF FULL ANSWER';
-  const html = smpe.buildPdfHtml({ record: record({ personalBackground: { firstName: long }, physicalAssessment: { remarks: long } }), templateDataUrl: 'data:image/jpeg;base64,/9j/2Q==' });
-  assert.ok(html.indexOf('class="smpe-cover"') < html.indexOf('class="smpe-continuation"'));
-  assert.match(html, /@page\{size:A4/); assert.match(html, /break-before:page/);
-  assert.match(html, /src="data:image\/jpeg;base64,\/9j\/2Q=="/);
-  assert.match(html, /data-form-field="firstName"[^>]*>See details<\/div>/);
-  assert.ok(html.includes(long), 'The complete answer is not shortened on the continuation page');
-  assert.match(html, /data-form-field="remarks" style="left:73\.8562%/); assert.match(html, /unmarked Yes\/No box means no answer/);
+test("long names and remarks expand the matching original form rows without continuation pages",()=>{
+ const long='TEST ONLY - Full answer '.repeat(30)+'END OF FULL ANSWER';
+ const html=filledPdf({record:record({personalBackground:{firstName:long},physicalAssessment:{remarks:long}})});
+ assert.ok(html.includes(long));assert.match(html,/class="extension"/);assert.match(html,/END OF FULL ANSWER/);
+ assert.doesNotMatch(html,/See details|See notes|continuation|Confidential|break-before:page/);
 });
 
-test("ordinary SMAPE PDF contains just the filled form without a duplicate report or forced extra page", () => {
-  const html = smpe.buildPdfHtml({ record: record({ medicalHistoryDetails: {}, physicalAssessment: { height: '158', remarks: 'No concerns' },
-    status: 'Approved', reviewerName: 'Fictional Reviewer', reviewedAt: '2026-10-20T01:00:00Z', staffRemarks: 'Reviewed.' }), patient: { id: 'PAT-TEST' } });
-  assert.equal((html.match(/class="smpe-paper"/g) || []).length, 1);
-  assert.doesNotMatch(html, /class="smpe-continuation"|SMAPE Record Details|smpe-history-table|smpe-fields|smpe-cover-meta|break-after:page/);
-  assert.match(html, /data-form-field="remarks"[^>]*>No concerns<\/div>/);
-  assert.match(html, /Fictional Reviewer/); assert.match(html, /Reviewed\./);
-  assert.ok(html.indexOf('class="smpe-paper"') < html.indexOf('class="smpe-pdf-meta"'), 'The clinic header and filled form come first');
+test("ordinary SMAPE exports just its supplied image and filled answers",()=>{
+ const html=filledPdf({record:record({medicalHistoryDetails:{},physicalAssessment:{height:'158',remarks:'No concerns'},status:'Approved',reviewerName:'Private Reviewer',reviewedAt:'2026-10-20T01:00:00Z',staffRemarks:'Private review'})});
+ assert.equal((html.match(/<main /g)||[]).length,1);assert.match(html,/No concerns/);assert.match(html,/data-form-field="height"/);
+ assert.doesNotMatch(html,/Private Reviewer|Private review|smpe-pdf-meta|smpe-continuation|See notes|break-after:page/);
 });
 
-test("continuations preserve all history notes, long measurements and metadata without exporting unsaved controls", () => {
-  const full = 'TEST ONLY - Full value '.repeat(35) + 'END-OF-VALUE';
-  const html = smpe.buildPdfHtml({ record: record({ medicalRecordId: full, reviewerName: full, staffRemarks: full,
-    physicalAssessment: { bloodPressure: full, remarks: full }, medicalHistory: { tuberculosis: 'no', otherMedicalCondition: 'yes' },
-    medicalHistoryDetails: { tuberculosis: 'Important saved note', otherMedicalCondition: 'Earlier form detail' } }) });
-  assert.match(html, /class="smpe-continuation"/); assert.match(html, /No - Important saved note/);
-  assert.match(html, /Earlier form detail/); assert.ok(html.includes(full));
-  assert.match(html, /data-form-field="bloodPressure"[^>]*>See details<\/div>/);
-  assert.doesNotMatch(html, /<input|<textarea|<button/);
+test("history details and long measurements stay on their form without metadata or editable controls",()=>{
+ const full='TEST ONLY - Full value '.repeat(35)+'END-OF-VALUE';
+ const html=filledPdf({record:record({medicalRecordId:'PRIVATE-ID',reviewerName:'PRIVATE-REVIEWER',staffRemarks:'PRIVATE-REMARK',physicalAssessment:{bloodPressure:full,remarks:full},medicalHistory:{tuberculosis:'no',otherMedicalCondition:'yes'},medicalHistoryDetails:{tuberculosis:'Important saved note',otherMedicalCondition:'Earlier form detail'}})});
+ for(const text of [full,'Important saved note','Earlier form detail'])assert.ok(html.includes(text));
+ assert.doesNotMatch(html,/PRIVATE-|<input|<textarea|<button|See notes|class="notes"/);
 });
 
 test("form uses all 25 matching Yes/No marks, no invented answers and correct mobile positions", () => {
@@ -145,7 +134,7 @@ test("form uses all 25 matching Yes/No marks, no invented answers and correct mo
 
 test("SMAPE and MAPE retain the genuine image heading without painting an old mask over it", () => {
   for (const examinationType of ["smape","mape"]) {
-    const current=record({examinationType}),screen=smpe.recordFormHtml(current),pdf=smpe.buildPdfHtml({record:current});
+    const current=record({examinationType}),screen=smpe.recordFormHtml(current),pdf=filledPdf({record:current});
     assert.ok(screen.includes('./assets/'+examinationType.toUpperCase()+'.jpg'));
     for(const html of [screen,pdf])assert.doesNotMatch(html,/class="smpe-paper-vitals-title"/);
   }
@@ -209,7 +198,9 @@ test("screen form uses a centered compact natural-height layout without a nested
   assert.match(css, /\.smpe-document \.smpe-paper \.smpe-paper-entry\s*\{\s*font-size:\s*1\.5782cqw/);
   assert.match(css, /\.smpe-document \.smpe-paper \.smpe-paper-vitals-title\s*\{\s*font-size:\s*2\.05cqw/);
   assert.doesNotMatch(css, /\.smpe-paper-scroll/);
-  const pdfHtml = smpe.buildPdfHtml({ record: record() });
-  assert.match(pdfHtml, /\.smpe-paper\{[^}]*width:190mm;height:/);
+  const pdfHtml = filledPdf({ record: record() });
+  assert.match(pdfHtml, /@page\{size:595\.27559pt/);
   assert.doesNotMatch(pdfHtml, /cqw|smpe-paper-frame/);
 });
+
+function filledPdf(input){ return smpe.buildPdfHtml({templateDataUrl:"data:image/jpeg;base64,/9j/2Q==",...input}); }

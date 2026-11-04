@@ -54,7 +54,7 @@ test("Medical Records default entry renders every patient, even when no previous
   assert.match(html, /patient-records-scroll/);
   assert.doesNotMatch(html, /smpe-tabs|data-medical-records-view/);
   assert.deepEqual(Array.from(context.medicalRecordsViewOptions(), option => option[2]), ["Patient Records", "SMAPE Approval", "MAPE Approval"]);
-  for (const [view, heading] of [["patients", "Patient Records"], ["approval", "SMAPE Approval"], ["history", "SMAPE Approval"], ["mape","MAPE Approval"], ["mape_history","MAPE Approval"]]) {
+  for (const [view, heading] of [["patients", "Patient Records"], ["approval", "SMAPE Approval"], ["history", "SMAPE History"], ["mape","MAPE Approval"], ["mape_history","MAPE History"]]) {
     context.state.medicalRecordsView = view;
     assert.equal(context.workspacePageMeta()[0], heading);
   }

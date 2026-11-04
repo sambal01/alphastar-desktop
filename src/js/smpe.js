@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./examination-forms"));
-  else root.AlphaSmpe = factory(root.AlphaExaminationForms);
-})(typeof window !== "undefined" ? window : globalThis, function (forms) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./examination-forms"), require("./examination-export"));
+  else root.AlphaSmpe = factory(root.AlphaExaminationForms, root.AlphaExaminationExport);
+})(typeof window !== "undefined" ? window : globalThis, function (forms, exporter) {
   "use strict";
   const personalFields = [
     ["lastName", "Last Name"], ["firstName", "First Name"], ["middleName", "Middle Name"], ["sex", "Sex"],
@@ -39,6 +39,7 @@
   const editFields = { physicalAssessment: physicalFields };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const text = value => String(value ?? "").trim() || "Not provided";
+  const displayReference = value => String(value ?? "").replace(/^SMPE-/i, "SMAPE-");
   const revision = record => Number.isSafeInteger(record?.revision) && record.revision > 0 ? record.revision : 1;
   const submittedAt = record => String(record?.submittedAt || record?.recordedAt || record?.createdAt || "");
   const completed = record => ["approved", "reviewed", "completed", "rejected"].includes(String(record?.status || "").toLowerCase());
@@ -66,6 +67,7 @@
     for (const key of ["personalBackground", "medicalHistory", "medicalHistoryDetails", "physicalAssessment"]) {
       copy[key] = JSON.parse(JSON.stringify(record[key] || {}));
     }
+    if (copy.medicalRecordId) copy.medicalRecordId = displayReference(copy.medicalRecordId);
     return copy;
   }
   function collect(records = [], patients = []) {
@@ -82,7 +84,7 @@
       for (const old of [...array(record.revisionHistory), ...(completed(record) ? [record] : []), ...array(record.reviewHistory)]) {
         if (!completed(old)) continue;
         const snapshot = { ...formSnapshot(old), userId: record.userId, id: key, patientSubmitted: true, recordType: "patient_medical_record",
-          source: record.source || "mobile", examinationType: old.examinationType || formType(record), medicalRecordId: old.medicalRecordId || record.medicalRecordId, recordKey: key };
+          source: record.source || "mobile", examinationType: old.examinationType || formType(record), medicalRecordId: displayReference(old.medicalRecordId || record.medicalRecordId), recordKey: key };
         versions.set(versionRef(snapshot), snapshot);
       }
       for (const [ref, snapshot] of versions) history.push({ ...base, record: snapshot, patientName: name(snapshot, patient), ref });
@@ -204,48 +206,8 @@
       '<div class="smpe-inline-edit-notes"><div class="smpe-edit-reason"><label for="smpe-physicalAssessment-remarks">Assessment remarks</label><textarea id="smpe-physicalAssessment-remarks" name="physicalAssessment.remarks" data-smpe-section="physicalAssessment" data-smpe-field="remarks" maxlength="120" rows="2">' + escape(draft.physicalAssessment?.remarks || '') + '</textarea></div>' +
       '<div class="smpe-edit-reason"><label for="smpeEditReason">Reason for update <span class="muted">(optional)</span></label><textarea id="smpeEditReason" name="reason" maxlength="500" rows="2">' + escape(draft.reason || '') + '</textarea></div></div>' : '');
   }
-  function buildPdfHtml({ record, patient = {}, templateDataUrl }) {
-    // The download is the filled form, not a second report of every answer.
-    // Only actual notes or values too large for a cell receive continuation pages.
-    const notes = [];
-    formHtml(record, templateDataUrl, { overflow: notes, remarksText: '' });
-    for (const [key, label] of historyFields) {
-      const detail = String(record.medicalHistoryDetails?.[key] || '').trim();
-      if (detail) notes.push([label, historyAnswer(record.medicalHistory?.[key]) + ' - ' + detail]);
-    }
-    if (record.medicalHistory?.otherMedicalCondition === 'yes' || record.medicalHistoryDetails?.otherMedicalCondition) notes.push(['Additional information from an earlier form', historyAnswer(record.medicalHistory?.otherMedicalCondition) + ' - ' + text(record.medicalHistoryDetails?.otherMedicalCondition)]);
-    const compact = (label, value, limit = 24) => {
-      const raw = String(value ?? '').trim();
-      if (!raw) return 'Not provided';
-      if (raw.length > limit || /[\r\n\t]/.test(raw)) { notes.push([label, raw]); return 'See notes'; }
-      return raw;
-    };
-    const recordId = compact('Record ID', record.medicalRecordId || record.recordKey || record.id);
-    const patientId = compact('Patient ID', patient.patientNo || patient.id, 20);
-    const status = compact('Status', record.status || 'Pending Review', 18);
-    const hasReview = Boolean(record.reviewedAt || record.reviewerName || record.staffRemarks);
-    const reviewer = hasReview ? compact('Reviewed by', record.reviewerName) : '';
-    const reviewRemarks = record.staffRemarks ? compact('Review remarks', record.staffRemarks, 50) : '';
-    const editor = record.lastEditedBy ? compact('Clinic correction saved by', record.lastEditorName || 'Clinic staff') : '';
-    const assessmentRemarks = String(record.physicalAssessment?.remarks || '').trim();
-    if (assessmentRemarks && (notes.length || !formTextFits(assessmentRemarks, formMeta(record).remarks[2]))) notes.push(['Assessment remarks', assessmentRemarks]);
-    const remarksText = notes.length ? 'See notes' : assessmentRemarks;
-    const paper = formHtml(record, templateDataUrl, { remarksText });
-    const metadata = '<div class="smpe-pdf-meta"><p><strong>Record ID:</strong> ' + escape(recordId) + ' | <strong>Revision:</strong> ' + revision(record) + ' | <strong>Status:</strong> ' + escape(status) +
-      '</p><p><strong>Patient ID:</strong> ' + escape(patientId) + ' | <strong>Submitted:</strong> ' + escape(date(submittedAt(record))) + ' (Philippine time)</p>' +
-      (hasReview ? '<p><strong>Reviewed by:</strong> ' + escape(reviewer) + ' | <strong>Reviewed:</strong> ' + escape(date(record.reviewedAt)) + '</p>' : '') +
-      (reviewRemarks ? '<p><strong>Review remarks:</strong> ' + escape(reviewRemarks) + '</p>' : '') +
-      (editor ? '<p><strong>Clinic correction saved by:</strong> ' + escape(editor) + ' | ' + escape(date(record.lastEditedAt)) + '</p>' : '') + '</div>';
-    const continuation = notes.length ? '<section class="smpe-continuation"><header><div class="brand">ALPHASTAR</div><h1>' + formMeta(record).label + ' Notes &amp; Continuation</h1><p>Record: ' + escape(recordId) + ' | Revision: ' + revision(record) + ' | Patient: ' + escape(patientId) + '</p></header><dl>' +
-      notes.map(([label, value]) => '<div class="smpe-pdf-note"><dt>' + escape(label) + '</dt><dd>' + escape(value) + '</dd></div>').join('') + '</dl></section>' : '';
-    return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><title>Alphastar ' + formMeta(record).label + '</title><style>' +
-      '@page{size:A4;margin:10mm 10mm 14mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:10pt;color:#153f37;margin:0;line-height:1.4}' + formStyles +
-      '.smpe-paper{break-inside:avoid;width:182mm;height:243.61830mm}.smpe-pdf-meta{margin-top:2mm;font-size:7.5pt;line-height:1.15}.smpe-pdf-meta p{margin:0;overflow-wrap:anywhere}' +
-      '.smpe-pdf-disclaimer{margin:1mm 0 0;color:#48615b;font-size:7pt;line-height:1.2}.smpe-continuation{break-before:page}.smpe-continuation header{margin-bottom:16px;border-bottom:1px solid #baded6;padding-bottom:10px}' +
-      '.brand{color:#087f76;font-size:18pt;font-weight:700}h1{margin:4px 0;font-size:15pt}.smpe-continuation header p{margin:6px 0 0;font-size:9pt;overflow-wrap:anywhere}.smpe-continuation dl{margin:0}.smpe-pdf-note{break-inside:avoid;border-bottom:1px solid #d7e7e2;padding:10px 0}' +
-      '.smpe-pdf-note dt{font-size:10pt;font-weight:700;break-after:avoid}.smpe-pdf-note dd{margin:5px 0 0;font-size:10pt;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body>' +
-      '<main class="smpe-cover">' + paper + metadata + '<p class="smpe-pdf-disclaimer">Confidential patient record. An unmarked Yes/No box means no answer was provided. Approval records clinic review; it is not a signed medical clearance.' +
-      (record.lastEditedBy ? ' Original versions are retained in record history.' : '') + '</p></main>' + continuation + '</body></html>';
+  function buildPdfHtml({ record, templateDataUrl }) {
+    return exporter.buildHtml(record, templateDataUrl, historyFields);
   }
-  return { formType, formMeta, viewType, historyView, viewFor, dateFilterKey, personalFieldsFor, personalFields, historyFields, physicalFields, guardianFields, editFields, editDraft, editorHtml, escape, text, revision, submittedAt, completed, isSmpe, versionRef, name, date, historyAnswer, formSnapshot, collect, submissionNotices, sectionsHtml, formStyles, formHtml, recordFormHtml, buildPdfHtml };
+  return { displayReference, formType, formMeta, viewType, historyView, viewFor, dateFilterKey, personalFieldsFor, personalFields, historyFields, physicalFields, guardianFields, editFields, editDraft, editorHtml, escape, text, revision, submittedAt, completed, isSmpe, versionRef, name, date, historyAnswer, formSnapshot, collect, submissionNotices, sectionsHtml, formStyles, formHtml, recordFormHtml, buildPdfHtml };
 });

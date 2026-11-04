@@ -26,7 +26,7 @@ function validatePayload(input) {
   return { record, patient: input.patient || {} };
 }
 function filename(input) {
-  const id = String(input.record.medicalRecordId || input.record.recordKey || input.record.id || "SMAPE").replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
+  const id = smpe.displayReference(input.record.medicalRecordId || input.record.recordKey || input.record.id || "SMAPE").replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
   return id + "-revision-" + smpe.revision(input.record) + ".pdf";
 }
 async function createSmpePdf(BrowserWindow, payload) {
@@ -46,9 +46,7 @@ async function createSmpePdf(BrowserWindow, payload) {
   try {
     await pdfWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(smpe.buildPdfHtml({ ...input, templateDataUrl })));
     return await pdfWindow.webContents.printToPDF({
-      pageSize: "A4", preferCSSPageSize: true, printBackground: true, displayHeaderFooter: true,
-      headerTemplate: "<span></span>",
-      footerTemplate: '<div style="font:9px Arial;color:#53716b;width:100%;padding:0 14mm;display:flex;justify-content:space-between"><span>Alphastar - Confidential ' + smpe.formMeta(input.record).label + '</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
+      pageSize: "A4", preferCSSPageSize: true, printBackground: true, displayHeaderFooter: false,
       generateTaggedPDF: true,
     });
   } finally { if (!pdfWindow.isDestroyed()) pdfWindow.destroy(); }

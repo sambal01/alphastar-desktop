@@ -11,7 +11,7 @@ test("approvals and their nested history retain separate datasets, form headings
  assert.deepEqual(Array.from(c.medicalRecordsViewOptions(),v=>v[2]),["Patient Records","SMAPE Approval","MAPE Approval"]);
  for(const [view,expected]of [["approval","student"],["mape","general"],["mape_history","old-general"]]){
   c.state.medicalRecordsView=view;assert.deepEqual(Array.from(c.filteredSmpeDirectory(),v=>v.key),[expected]);
-  const html=c.renderSmpeDirectory();assert.ok(html.includes('role="tablist"'));assert.ok(html.includes(smpe.viewType(view).toUpperCase()+" History"));
+  const html=c.renderSmpeDirectory();assert.equal((html.match(/data-medical-records-view=/g)||[]).length,1);assert.ok(html.includes(smpe.viewType(view).toUpperCase()+(smpe.historyView(view)?" Approval":" History")));
  }
  assert.notEqual(smpe.dateFilterKey("approval"),smpe.dateFilterKey("mape"));assert.notEqual(smpe.dateFilterKey("history"),smpe.dateFilterKey("mape_history"));
  c.state.role="doctor";assert.deepEqual(Array.from(c.medicalRecordsViewOptions(),v=>v[0]),["patients"]);

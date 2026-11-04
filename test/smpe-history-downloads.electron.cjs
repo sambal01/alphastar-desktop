@@ -41,7 +41,7 @@ app.whenReady().then(async()=>{
           input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
           check(input===date()&&input.isConnected&&document.activeElement===input,role+' '+view+' keeps the native date field and focus while typing the year');
         }
-        const expected=view==='history'?'SMPE-DONE-ONE':'SMPE-PENDING-ONE';
+        const expected=view==='history'?'SMAPE-DONE-ONE':'SMAPE-PENDING-ONE';
         check(document.querySelectorAll('.smpe-directory tbody tr').length===1&&document.querySelector('.smpe-directory tbody').textContent.includes(expected),role+' '+view+' filters the selected Philippine calendar date');
         input.value='';input.setCustomValidity('Incomplete date');input.dispatchEvent(new Event('change',{bubbles:true}));
         check(state[view==='history'?'smpeHistoryDateFilter':'smpeApprovalDateFilter']==='2026-10-22',role+' '+view+' does not turn an incomplete date into All dates');
@@ -55,13 +55,13 @@ app.whenReady().then(async()=>{
       state.smpeApprovalDateFilter='';state.smpeHistoryDateFilter='';
       Object.assign(state,{role:'staff',medicalRecordsView:'approval',subview:'list',search:''});render();
       date().value='2026-10-22';date().dispatchEvent(new Event('change',{bubbles:true}));
-      check(document.querySelectorAll('.smpe-directory tbody tr').length===1&&document.querySelector('tbody').textContent.includes('SMPE-PENDING-ONE'),'Approval date chooses the correct Manila submission');
+      check(document.querySelectorAll('.smpe-directory tbody tr').length===1&&document.querySelector('tbody').textContent.includes('SMAPE-PENDING-ONE'),'Approval date chooses the correct Manila submission');
       state.medicalRecordsView='history';render();check(date().value===''&&document.querySelectorAll('.smpe-directory tbody tr').length===2,'History has its own independent date');
       date().value='2026-10-22';date().dispatchEvent(new Event('change',{bubbles:true}));
-      check(document.querySelectorAll('.smpe-directory tbody tr').length===1&&document.querySelector('tbody').textContent.includes('SMPE-DONE-ONE'),'History date uses completed review, not submitted date');
+      check(document.querySelectorAll('.smpe-directory tbody tr').length===1&&document.querySelector('tbody').textContent.includes('SMAPE-DONE-ONE'),'History date uses completed review, not submitted date');
       document.querySelector('[data-smpe-history-export="xlsx"]').click();await new Promise(resolve=>setTimeout(resolve,30));
       document.querySelector('[data-smpe-history-export="pdf"]').click();await new Promise(resolve=>setTimeout(resolve,30));
-      check(window.__smpeDownloads.length===2&&window.__smpeDownloads.every(p=>p.rows.length===1&&p.rows[0].recordId==='SMPE-DONE-ONE'),'Both download buttons send exactly the filtered history list');
+      check(window.__smpeDownloads.length===2&&window.__smpeDownloads.every(p=>p.rows.length===1&&p.rows[0].recordId==='SMAPE-DONE-ONE'),'Both download buttons send exactly the filtered history list');
       check(!document.querySelector('[data-smpe-history-export]').disabled,'Cancel restores export controls');
       const p=smpeHistoryExportPayload('xlsx');state.firebase=null;clearTimeout(formDraftSaveTimer);stopRealtimeSync();return p;
     }).toString()+')()');

@@ -10,7 +10,7 @@ function fixture(dialogResult = { canceled: true }) {
   registerSmpePdf({ ipcMain: { removeHandler: () => {}, handle: (_, callback) => { handler = callback; } },
     BrowserWindow: class { constructor() { throw new Error("No PDF should be rendered after cancellation."); } },
     dialog: { showSaveDialog: async (_, options) => {
-      calls++; assert.equal(options.defaultPath, "SMPE-TEST-revision-1.pdf");
+      calls++; assert.equal(options.defaultPath, "SMAPE-TEST-revision-1.pdf");
       assert.deepEqual(options.filters, [{ name: "PDF document", extensions: ["pdf"] }]);
       return typeof dialogResult === "function" ? dialogResult() : dialogResult;
     } } }, { webContents });
@@ -64,7 +64,7 @@ test("native PDF embeds the bundled form offline and keeps fixed A4 output and s
   assert.equal(bytes.toString(), '%PDF-test'); assert.equal(destroyed, true);
   assert.match(html, /src="data:image\/jpeg;base64,\/9j\//);
   assert.doesNotMatch(html, /src="(?:file:|https?:|\.\/)/);
-  assert.match(html, /smpe-cover/); assert.doesNotMatch(html, /SMPE Record Details|class="smpe-continuation"/);
+  assert.match(html, /aria-label="SMAPE form"/);assert.equal(options.displayHeaderFooter,false);assert.equal(options.footerTemplate,undefined); assert.doesNotMatch(html, /SMPE Record Details|class="smpe-continuation"/);
   assert.equal(options.pageSize, 'A4'); assert.equal(options.preferCSSPageSize, true);
   requestFilter({ url: 'https://example.test/' }, result => assert.equal(result.cancel, true));
   requestFilter({ url: 'file:///private' }, result => assert.equal(result.cancel, true));

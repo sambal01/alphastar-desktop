@@ -93,7 +93,7 @@
   function listMarkup() {
     const query = searches[previous ? "history" : "current"].trim().toLocaleLowerCase();
     const visible = conversations.filter(row => previous ? row.provider !== "alphastar" || row.status === "ended" : row.provider === "alphastar" && ["waiting", "connected"].includes(row.status)).filter(row => !query || [row.visitorName, row.visitorEmail, row.source].join(" ").toLocaleLowerCase().includes(query));
-    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : "Website")} · ${esc(row.status === "waiting" ? "Waiting" : row.status === "connected" ? "Connected" : "Ended")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="empty">${inboxLoading ? "Connecting…" : query ? "No matching chats" : previous ? "No chats in history" : "No current chats"}</div>`;
+    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : "Website")} · ${esc(row.status === "waiting" ? "Waiting" : row.status === "connected" ? "Connected" : "Ended")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="human-chat-empty-state" role="status" ${previous && !inboxLoading && !query ? "hidden" : ""}>${inboxLoading ? "Connecting…" : query ? "No matching chats" : previous ? "No chats in history" : "No current chats"}</div>`;
     return list + (olderCursor ? `<button class="btn btn-secondary" data-human-older ${olderLoading ? "disabled" : ""}>${olderLoading ? "Loading…" : "Older chats"}</button>` : "");
   }
 
@@ -136,7 +136,7 @@
   }
 
   function detailMarkup(chat) {
-    if (!chat) return '<div class="empty">Select a conversation</div>';
+    if (!chat) return '<div class="human-chat-empty-state" role="status">Select a conversation</div>';
     return `<header>${headerMarkup(chat)}</header><div class="human-chat-messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Saved messages">${messagesMarkup(chat)}</div><div class="human-chat-typing" role="status" aria-live="polite">${typingMarkup(chat)}</div><div class="human-chat-reply" data-mode="${esc(composerMode(chat))}">${composerMarkup(chat)}</div>`;
   }
   const composerMode = chat => `${chat.data.provider}:${chat.data.status}:${Boolean(chat.data.canReply)}:${Boolean(chat.data.canConnect)}`;
