@@ -99,7 +99,9 @@
 
   function headerMarkup(chat) {
     const readonly = chat.data.provider !== "alphastar" || chat.data.status === "ended", feedback = chat.data.feedback;
-    return `<div class="human-chat-person">${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div><h2>${esc(firstName(chat.data.visitorName))}</h2><p>${esc(chat.data.visitorEmail || "Email not provided")}</p><small>${readonly ? "Chats history · read-only" : chat.data.status === "connected" ? "Connected · " + esc(firstName(chat.data.connectedName || "Support assistant")) : "Waiting for support"}</small></div></div><div class="human-chat-header-actions">${endMarkup(chat)}</div>${feedback ? `<div class="human-chat-feedback"><strong>${feedback.rating === "up" ? "👍 Helpful" : "👎 Not helpful"}</strong>${feedback.comment ? `<p>${esc(feedback.comment)}</p>` : ""}</div>` : ""}`;
+    const hasFeedback = feedback && (["up", "down"].includes(feedback.rating) || typeof feedback.comment === "string" && feedback.comment.trim());
+    const feedbackLabel = feedback?.rating === "up" ? "👍 Helpful" : feedback?.rating === "down" ? "👎 Not helpful" : "Patient feedback";
+    return `<div class="human-chat-person">${avatar("initials", chat.data.visitorInitials || initials(chat.data.visitorName))}<div><h2>${esc(firstName(chat.data.visitorName))}</h2><p>${esc(chat.data.visitorEmail || "Email not provided")}</p><small>${readonly ? "Chats history · read-only" : chat.data.status === "connected" ? "Connected · " + esc(firstName(chat.data.connectedName || "Support assistant")) : "Waiting for support"}</small></div></div><div class="human-chat-header-actions">${endMarkup(chat)}</div>${hasFeedback ? `<div class="human-chat-feedback"><strong>${feedbackLabel}</strong>${feedback.comment ? `<p>${esc(feedback.comment)}</p>` : ""}</div>` : ""}`;
   }
 
   function messagesMarkup(chat) {
