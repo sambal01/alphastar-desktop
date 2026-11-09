@@ -18,7 +18,7 @@ function appFunction(name) {
 function renderer() {
   const context = vm.createContext({
     AlphaSmpe: smpe,
-    activeProfile: () => ({ accountType: 'Staff' }),
+    activeProfile: () => ({ accountType: "Staff" }),
     state: { page: "records", role: "staff", search: "", subview: "list", medicalRecordsView: "patients" },
     data: { medicalRecords: [], patients: [
       { id: "PAT-TEST-001", userId: "synthetic-one", name: "Synthetic Patient One", last: "", age: "18", sex: "Female", contact: "" },
@@ -28,7 +28,7 @@ function renderer() {
     esc: smpe.escape, initials: () => "SP", statusBadge: () => "", infoRow: (label, value) => label + ": " + value, cap: value => value,
   });
   vm.runInContext(formatter, context);
-  for (const name of ['clinicAccountTypeLabel', 'desktopWorkspaceRole']) vm.runInContext(appFunction(name), context);
+  for (const name of ["clinicAccountTypeLabel", "desktopWorkspaceRole"]) vm.runInContext(appFunction(name), context);
   for (const name of ["smpeData", "medicalRecordsViewOptions", "workspacePageMeta", "renderRecords", "filteredPatientRecords", "renderPatientRecordsDirectory", "renderPatientDetail", "patientDetailTab", "isHomeServiceAppointment", "patientSubmittedRecords", "patientHomeServiceAppointments", "patientMedicalBackground", "patientQueueVisits", "renderPatientQueueVisits", "queueDetailData", "renderPatientHomeServices", "renderPatientSmpeCards", "renderPatientForm", "filteredPatientAccounts", "renderPatients"]) {
     vm.runInContext(appFunction(name), context);
   }

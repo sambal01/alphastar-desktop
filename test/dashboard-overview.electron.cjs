@@ -149,10 +149,14 @@ app.whenReady().then(async () => {
       const result = await evaluate(async ({ role, selector, theme }) => {
         window.__openOverviewDashboard(role); document.documentElement.dataset.theme = theme;
         await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const welcome = document.querySelector('.welcome-copy');
+        const welcomeOrganized = welcome.children.length === 3 && welcome.children[0].matches('.portal-kicker') && welcome.children[1].matches('h2') && welcome.children[2].matches('.portal-pills') && !welcome.querySelector('p');
+        const welcomeFits = [...document.querySelectorAll('.welcome-copy, .portal-pills, .portal-pills span, .welcome-brand')].every(element => element.scrollWidth <= element.clientWidth + 1);
         const section = document.querySelector(selector); section.style.scrollMarginTop = "86px"; section.scrollIntoView({ block: "start", behavior: "instant" });
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const cards = [...section.querySelectorAll(".dashboard-overview-card")], box = section.getBoundingClientRect();
         return {
+          welcomeOrganized, welcomeFits,
           noOuterOverflow: document.documentElement.scrollWidth <= innerWidth,
           cardsFit: cards.every(card => { const rect = card.getBoundingClientRect(); return rect.width > 0 && rect.left >= box.left && rect.right <= box.right && card.scrollWidth <= card.clientWidth + 1; }),
           equalSizes: cards.every(card => Math.abs(card.getBoundingClientRect().height - cards[0].getBoundingClientRect().height) < 1),
@@ -163,8 +167,70 @@ app.whenReady().then(async () => {
       }, { role, selector, theme });
       for (const [key, okay] of Object.entries(result)) assert.equal(okay, true, name + " " + key + " " + width + " " + theme);
       if (theme === "light") fs.writeFileSync(path.join(output, name + "-" + width + ".png"), (await win.webContents.capturePage()).toPNG());
+      if (theme === "light" && [1280, 390].includes(width) && ["performance", "staff-today"].includes(name)) {
+        await evaluate(async () => { resetWorkspaceScroll(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+        fs.writeFileSync(path.join(output, role + "-welcome-" + width + ".png"), (await win.webContents.capturePage()).toPNG());
+      }
     }
+    for (const width of [1280, 1024, 650, 390]) for (const theme of ["light", "dark"]) {
+      win.setContentSize(width, 940);
+      const doctor = await evaluate(async theme => {
+        state.role = "staff"; state.page = "dashboard"; state.subview = "list"; state.formDirty = false; state.firebase = null;
+        Object.assign(data.profile, { name: "Synthetic Doctor", accountType: "Doctor", accountRole: "staff", accountId: "DOC-TEST" });
+        document.documentElement.dataset.theme = theme; render();
+        resetWorkspaceScroll();
+        await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const charts = document.querySelectorAll('[data-dashboard-chart="queue"]');
+        const fit = [...document.querySelectorAll('.metric-card, .dashboard-overview-card, .dashboard-history-card')].every(node => node.scrollWidth <= node.clientWidth + 1);
+        return {
+          menu: [...document.querySelectorAll('.nav-list [data-nav]')].map(node => node.dataset.nav),
+          labels: [...document.querySelectorAll('.nav-list [data-nav]')].map(node => node.textContent.trim()),
+          doctorPortal: Boolean(document.querySelector('.dashboard-page[data-dashboard-role="doctor"]')),
+          queueOnly: charts.length === 1 && !document.querySelector('[data-dashboard-chart="stock"], [data-dashboard-history="home"], [data-dashboard-history="smpe"], [data-dashboard-inventory]'),
+          noAvailableDoctors: !document.querySelector('#pageContent').textContent.includes('Available Doctors'),
+          queueHistory: document.querySelectorAll('[data-dashboard-history="queue"]').length === 1,
+          counts: [...charts[0].querySelectorAll('[data-overview-status]')].map(node => Number(node.dataset.count)),
+          fit: fit && document.documentElement.scrollWidth <= innerWidth,
+        };
+      }, theme);
+      assert.deepEqual(doctor.menu, ["dashboard", "queue", "records"]);
+      assert.deepEqual(doctor.labels, ["Dashboard", "Queue Monitoring", "Patient Records"]);
+      for (const key of ["doctorPortal", "queueOnly", "noAvailableDoctors", "queueHistory", "fit"]) assert.equal(doctor[key], true, "Doctor " + key + " " + width + " " + theme);
+      assert.deepEqual(doctor.counts, [1, 1, 2]);
+      if (theme === "light") {
+        fs.writeFileSync(path.join(output, "doctor-dashboard-" + width + ".png"), (await win.webContents.capturePage()).toPNG());
+        await evaluate(async () => { document.querySelector('.dashboard-doctor-overview').scrollIntoView({ block: 'start', behavior: 'instant' }); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+        fs.writeFileSync(path.join(output, "doctor-queue-analytics-" + width + ".png"), (await win.webContents.capturePage()).toPNG());
+      }
+    }
+    await evaluate(async () => {
+      const check = (okay, message) => { if (!okay) throw Error(message); };
+      document.querySelector('.nav-list [data-nav="records"]').click();
+      check(state.page === 'records' && state.medicalRecordsView === 'patients' && document.querySelector('.patient-records-table'), 'Doctor opens Patient Records directly');
+      check(!document.querySelector('[data-medical-records-view="approval"], [data-medical-records-view="history"]'), 'Doctor has no approval/history submenu');
+      document.querySelector('.nav-list [data-nav="queue"]').click();
+      document.querySelector('[data-queue-view="ongoing"]').click();
+      check(state.page === 'queue', 'Doctor opens Ongoing Queue');
+      document.querySelector('.nav-list [data-nav="dashboard"]').click();
+      const forbidden = document.createElement('button'); forbidden.dataset.nav = 'inventory'; document.body.append(forbidden); forbidden.click(); forbidden.remove();
+      check(state.page === 'dashboard' && document.querySelector('.dashboard-page[data-dashboard-role="doctor"]'), 'Hidden workspace route cannot be opened by a forged click');
+      const form = document.querySelector('.dashboard-page'), sidebar = document.querySelector('.nav-list');
+      const previous = data.queue[0].status; data.queue[0].status = 'called'; render();
+      check(document.querySelector('.dashboard-page') === form && document.querySelector('.nav-list') === sidebar, 'Doctor queue data refresh does not rebuild the shell');
+      const legend = document.querySelector('[data-dashboard-chart="queue"] [data-overview-status="called"]');
+      check(legend.dataset.count === '2', 'Doctor pie chart refreshes from saved queue statuses');
+      legend.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      legend.focus({ preventScroll: true });
+      if (!document.hasFocus()) legend.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      check(document.querySelector('.dashboard-chart-tooltip:not([hidden])')?.textContent.includes('Called'), 'Doctor pie chart retains keyboard/hover tooltip interactions');
+      data.queue[0].status = previous;
+      for (const role of ['admin', 'staff']) {
+        state.role = role; data.profile.accountType = 'Staff'; render();
+        check(!document.querySelector('#pageContent').textContent.includes('Available Doctors'), 'Available Doctors is absent for ' + role);
+      }
+    });
     await evaluate(() => { state.firebase = null; stopRealtimeSync(); clearTimeout(formDraftSaveTimer); });
-    safeWrite(1, "PASS: Real-data dashboard totals, offline pie charts, native cursor highlights and count/percentage tooltips, keyboard/Escape controls, live refresh, Admin/Staff access, working shortcuts, and 24 responsive/theme layouts.\nQA output: " + output + "\n");
+    safeWrite(1, "PASS: Real-data dashboard totals, pie/hover/keyboard interactions, live refresh and 24 Admin/Staff layouts. Doctor workspace has exactly three destinations, queue-only metrics/history/pie/activity, working clinical navigation and 8 responsive/theme layouts. Available Doctors is absent for all roles.\nQA output: " + output + "\n");
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }).then(() => app.quit()).catch(error => { safeWrite(2, String(error.stack || error) + "\n"); app.exit(1); });

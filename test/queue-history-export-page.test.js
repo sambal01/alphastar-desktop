@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,"../src/app.js"),"utf8");
 function appFunction(name){const found=[...source.matchAll(new RegExp("^(?:async )?function "+name+"\\(","gm"))];assert.ok(found.length,name);const rest=source.slice(found.at(-1).index);return rest.slice(0,rest.indexOf("\n}")+2);}
 function fixture(role="admin"){
   const payloads=[],notices=[],buttons=["xlsx","pdf"].map(format=>({dataset:{queueHistoryExport:format},setAttribute(){},querySelector:()=>({textContent:""})}));
-  const c=vm.createContext({AlphaHistoryActivity:require('../src/js/history-activity'),state:{screen:"app",page:"queue",role,filter:"history",search:"",queueHistoryStatusFilter:"all",queueHistoryServiceFilter:"all",syncGeneration:1,firebase:{uid:"synthetic-"+role,idToken:"synthetic"}},data:{queue:[
+  const c=vm.createContext({AlphaHistoryActivity:require('../src/js/history-activity'),desktopWorkspaceRole:()=>role,state:{screen:"app",page:"queue",role,filter:"history",search:"",queueHistoryStatusFilter:"all",queueHistoryServiceFilter:"all",syncGeneration:1,firebase:{uid:"synthetic-"+role,idToken:"synthetic"}},data:{queue:[
     {id:"q2",queueNo:"A-00002",patientName:"Zelda Synthetic",status:"done",serviceName:"ECG",floor:"1st Floor",room:"Room 101",userId:"NEVER-EXPORT-ID",pin:"NEVER-EXPORT-PIN"},
     {id:"q1",queueNo:"A-00001",patientName:"Alpha Synthetic",status:"canceled",serviceName:"X-Ray",floor:"2nd Floor",department:"Imaging"},
     {id:"ongoing",queueNo:"A-00003",patientName:"NEVER-EXPORT-ONGOING",status:"waiting",serviceName:"ECG"}

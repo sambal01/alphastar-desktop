@@ -41,17 +41,17 @@ app.whenReady().then(async () => {
       return { text: button.textContent.trim(), label: button.getAttribute("aria-label"), visible: getComputedStyle(button).visibility, focused: document.activeElement === root, clock: !!document.querySelector("#tvClock").textContent };
     });
     assert.deepEqual(initial, { text: "×", label: "Exit TV display", visible: "visible", focused: true, clock: true });
-    await wait(3150);
+    await wait(3450);
     const idle = await evaluate(() => {
       const button = document.querySelector("[data-exit-tv]"), date = document.querySelector("#tvDate");
       return { hidden: getComputedStyle(button).visibility === "hidden", pointerBlocked: getComputedStyle(button).pointerEvents === "none", tabindex: button.tabIndex,
         clockVisible: getComputedStyle(document.querySelector("#tvClock")).visibility === "visible", dateVisible: getComputedStyle(date).visibility === "visible", dateSteady: date.getBoundingClientRect().top === window.__tvDateTop };
     });
     assert.deepEqual(idle, { hidden: true, pointerBlocked: true, tabindex: -1, clockVisible: true, dateVisible: true, dateSteady: true });
-    assert.equal(await evaluate(() => { data.queue[0].queueNo = "A-005"; render(); return document.querySelector("[data-exit-tv]").classList.contains("is-idle-hidden") && document.querySelector(".tv-serving-list").textContent.includes("A-005"); }), true, "Queue refresh updates the queue without revealing X");
+    assert.equal(await evaluate(() => { data.queue[1].queueNo = "A-005"; render(); return document.querySelector("[data-exit-tv]").classList.contains("is-idle-hidden") && document.querySelector('[data-tv-kind="waiting"]').textContent.includes("A-005") && !document.querySelector('.tv-serving-list'); }), true, "Queue refresh updates waiting without revealing X or a serving panel");
     win.webContents.sendInputEvent({ type: "mouseMove", x: 90, y: 120 }); await wait(100);
     assert.equal(await evaluate(() => getComputedStyle(document.querySelector("[data-exit-tv]")).visibility), "visible", "Native mouse movement reveals X");
-    await wait(3100);
+    await wait(3450);
     assert.equal(await evaluate(() => getComputedStyle(document.querySelector("[data-exit-tv]")).visibility), "hidden", "X hides again after mouse inactivity");
     await key("Return"); await key("Return");
     assert.equal(await evaluate(() => state.screen === "app" && !state.tvDisplayOpen && !document.querySelector(".tv-display") && !document.querySelector("#desktopPinLockRoot") && !app.inert && desktopIdleGuard.active && desktopIdleGuard.lastActivity === window.__tvEntryActivity && document.activeElement === document.querySelector("[data-tv-display]")), true,
@@ -87,8 +87,18 @@ app.whenReady().then(async () => {
       assert.deepEqual(size, { width: 38, height: 38, withinViewport: true });
       fs.writeFileSync(path.join(output, "tv-x-visible-" + theme + ".png"), (await win.webContents.capturePage()).toPNG());
       await evaluate(() => { tvExitVisibleUntil = Date.now() - 1; syncTvExitControls(); });
-      await wait(120); // Allow the offscreen compositor to paint the hidden X.
+      await wait(350); // Let the X-to-logo crossfade finish.
       assert.equal(await evaluate(() => getComputedStyle(document.querySelector("[data-exit-tv]")).visibility), "hidden");
+      assert.deepEqual(await evaluate(() => {
+        syncLogoImages();
+        const logo = document.querySelector(".tv-idle-logo"), style = getComputedStyle(logo), rect = logo.getBoundingClientRect();
+        const canvas = document.createElement("canvas"); canvas.width = logo.naturalWidth; canvas.height = logo.naturalHeight;
+        const ctx = canvas.getContext("2d"); ctx.drawImage(logo, 0, 0);
+        return { opacity: style.opacity, transparent: style.backgroundColor === "rgba(0, 0, 0, 0)", loaded: logo.complete && logo.naturalWidth > 0,
+          circularIcon: logo.getAttribute("src") === "./assets/alphastarlogo.png" && logo.naturalWidth === 200 && logo.naturalHeight === 200 && rect.width === 56 && rect.height === 56,
+          transparentPixels: ctx.getImageData(0, 0, 1, 1).data[3] === 0, originalColors: style.filter === "none",
+          fades: style.transitionDuration.includes("0.28s"), fits: rect.left >= 0 && rect.right <= innerWidth, decorative: logo.getAttribute("aria-hidden") === "true" };
+      }), { opacity: "0.8", transparent: true, loaded: true, circularIcon: true, transparentPixels: true, originalColors: true, fades: true, fits: true, decorative: true }, "Idle exit uses the circular Alphastar icon, genuine transparency and original colors even after logo refresh");
       fs.writeFileSync(path.join(output, "tv-x-hidden-" + theme + ".png"), (await win.webContents.capturePage()).toPNG());
     }
     win.webContents.sendInputEvent({ type: "mouseMove", x: 150, y: 140 }); await wait(60);

@@ -2,6 +2,7 @@
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../src/app.js"), "utf8");
 const { create, IDLE_MS } = require("../src/js/desktop-pin-lock");
+const AlphaTvQueueDisplay = require("../src/js/tv-queue-display");
 function appFunction(name) {
   const matches = [...source.matchAll(new RegExp("^function " + name + "\\(", "gm"))];
   const rest = source.slice(matches.at(-1).index); return rest.slice(0, rest.indexOf("\n}") + 2);
@@ -18,16 +19,16 @@ function fixture() {
   const display = { querySelector: () => button, contains: node => node === display || node === button, focus() { document.activeElement = display; }, remove() { present = false; } };
   const replaceButton = () => { button = { classList: classes(), attributes: {}, tabIndex: 0, setAttribute(key, value) { this.attributes[key] = value; }, focus() { document.activeElement = button; } }; };
   replaceButton();
-  const c = vm.createContext({ document, state: { screen: "app", role: "staff", tvDisplayOpen: false, firebase: { uid: "synthetic-staff", desktopTwoFactor: true } }, Date: { now: () => now },
+  const c = vm.createContext({ document, AlphaTvQueueDisplay, tvCalledDisplay: AlphaTvQueueDisplay.create(), state: { screen: "app", role: "staff", tvDisplayOpen: false, firebase: { uid: "synthetic-staff", desktopTwoFactor: true } }, Date: { now: () => now },
     setTimeout(fn, delay) { const id = ++nextId; timers.set(id, { fn, at: now + delay }); return id; }, clearTimeout: id => timers.delete(id), updateClock() {},
     DESKTOP_ACTIVITY_KEY_BASE: "synthetic-activity", storedValue: key => saved.get(key), setAuthenticationValue: (key, value) => saved.set(key, value), removeStoredValue: key => saved.delete(key),
     lockDesktopWorkspace() { locks.push(c.state.firebase.uid); c.state.screen = "pin-lock"; c.desktopIdleGuard.stop(); saved.delete("synthetic-activity:" + c.state.firebase.uid); document.activeElement = pin; },
     render() { present = c.state.tvDisplayOpen; replaceButton(); c.syncTvExitControls(); },
-    data: { queue: [] }, isQueueEntryServing: () => false, nextAvailableQueueEntry: () => null, esc: String, appLogoSrc: () => "synthetic.png", statusBadge: () => "",
+    data: { queue: [] }, desktopWorkspaceRole: () => "staff", isQueueEntryServing: () => false, nextAvailableQueueEntry: () => null, esc: String, appLogoSrc: () => "synthetic.png", statusBadge: () => "",
   });
   c.desktopIdleGuard = create({ now: () => now, setTimer: c.setTimeout, clearTimer: c.clearTimeout, onLock: () => c.lockDesktopWorkspace() });
   vm.runInContext("const TV_EXIT_IDLE_MS = 3000; let tvExitHideTimer = null; let tvExitVisibleUntil = 0; let tvIdleResumeContext = null; let tvQueuePageStartedAt = 0;", c);
-  for (const name of ["isQueueEntryCalled", "queueDestinationKey", "isQueueDestinationOccupied", "startDesktopIdleTimer", "resetTvExitControls", "syncTvExitControls", "revealTvExitControls", "showTvDisplay", "closeTvDisplay", "tvQueueGroups", "renderTvDisplayMarkup"]) vm.runInContext(appFunction(name), c);
+  for (const name of ["dashboardLogoSrc", "isQueueEntryCalled", "queueDestinationKey", "isQueueDestinationOccupied", "startDesktopIdleTimer", "resetTvExitControls", "syncTvExitControls", "revealTvExitControls", "showTvDisplay", "closeTvDisplay", "tvQueueGroups", "tvQueueDisplayModel", "tvQueueTicketMarkup", "renderTvDisplayMarkup"]) vm.runInContext(appFunction(name), c);
   c.startDesktopIdleTimer({ verified: true });
   const advance = amount => {
     const end = now + amount;
@@ -150,4 +151,27 @@ test("hidden X preserves its header footprint while preventing pointer clicks", 
   const hidden = css.match(/\.tv-exit-button\.is-idle-hidden\s*\{([^}]+)\}/)[1];
   assert.match(hidden, /visibility: hidden/); assert.match(hidden, /pointer-events: none/); assert.doesNotMatch(hidden, /display: none/);
   assert.match(css, /\.tv-actions \.tv-exit-button\s*\{[^}]*width: 38px;[^}]*height: 38px;/);
+});
+
+test("idle logo fades into the exit area without moving the date below the clock", () => {
+  const html = fixture().c.renderTvDisplayMarkup();
+  assert.match(html, /class="tv-datetime"><time id="tvClock"[^>]*><\/time><time id="tvDate"[^>]*><\/time><\/div>/);
+  assert.match(html, /data-exit-tv[^]*?<\/button><img class="tv-idle-logo"[^>]*aria-hidden="true"/);
+  assert.match(html, /class="tv-idle-logo" src="\.\/assets\/alphastarlogo\.png"/);
+  assert.doesNotMatch(appFunction("syncLogoImages"), /tv-idle-logo/);
+  const css = fs.readFileSync(path.join(__dirname, "../src/styles.css"), "utf8");
+  assert.match(css, /\.tv-idle-logo\s*\{[^}]*width: 56px;[^}]*height: 56px;/);
+  assert.match(css, /\.tv-idle-logo\s*\{[^}]*background: transparent;[^}]*opacity: 0;[^}]*pointer-events: none;[^}]*transition: opacity \.28s/);
+  assert.match(css, /\.tv-exit-button\.is-idle-hidden \+ \.tv-idle-logo\s*\{[^}]*opacity: \.8/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[^]*?\.tv-actions \.tv-exit-button, \.tv-idle-logo \{ transition: none;/);
+});
+
+test("TV date and time agree in Asia/Manila even across the UTC date boundary", () => {
+  const values = { "#tvClock": {}, "#tvDate": {} };
+  const c = vm.createContext({ document: { querySelector: selector => values[selector] || null },
+    Date: class extends Date { constructor() { super("2026-10-28T17:05:06Z"); } },
+    refreshBookingScheduleIfNeeded() {}, updateTvQueuePages() {} });
+  vm.runInContext(appFunction("updateClock"), c); c.updateClock();
+  assert.match(values["#tvClock"].textContent, /01:05:06 AM/);
+  assert.equal(values["#tvDate"].textContent, "DATE: Oct 29, 2026 - Thursday");
 });

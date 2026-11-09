@@ -85,7 +85,7 @@ app.whenReady().then(async () => {
             heroUnchanged: getComputedStyle(modal.querySelector('.queue-detail-hero')).backgroundColor === (dark ? 'rgb(8, 31, 29)' : 'rgb(234, 251, 247)'),
             transparent: [...modal.querySelectorAll('.info-block')].every(node => getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)'),
             lines: [...modal.querySelectorAll('.info-block')].every(node => parseFloat(getComputedStyle(node).borderTopWidth) >= 1),
-            actions: actions.map(button => button.textContent.trim()).join('|') === (status === 'waiting' ? 'Call Patient|Cancel Queue' : status === 'called' ? 'Start Service' : ''),
+            actions: actions.map(button => button.textContent.trim()).join('|') === (status === 'waiting' ? 'Call Patient|Cancel Queue' : status === 'called' ? 'Complete Queue' : ''),
             plainMatchingActions: actions.every(button => {
               const style = getComputedStyle(button);
               const matches = style.backgroundColor === 'rgb(15, 118, 110)';
@@ -160,6 +160,6 @@ app.whenReady().then(async () => {
     assert.equal((await handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, { record })).ok, true, 'Native export saves an actual PDF');
     fs.writeFileSync(path.join(output, 'synthetic-queue-details-long.pdf'), await createQueueDetailPdf(BrowserWindow, { record: { ...record, patientName: 'Synthetic long name '.repeat(15), room: 'Long destination room '.repeat(15), nextService: 'Next supported service '.repeat(12) } }));
     await evaluate(() => { closeModal(); state.firebase = null; stopRealtimeSync(); clearTimeout(formDraftSaveTimer); resetTvExitControls(); });
-    safeWrite(1, 'PASS: Floating labels, teal Start Service, red ongoing-patient warning/outline with disabled submit, namesakes, walk-ins, backend conflicts, lost-ack retries, Patient Records and PDFs; 30 responsive/theme checks. No live network/data.\nQA output: ' + output + '\n');
+    safeWrite(1, 'PASS: Floating labels, teal Complete Queue, red ongoing-patient warning/outline with disabled submit, namesakes, walk-ins, backend conflicts, lost-ack retries, Patient Records and PDFs; 30 responsive/theme checks. No live network/data.\nQA output: ' + output + '\n');
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }).then(() => app.quit()).catch(error => { safeWrite(2, String(error.stack || error) + '\n'); app.exit(1); });

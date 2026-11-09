@@ -11,7 +11,7 @@ function fixture() {
     esc: smpe.escape, cap: value => String(value || "").replaceAll("_", " "), statusBadge: value => '<span>' + smpe.escape(value) + '</span>',
     infoBlock: (title, rows) => title + rows.map(([label, value]) => label + ':' + value).join('|'),
     isQueueDestinationOccupied: () => false, queueDestinationLabel: () => '1st Floor - Room 101', showModal: value => { modal = value; }, toast: (...args) => notices.push(args),
-    patientBookingServices: ["ECG"], createLocalDesktopId: () => "desktop-synthetic", window: {},
+    patientBookingServices: ["ECG"], createLocalDesktopId: () => "desktop-synthetic", window: {}, desktopWorkspaceRole: () => "staff",
   });
   for (const name of ["queuePatientForSelection", "queuePatientNameKey", "queueAddPatientConflict", "queueAddPatientDialog", "patientQueueVisits", "renderPatientQueueVisits", "queueDisplayStatus", "queueDetailData", "queueActionOptions", "queueManagementDialog", "syncQueueDetailPdfControl", "exportQueueDetailPdf"]) vm.runInContext(fn(name), c);
   return { c, notices, modal: () => modal };
@@ -83,20 +83,24 @@ test("queue management keeps the patient banner, with plain matching actions on 
     assert.equal(await c.exportQueueDetailPdf('q'), false);
   }
 });
-test("Start Service is text-only, uses the primary Add Patient style and stays on the left", () => {
+test("Complete Queue replaces Start Service, is text-only and stays on the left", () => {
   const { c, modal } = fixture();
   for (const role of ['admin', 'staff']) for (const serviceId of ['', 'service-step']) {
     c.state.role = role;
     c.data.queue = [{ id: 'q', queueNo: 'A-008', status: 'called', appointmentServiceId: serviceId }];
     c.queueManagementDialog('q');
-    assert.match(modal().footer, /class="btn queue-detail-action" data-queue-status="q" data-status="in_consultation">Start Service<\/button>/);
-    assert.match(modal().footer, /Start Service<\/button><\/div><button[^>]*queue-detail-cancel/);
-    assert.doesNotMatch(modal().footer, /<i|<svg|btn-success|fa-stethoscope/);
+    assert.match(modal().footer, /class="btn queue-detail-action" data-queue-status="q" data-status="completed">Complete Queue<\/button>/);
+    assert.match(modal().footer, /Complete Queue<\/button><\/div><button[^>]*queue-detail-cancel/);
+    assert.doesNotMatch(modal().footer, /Start Service|Proceed to Floor|Complete Visit|<i|<svg|btn-success|fa-stethoscope/);
+    assert.equal((modal().footer.match(/data-queue-status=/g) || []).length, 1);
   }
   c.queueManagementDialog('q', { readOnly: true });
-  assert.doesNotMatch(modal().footer, /Start Service|data-queue-status/);
+  assert.doesNotMatch(modal().footer, /Complete Queue|data-queue-status/);
   c.isQueueDestinationOccupied = () => true; c.queueManagementDialog('q');
-  assert.doesNotMatch(modal().footer, /Start Service|data-queue-status/);
+  assert.match(modal().footer, /Complete Queue/);
+  for (const status of ['in_service', 'serving', 'in_progress', 'in_consultation', 'proceed_to_floor']) {
+    c.data.queue[0].status = status; c.queueManagementDialog('q'); assert.match(modal().footer, /data-status="completed">Complete Queue/);
+  }
 });
 test("queue guard blocks an active saved identity across services/dates, not a different namesake or a finished visit", () => {
   const { c } = fixture();

@@ -79,3 +79,11 @@ test("dashboard renders three offline-ready graphs with honest units, totals, ti
   const edge = activity.renderDashboard({}, "0001-01-07");
   assert.match(edge, /aria-label="Previous 7 days" disabled/);
 });
+
+test("Doctor history activity can render only the queue chart without unrelated empty cards", () => {
+  const html = activity.renderDashboard({ queue: ["2026-10-28"], home: ["2026-10-28"] }, "2026-10-28", { kinds: ["queue"] });
+  assert.equal((html.match(/class="dashboard-history-card"/g) || []).length, 1);
+  assert.equal((html.match(/class="dashboard-history-day"/g) || []).length, 7);
+  assert.match(html, /data-dashboard-history="queue"/);
+  assert.doesNotMatch(html, /Home Service History|SMPE History/);
+});

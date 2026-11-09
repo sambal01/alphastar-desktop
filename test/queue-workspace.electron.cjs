@@ -93,6 +93,19 @@ app.whenReady().then(async () => {
         // and idle-lock tests; normal queue navigation stays available here.
         desktopIdleGuard.stop(); state.firebase = null;
       }
+      const originalProfile = { ...data.profile };
+      data.profile = { ...data.profile, accountRole: "staff", accountType: "Doctor", name: "Synthetic Doctor" };
+      Object.assign(state, { role: "staff", page: "queue", filter: "ongoing", firebase: null, formDirty: false });
+      check(desktopWorkspaceRole() === "doctor", "Saved Doctor type is recognized under the staff sign-in role");
+      renderAtWorkspaceTop();
+      check(!document.querySelector('.queue-page-actions, [data-queue-add-patient], [data-tv-display]'), "Doctor queue hides both tools without an empty toolbar");
+      check(document.querySelector('.queue-stats') && document.querySelector('[data-queue-manage="clinic_waiting"]'), "Doctor queue monitoring and existing Manage actions remain available");
+      state.firebase = { uid: "synthetic-doctor" };
+      for (const attribute of ["data-queue-add-patient", "data-tv-display"]) {
+        const stale = document.createElement("button"); stale.setAttribute(attribute, ""); document.querySelector("#pageContent").append(stale); stale.click(); stale.remove();
+      }
+      check(!document.querySelector('#queueAddForm, .tv-display') && !state.tvDisplayOpen, "Stale doctor tool clicks cannot open Add Patient or TV Display");
+      data.profile = originalProfile; state.firebase = null;
       check(visibleNotifications().some(row => row.id === "synthetic_queue_notice"), "Queue notifications restored");
       check(notificationDestinationPage(data.notifications[0]) === "queue", "Queue notices open the queue");
       appointmentDestinationDialog("synthetic_home", "confirmed");
@@ -167,7 +180,20 @@ app.whenReady().then(async () => {
       await new Promise(resolve=>setTimeout(resolve,150));
       fs.writeFileSync(path.join(output,`queue-history-expanded-${width}-${theme}.png`),(await win.webContents.capturePage()).toPNG());
     }
-    console.log("PASS: Admin/Staff queue, management, history, TV display, queue notices, home-service approval and F5 restoration. No live data/network.");
+    for (const width of [1280, 860, 390]) for (const theme of ['light', 'dark']) {
+      win.setContentSize(width, 940);
+      const layout = await win.webContents.executeJavaScript('(' + (async theme => {
+        Object.assign(data.profile, { accountRole: 'staff', accountType: 'Doctor', name: 'Synthetic Doctor' });
+        data.queue = [{ id: 'doctor-visible', queueNo: 'A-001', patientName: 'Synthetic Queue Patient', serviceName: 'ECG', status: 'waiting', floor: '1st Floor', room: 'Room 101' }];
+        Object.assign(state, { screen: 'app', role: 'staff', page: 'queue', filter: 'ongoing', firebase: null, formDirty: false });
+        renderAtWorkspaceTop(); document.documentElement.dataset.theme = theme;
+        await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { doctor: desktopWorkspaceRole() === 'doctor', noTools: !document.querySelector('.queue-page-actions, [data-queue-add-patient], [data-tv-display]'), startsWithMetrics: document.querySelector('#pageContent').firstElementChild.classList.contains('queue-stats'), queueVisible: !!document.querySelector('[data-queue-manage="doctor-visible"]'), noOuterOverflow: document.documentElement.scrollWidth <= innerWidth };
+      }).toString() + ')(' + JSON.stringify(theme) + ')');
+      for (const [name, okay] of Object.entries(layout)) assert.equal(okay, true, 'Doctor ' + name + ' at ' + width + 'px ' + theme);
+      fs.writeFileSync(path.join(output, `queue-doctor-${width}-${theme}.png`), (await win.webContents.capturePage()).toPNG());
+    }
+    console.log("PASS: Doctor queue hides Add Patient/TV Display and blocks stale clicks, with unchanged monitoring at 1280/860/390px in light/dark themes. Admin/Staff queue, management, history, TV display, queue notices, home-service approval and F5 restoration remain usable. No live data/network.");
     console.log('PASS: Appointments parent closes Account Access; Queue History matches the Patient Accounts height/scroll sizing, with sticky headings across 1280/860/390px and light/dark themes.');
     console.log('PASS: Queue History replaces summary/actions with search, Completed/Cancelled status and individual service filters. Filters combine, preserve focus and retain legacy statuses. Ongoing controls and both queue titles remain intact at 1280/860/390px in light/dark themes for Admin/Staff.');
   } finally { if (!win.isDestroyed()) win.destroy(); }

@@ -25,6 +25,7 @@ app.whenReady().then(async () => {
       const calls = [], messages = [], errors = [];
       const data = { patients: [], services: [], queue: [] };
       const state = { filter: 'completed', firebase: { idToken: 'synthetic-test-token' } };
+      const desktopWorkspaceRole = () => 'staff';
       const patientBookingServices = ['ECG'];
       const esc = String;
       const AlphaFirebase = window.AlphaFirebase = {

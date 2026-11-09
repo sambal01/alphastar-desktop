@@ -26,13 +26,16 @@ app.whenReady().then(async()=>{
       render();
     });
     await new Promise(resolve=>setTimeout(resolve,250));
-    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]').hidden),true);
+    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]')),null);
     await evaluate(()=>{window.__navUnread=[{id:window.__conversation.id,sequence:1,history:false}];handleRealtimeChange(['humanChats']);});
     await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]').hidden),false);
+    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]')),null);
     assert.equal(await evaluate(()=>state.page),'dashboard');
     await evaluate(()=>document.querySelector('[data-nav="human-chat"]').click());await new Promise(resolve=>setTimeout(resolve,100));
     await evaluate(()=>document.querySelector('[data-human-open]').click());await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('.page-heading h1').textContent),'Current chats');
+    assert.equal(await evaluate(()=>document.querySelector('.human-chat-toolbar h2')),null);
+    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]')),null);
     for(const [width,height,theme] of [[1366,768,'light'],[1024,768,'dark'],[860,620,'light']]){
       win.setContentSize(width,height);
       await new Promise(resolve=>setTimeout(resolve,350));
@@ -45,14 +48,7 @@ app.whenReady().then(async()=>{
       await new Promise(resolve=>setTimeout(resolve,120));await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});fs.writeFileSync(path.join(output,width+'-'+theme+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
     }
     assert.equal(await evaluate(()=>document.querySelector('[data-human-refresh]')),null);
-    assert.deepEqual(await evaluate(()=>{
-      const input=document.querySelector('[data-human-search]'),field=document.querySelector('.human-chat-composer textarea');window.__searchComposer=field;
-      input.value='no-match-for-synthetic';input.dispatchEvent(new Event('input',{bubbles:true}));
-      const empty=document.querySelector('.human-chat-list').textContent.includes('No matching chats');
-      input.value='SYNTHETIC';input.dispatchEvent(new Event('input',{bubbles:true}));
-      const matched=document.querySelectorAll('[data-human-open]').length===1;
-      input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));return {empty,matched,sameField:document.querySelector('.human-chat-composer textarea')===window.__searchComposer};
-    }),{empty:true,matched:true,sameField:true});
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-search]')),null);
     await evaluate(()=>{const field=document.querySelector('.human-chat-composer textarea');field.value='Synthetic desktop reply';field.dispatchEvent(new Event('input',{bubbles:true}));window.__chatTick();});await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-composer textarea').value),'Synthetic desktop reply');
     await evaluate(()=>document.querySelector('.human-chat-composer').requestSubmit());await new Promise(resolve=>setTimeout(resolve,100));
@@ -180,6 +176,37 @@ app.whenReady().then(async()=>{
       await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});
       fs.writeFileSync(path.join(output,'smart-reply-'+width+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
     }
+    await evaluate(()=>{
+      window.__patientB.messages.push({id:'smart-tagalog-topic',sender:'visitor',text:'Kelan makukuha ang lab result?',time:'2026-11-02T05:09:00Z'});
+      window.__chatTick();
+    });
+    await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('.human-chat-suggestion p').textContent.includes('pagkuha ng resulta')),true);
+    for(const [width,height,theme] of [[1366,768,'light'],[1024,768,'dark'],[860,620,'light'],[620,700,'light']]){
+      win.setContentSize(width,height);
+      await new Promise(resolve=>setTimeout(resolve,200));
+      const fit=await evaluate(theme=>{
+        document.documentElement.dataset.theme=theme;
+        const detail=document.querySelector('.human-chat-detail'),panel=detail.querySelector('.human-chat-suggestion'),header=panel.querySelector('.human-chat-suggestion-header'),text=panel.querySelector('p'),button=header.querySelector('button');
+        const box=panel.getBoundingClientRect(),heading=header.getBoundingClientRect(),copy=text.getBoundingClientRect(),action=button.getBoundingClientRect();
+        text.focus();text.scrollTop=text.scrollHeight;
+        return {
+          width:detail.scrollWidth<=detail.clientWidth+1&&panel.scrollWidth<=panel.clientWidth+1,
+          button:action.left>=heading.left&&action.right<=heading.right+1&&action.top>=box.top&&action.bottom<=copy.top,
+          padding:Math.abs(copy.left-heading.left)<1&&Math.abs(copy.right-heading.right)<1&&Math.abs((copy.left-box.left)-(box.right-copy.right))<1,
+          body:copy.height>0&&copy.bottom<box.bottom&&text.scrollWidth<=text.clientWidth+1&&document.activeElement===text,
+          headerFixed:Math.abs(header.getBoundingClientRect().top-heading.top)<1&&panel.scrollTop===0,
+          draft:document.querySelector('.human-chat-composer textarea').value===window.__suggestedDraft,
+          log:detail.querySelector('.human-chat-messages').clientHeight>=60,
+          visible:detail.querySelector('.human-chat-composer').getBoundingClientRect().bottom<=innerHeight,
+          sends:window.__replyAttempts.length,
+        };
+      },theme);
+      assert.deepEqual(fit,{width:true,button:true,padding:true,body:true,headerFixed:true,draft:true,log:true,visible:true,sends:2},width+' '+theme);
+      await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});
+      fs.writeFileSync(path.join(output,'smart-reply-tagalog-'+width+'-'+theme+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+    }
+    await evaluate(()=>{document.documentElement.dataset.theme='light';});
     win.setContentSize(1366,768);
     await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});
     fs.writeFileSync(path.join(output,'patient-reply-admin.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
@@ -190,6 +217,7 @@ app.whenReady().then(async()=>{
       AlphaFirebase.humanChat=async(token,id)=>id===window.__waiting.id?{conversation:structuredClone(window.__waiting)}:previousRead(token,id);
       AlphaFirebase.humanChatConnect=async(_token,id,cycle,identity)=>{
         if(!['clinic','account'].includes(identity)||cycle!==1)throw Error('Synthetic invalid choice');
+        window.__connectCalls=(window.__connectCalls||0)+1;if(window.__waiting.status==='connected')throw Error('Identity already fixed');
         window.__waiting={...window.__waiting,status:'connected',canConnect:false,canReply:true,canEnd:true,connectedIdentity:identity,connectedName:identity==='clinic'?'Alphastar Staff':'Fredilito',connectedAvatar:identity==='clinic'?'clinic':'initials',connectedInitials:identity==='clinic'?'':'FS',updatedAt:identity==='clinic'?'2026-11-02T06:01:00Z':'2026-11-02T06:01:01Z'};
         return {conversation:structuredClone(window.__waiting)};
       };
@@ -204,37 +232,32 @@ app.whenReady().then(async()=>{
     await new Promise(resolve=>setTimeout(resolve,80));
     assert.equal(await evaluate(()=>document.querySelector('[data-human-connect]').disabled),true);
     assert.equal(await evaluate(()=>!!document.querySelector('.human-chat-composer')),false);
-    await evaluate(()=>{document.querySelector('[data-human-menu-toggle]').click();document.querySelector('[data-human-identity="clinic"]').click();document.querySelector('[data-human-connect]').click();});
+    assert.deepEqual(await evaluate(()=>{const select=document.querySelector('select[data-human-identity]');window.__identitySelect=select;select.value='clinic';select.dispatchEvent(new Event('change',{bubbles:true}));window.__chatTick();return {native:select.tagName,appearance:getComputedStyle(select).appearance};}),{native:'SELECT',appearance:'auto'});
+    await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('select[data-human-identity]')===window.__identitySelect&&window.__identitySelect.value==='clinic'),true);
+    fs.writeFileSync(path.join(output,'native-connection-select.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+    await evaluate(()=>document.querySelector('[data-human-connect]').click());
     await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>!!document.querySelector('.human-chat-composer textarea')),true);
-    assert.equal(await evaluate(()=>document.querySelector('[data-human-menu-toggle]').textContent.includes('Connected to this chat')),true);
+    assert.equal(await evaluate(()=>document.querySelector('.human-chat-connection').textContent.includes('Connected as Alphastar Staff')),true);
+    assert.equal(await evaluate(()=>document.querySelector('select[data-human-identity]')),null);
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-identity img').getAttribute('src')),'assets/alphastarlogo.png');
-    await evaluate(()=>{window.__identityField=document.querySelector('.human-chat-composer textarea');window.__identityField.value='Identity change preserves draft';window.__identityField.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-human-menu-toggle]').click();window.__identityMenu=document.querySelector('.human-chat-identity-menu');window.__chatTick();});
+    await evaluate(()=>{window.__identityField=document.querySelector('.human-chat-composer textarea');window.__identityField.value='Locked identity preserves draft';window.__identityField.dispatchEvent(new Event('input',{bubbles:true}));window.__chatTick();});
     await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(await evaluate(()=>document.querySelector('.human-chat-identity-menu')===window.__identityMenu&&window.__identityMenu.classList.contains('is-open')),true);
-    assert.equal(await evaluate(()=>{
-      const toggle=document.querySelector('[data-human-menu-toggle]');
-      toggle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
-      const first=document.activeElement?.dataset.humanIdentity==='account';
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
-      const second=document.activeElement?.dataset.humanIdentity==='clinic';
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
-      return first&&second&&document.activeElement===toggle&&toggle.getAttribute('aria-expanded')==='false';
-    }),true);
-    await evaluate(()=>document.querySelector('[data-human-menu-toggle]').click());
-    await evaluate(()=>document.querySelector('[data-human-identity="account"]').click());
-    await new Promise(resolve=>setTimeout(resolve,100));
-    assert.deepEqual(await evaluate(()=>({same:document.querySelector('.human-chat-composer textarea')===window.__identityField,draft:window.__identityField.value,letters:document.querySelector('.human-chat-identity .human-chat-avatar').textContent})),{same:true,draft:'Identity change preserves draft',letters:'FS'});
+    assert.deepEqual(await evaluate(()=>({same:document.querySelector('.human-chat-composer textarea')===window.__identityField,draft:window.__identityField.value,calls:window.__connectCalls,locked:!document.querySelector('[data-human-connect],select[data-human-identity]')})),{same:true,draft:'Locked identity preserves draft',calls:1,locked:true});
+    await evaluate(()=>{window.__typing=[];for(let i=0;i<4;i++)window.__chatTick();});await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>window.__typing.length>=4&&window.__typing.every(row=>row.isTyping)),true);
+    await evaluate(()=>{window.__identityField.value='';window.__identityField.dispatchEvent(new Event('input',{bubbles:true}));});
+    assert.equal(await evaluate(()=>window.__typing.at(-1).isTyping),false);
     await evaluate(()=>{window.__waiting.typing={visitor:{expiresAt:Date.now()+8000}};window.__chatTick();});await new Promise(resolve=>setTimeout(resolve,100));
     assert.match(await evaluate(()=>document.querySelector('.human-chat-typing').textContent),/Synthetic is typing/);
     for(const [width,height] of [[1366,768],[860,620]]){
-      win.setContentSize(width,height);await evaluate(()=>{const toggle=document.querySelector('[data-human-menu-toggle]');if(toggle.getAttribute('aria-expanded')!=='true')toggle.click();});
+      win.setContentSize(width,height);
       await new Promise(resolve=>setTimeout(resolve,250));
-      assert.equal(await evaluate(()=>{const menu=document.querySelector('.human-chat-identity-menu'),detail=document.querySelector('.human-chat-detail');return menu.scrollWidth<=detail.clientWidth&&document.querySelector('.human-chat-messages').clientHeight>=60;}),true);
+      assert.equal(await evaluate(()=>{const identity=document.querySelector('.human-chat-connection'),detail=document.querySelector('.human-chat-detail');return identity.scrollWidth<=detail.clientWidth&&document.querySelector('.human-chat-messages').clientHeight>=60;}),true);
       await new Promise(resolve=>{win.webContents.once('paint',resolve);win.webContents.invalidate();});
       fs.writeFileSync(path.join(output,'identity-typing-'+width+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
     }
-    await evaluate(()=>document.querySelector('[data-human-menu-toggle]').click());
     await evaluate(()=>{window.__chatNow+=9000;window.__chatTick();});await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-typing').textContent),'');
     assert.equal(await evaluate(()=>window.__typing.some(row=>row.isTyping===true)),true);assert.equal(await evaluate(()=>window.__typing.some(row=>row.isTyping===false)),true);
@@ -250,10 +273,35 @@ app.whenReady().then(async()=>{
     assert.equal(await evaluate(()=>!!document.querySelector('.human-chat-composer')),false);
     assert.match(await evaluate(()=>document.querySelector('.human-chat-detail').textContent),/Chats history.*read-only/);
     assert.match(await evaluate(()=>document.querySelector('.human-chat-feedback').textContent),/Synthetic feedback/);
+    assert.equal(await evaluate(()=>document.querySelector('.page-heading h1').textContent),'Chats history');
+    assert.equal(await evaluate(()=>document.querySelector('.human-chat-toolbar h2')),null);
+    assert.deepEqual(await evaluate(()=>{
+      const input=document.querySelector('[data-human-search]');window.__historySearch=input;
+      const atTop=input.closest('.human-chat-list-search')===document.querySelector('.human-chat-list').firstElementChild;
+      const outsideToolbar=!input.closest('.human-chat-toolbar');
+      input.focus();input.value='no-match-for-synthetic';input.dispatchEvent(new Event('input',{bubbles:true}));
+      const empty=document.querySelector('.human-chat-list-items').textContent.includes('No matching chats');
+      input.value='waiting@example.test';input.dispatchEvent(new Event('input',{bubbles:true}));
+      const matched=document.querySelectorAll('[data-human-open]').length===1;
+      window.__chatTick();return {atTop,outsideToolbar,empty,matched};
+    }),{atTop:true,outsideToolbar:true,empty:true,matched:true});
+    await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-search]')===window.__historySearch&&document.activeElement===window.__historySearch&&window.__historySearch.value==='waiting@example.test'),true);
+    for(const [width,height]of [[1366,768],[860,620]]){
+      win.setContentSize(width,height);await new Promise(resolve=>setTimeout(resolve,450));
+      assert.equal(await evaluate(()=>{const field=document.querySelector('[data-human-search]').getBoundingClientRect(),list=document.querySelector('.human-chat-list').getBoundingClientRect(),items=document.querySelector('.human-chat-list-items').getBoundingClientRect();return field.left>=list.left&&field.right<=list.right&&field.top>=list.top&&field.bottom<=items.top+1&&document.documentElement.scrollWidth<=innerWidth+1;}),true);
+      fs.writeFileSync(path.join(output,'history-search-'+width+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+    }
+    await evaluate(()=>document.querySelector('[data-human-previous]').click());assert.equal(await evaluate(()=>document.querySelector('[data-human-search]')),null);
+    assert.equal(await evaluate(()=>document.querySelector('.page-heading h1').textContent),'Current chats');
+    await evaluate(()=>document.querySelector('[data-human-previous]').click());
+    assert.equal(await evaluate(()=>document.querySelector('.page-heading h1').textContent),'Chats history');
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-search]').value),'waiting@example.test');
+    await evaluate(()=>{const input=document.querySelector('[data-human-search]');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));});
     await evaluate(()=>{document.querySelector('[data-human-open="'+window.__legacy.id+'"]').click();});
     await new Promise(resolve=>setTimeout(resolve,80));
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-composer')),null);
-    // Background navigation and history indicators do not depend on visiting Human Chat first.
+    // New history has its own badge; workspace navigation stays badge-free.
     await evaluate(()=>{
       AlphaHumanChat.reset();state.page='dashboard';state.humanChatId='';
       window.__waiting.visitorSequence=2;window.__waiting.unread=true;
@@ -261,14 +309,28 @@ app.whenReady().then(async()=>{
       AlphaFirebase.humanChatRead=async()=>new Promise(resolve=>{window.__resolveRead=resolve;});
       render();
     });await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]').hidden),false);
+    assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]')),null);
     await evaluate(()=>document.querySelector('[data-nav="human-chat"]').click());await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(await evaluate(()=>document.querySelector('[data-human-previous] [data-human-nav-unread]').hidden),false);
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-previous] [data-human-nav-unread]')),null);
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-history-new]').hidden),true);
+    await evaluate(()=>{
+      window.__historyArrival={...structuredClone(window.__waiting),id:'e'.repeat(64),visitorName:'New History Patient',visitorEmail:'history@example.test',endedAt:'2026-11-03T05:00:00Z',updatedAt:'2026-11-03T05:00:00Z',unread:false};
+      AlphaFirebase.humanChats=async()=>({conversations:[window.__conversation,window.__patientB,window.__waiting,window.__legacy,window.__historyArrival]});
+      handleRealtimeChange(['humanChats']);
+    });await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-history-new]').hidden),false);
+    assert.equal(await evaluate(()=>{const dot=document.querySelector('[data-human-history-new]'),box=dot.getBoundingClientRect(),button=dot.closest('button').getBoundingClientRect();return box.width===8&&box.height===8&&box.left>button.left&&box.right<button.right&&box.top>=button.top&&box.bottom<=button.bottom;}),true);
+    fs.writeFileSync(path.join(output,'new-history-dot.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());
+    await evaluate(()=>document.querySelector('[data-human-previous]').click());
+    await evaluate(()=>document.querySelector('[data-human-previous]').click());
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-history-new]').hidden),true);
+    await evaluate(()=>window.__chatTick());await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await evaluate(()=>document.querySelector('[data-human-history-new]').hidden),true);
     await evaluate(()=>document.querySelector('[data-human-previous]').click());
     assert.deepEqual(await evaluate(()=>{
       const item=document.querySelector('[data-human-open="'+window.__waiting.id+'"]'),dot=item.querySelector('.human-chat-unread');item.click();
-      return {sameDot:document.querySelector('[data-human-open="'+window.__waiting.id+'"] .human-chat-unread')===dot,read:dot.dataset.unread,nav:document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]').hidden};
-    }),{sameDot:true,read:'false',nav:true});
+      return {sameDot:document.querySelector('[data-human-open="'+window.__waiting.id+'"] .human-chat-unread')===dot,read:dot.dataset.unread,nav:document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]')};
+    }),{sameDot:true,read:'false',nav:null});
     await new Promise(resolve=>setTimeout(resolve,100));await evaluate(()=>{window.__resolveRead({ok:true});AlphaFirebase.humanChatRead=async()=>({ok:true});AlphaFirebase.humanChatUnread=async()=>({unread:[]});});
     await evaluate(()=>{AlphaHumanChat.reset();window.__restoreChatClock();state.humanChatId=window.__patientB.id;render();});
     await new Promise(resolve=>setTimeout(resolve,100));
@@ -281,6 +343,6 @@ app.whenReady().then(async()=>{
     const automatic=await evaluate(()=>({incoming:document.querySelector('.human-chat-messages').textContent.includes('Synthetic real timer update'),sameField:document.querySelector('.human-chat-composer textarea')===window.__automaticField,draft:document.querySelector('.human-chat-composer textarea').value,noRefresh:!document.querySelector('[data-human-refresh]')}));
     assert.deepEqual(automatic,{incoming:true,sameField:true,draft:'Draft stays during automatic refresh',noRefresh:true});
     await evaluate(()=>{AlphaHumanChat.reset();resetWorkspaceNavigation();state.firebase=null;stopRealtimeSync();});
-    safeWrite(1,'PASS: Stable sliding identity menu, reference-style bubbles/typing, header End confirmation, dashboard/history unread dots and immediate observed-read fade, smart reply drafts, automatic polling, correct-patient retry, notification route and responsive/theme layouts. No external requests.\n');
+    safeWrite(1,'PASS: Stable native connection select, locked assistant identity, persistent draft typing and immediate clear, header End confirmation, no workspace badge, independent new-history badge and acknowledgement, patient observed-read fade, smart reply drafts, automatic polling, correct-patient retry, notification route and responsive/theme layouts. No external requests.\n');
   }finally{win.destroy();}
 }).then(()=>app.quit()).catch(error=>{safeWrite(2,String(error.stack||error)+'\n');app.exit(1);});

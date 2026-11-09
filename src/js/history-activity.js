@@ -63,11 +63,11 @@
     });
     return { all, days, start: days[0].date, end, total: days.reduce((sum, day) => sum + day.count, 0), peakCount: Math.max(...days.map(day => day.count)) };
   }
-  function renderDashboard(datesByKind, end = today()) {
+  function renderDashboard(datesByKind, end = today(), options = {}) {
     if (!validDay(end) || !shiftDay(end, -6)) end = today();
     const labels = { queue: "Queue History", home: "Home Service History", smpe: "SMAPE / MAPE History" };
     const previous = shiftDay(end, -7), next = shiftDay(end, 7);
-    const cards = Object.entries(labels).map(([kind, title]) => {
+    const cards = Object.entries(labels).filter(([kind]) => !options.kinds || options.kinds.includes(kind)).map(([kind, title]) => {
       const config = kinds[kind], stats = week(datesByKind[kind] || [], end), all = stats.all;
       const peak = all.peakCount ? `${dayLabel(all.peakDate)} · ${all.peakCount}${all.tiedDays > 1 ? ` (${all.tiedDays} days tied; latest shown)` : ""}` : "No dated history";
       const bars = stats.days.map(day => {

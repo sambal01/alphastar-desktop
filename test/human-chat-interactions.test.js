@@ -10,11 +10,12 @@ const message = (id, text) => ({ id, text, sender: "visitor", time: "2026-11-02T
 
 function harness(api = {}, session = async () => true) {
   const events = {}, state = { owner: "synthetic-staff", selected: "", visible: true, hidden: false, intervalStarts: 0 };
+  const storage = api.storage || new Map();
   let uuid = 0, clock = Date.now();
   class ChatDate extends Date { static now() { return clock; } }
   const calls = { inbox: 0, detail: [], send: [], read: [], typing: [], unread: 0 };
-  const context = vm.createContext({ window: { AlphaHumanSmartReplies: smartReplies, addEventListener: (name, fn) => { events[name] = fn; } }, Date: ChatDate, crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}` },
-    document: { get hidden() { return state.hidden; }, addEventListener: (name, fn) => { events[name] = fn; }, querySelector: () => null }, setInterval: fn => { state.intervalStarts++; state.poll = fn; return 1; }, clearInterval() {}, setTimeout, clearTimeout,
+  const context = vm.createContext({ window: { AlphaHumanSmartReplies: smartReplies, addEventListener: (name, fn) => { events[name] = fn; } }, Date: ChatDate, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }, crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, "0")}` },
+    document: { get hidden() { return state.hidden; }, hasFocus: () => state.focus !== false, addEventListener: (name, fn) => { events[name] = fn; }, querySelector: () => null }, setInterval: fn => { state.intervalStarts++; state.poll = fn; return 1; }, clearInterval() {}, setTimeout, clearTimeout,
     AlphaFirebase: {
       humanChatRead: async (_token, id, sequence) => { calls.read.push({ id, sequence }); return api.read ? api.read(id, sequence) : {}; },
       humanChatUnread: async ()=>{calls.unread++;return api.unread?api.unread():{unread:[]};},
@@ -27,7 +28,7 @@ function harness(api = {}, session = async () => true) {
     } });
   vm.runInContext(source, context);
   const chat = context.window.AlphaHumanChat;
-  const mount = () => chat.mount({ owner: state.owner, currentOwner: () => state.owner, token: () => "synthetic-token", ensureSession: session, isCurrent: () => state.visible, onSelect: id => { state.selected = id; } });
+  const mount = () => chat.mount({ owner: state.owner, currentOwner: () => state.owner, token: () => "synthetic-token", ensureSession: session, isCurrent: () => state.visible, onSelect: id => { state.selected = id; }, onViewChange: title => { state.headings ||= []; state.headings.push(title); } });
   const click = id => events.click({ target: { closest: () => ({ dataset: { humanOpen: id }, closest: () => true, hasAttribute: () => false }) } });
   const form = () => ({ matches: () => true, dataset: { humanChatId: state.selected }, querySelector: () => ({}) });
   const type = value => events.input({ target: { matches: selector => selector === ".human-chat-composer textarea", value, closest: form } });
@@ -36,7 +37,8 @@ function harness(api = {}, session = async () => true) {
   const earlier = () => events.click({ target: { closest: () => ({ dataset: {}, closest: () => true, hasAttribute: name => name === "data-human-earlier" }) } });
   const useReply = (sourceId = "1", chatId = state.selected) => events.click({ target: { closest: () => ({ dataset: { humanSmartReply: sourceId, humanChatId: chatId }, closest: () => true, hasAttribute: name => name === "data-human-smart-reply" }) } });
   const action = (name, data = {}) => events.click({ target: { closest: () => ({ dataset: data, closest: () => true, hasAttribute: key => key === name }) } });
-  return { chat, calls, state, mount, click, type, send, refresh, earlier, useReply, events, action };
+  const choose = value => events.change({ target: { value, matches: selector => selector === "select[data-human-identity]" } });
+  return { chat, calls, state, mount, click, type, send, refresh, earlier, useReply, events, action, choose };
 }
 
 test("selection and the patient reply box are immediate without another inbox request", async () => {
@@ -68,7 +70,7 @@ test("fast switching keeps each draft, reuses cached messages and isolates late 
   h.click(a); h.send(); await tick();
   assert.equal(h.calls.send[0].id, a);
   assert.equal(h.calls.send[0].text, "Draft A");
-  assert.equal(h.calls.detail.length, 2);
+  assert.equal(h.calls.detail.length, 3);
   h.chat.reset();
 });
 
@@ -183,10 +185,11 @@ test("waiting chats require an explicit display-name choice and history has no c
   const data = () => ({ ...summary(a, "Patient A"), status, canReply: status === "connected", canConnect: status === "waiting", canEnd: true, messages: [], updatedAt: status === "ended" ? "2026-11-02T05:02:00Z" : status === "connected" ? "2026-11-02T05:01:00Z" : "2026-11-02T05:00:00Z" });
   const h = harness({ detail: () => ({ conversation: data() }), connect: (_id, cycle, chosen) => { assert.equal(cycle, 1); identity = chosen; status = "connected"; return { conversation: data() }; }, end: () => { status = "ended"; return { conversation: data() }; } });
   h.mount(); await tick(); h.click(a); await tick();
-  assert.match(h.chat.markup(), /Your account/); assert.match(h.chat.markup(), /Alphastar Staff/);
+  assert.match(h.chat.markup(), /value="account"[^>]*>Your account name<\/option>/);
+  assert.match(h.chat.markup(), /value="clinic"[^>]*>Anonymous AlphaStar name<\/option>/);
   assert.doesNotMatch(h.chat.markup(), /human-chat-composer/);
   assert.match(h.chat.markup(), /data-human-connect disabled/);
-  h.action("data-human-identity", { humanIdentity: "clinic" }); h.action("data-human-connect"); await tick();
+  h.choose("clinic"); h.action("data-human-connect"); await tick();
   assert.equal(identity, "clinic"); assert.match(h.chat.markup(), /human-chat-composer/);
   h.action("data-human-end"); assert.match(h.chat.markup(), /End this conversation/);
   h.action("data-human-end-confirm"); await tick();
@@ -217,12 +220,14 @@ test("Older chats keeps historical patients available during automatic inbox ref
   h.chat.reset();
 });
 
-test("typing is throttled and stopped on send, patient switches, blur, hiding and reset without transmitting drafts", async () => {
+test("typing renews while a draft remains, clears on empty/send/switch/hiding/reset, and never transmits drafts", async () => {
   const h = harness();h.mount();await tick();h.click(a);await tick();
   h.type("Private draft");h.type("Private draft changed");assert.equal(h.calls.typing.length,1);
   assert.equal(h.calls.typing[0].isTyping,true);assert.doesNotMatch(JSON.stringify(h.calls.typing),/Private draft/);
   h.click(b);await tick();assert.equal(h.calls.typing.at(-1).id,a);assert.equal(h.calls.typing.at(-1).isTyping,false);
-  h.type("Another draft");h.events.focusout({target:{matches:()=>true}});assert.equal(h.calls.typing.at(-1).isTyping,false);
+  h.type("Another draft");h.refresh();await tick();assert.equal(h.calls.typing.at(-1).isTyping,true);
+  h.refresh();await tick();h.refresh();await tick();assert.ok(h.calls.typing.filter(row=>row.isTyping).length>=4);
+  h.type("   ");assert.equal(h.calls.typing.at(-1).isTyping,false);const stopped=h.calls.typing.length;h.refresh();await tick();assert.equal(h.calls.typing.length,stopped);
   h.type("Next");h.send();await tick();assert.equal(h.calls.typing.at(-1).isTyping,false);
   h.type("Hidden draft");h.state.hidden=true;h.events.visibilitychange();assert.equal(h.calls.typing.at(-1).isTyping,false);
   h.state.hidden=false;h.type("Last draft");h.chat.reset();assert.equal(h.calls.typing.at(-1).isTyping,false);
@@ -237,11 +242,12 @@ test("patient avatars use full-name initials, names show first names, indicators
   h.refresh();h.refresh();h.refresh();await tick();assert.doesNotMatch(h.chat.markup(),/Fredilito is typing/);h.chat.reset();
 });
 
-test("connection choices stay open through polling, slide closed explicitly and End confirmation belongs to the header",async()=>{
- const h=harness({detail:id=>({conversation:{...summary(id,"Patient A"),canEnd:true,messages:[]}})});h.mount();await tick();h.click(a);await tick();
- h.action("data-human-menu-toggle");assert.match(h.chat.markup(),/human-chat-identity-menu is-open/);
- h.refresh();await tick();assert.match(h.chat.markup(),/human-chat-identity-menu is-open/);
- h.events.keydown({key:"Escape",target:{matches:()=>false}});assert.doesNotMatch(h.chat.markup(),/human-chat-identity-menu is-open/);
+test("native connection choice survives polling, locks on connection and End confirmation belongs to the header",async()=>{
+ let connected=false,connections=0;const data=id=>({...summary(id,"Patient A"),status:connected?"connected":"waiting",canConnect:!connected,canReply:connected,canEnd:true,connectedName:"Alphastar Staff",messages:[]});
+ const h=harness({detail:id=>({conversation:data(id)}),connect:()=>{connections++;connected=true;return {conversation:{...data(a),updatedAt:"2026-11-02T06:00:00Z"}};}});h.mount();await tick();h.click(a);await tick();
+ h.choose("clinic");h.refresh();await tick();assert.match(h.chat.markup(),/<option value="clinic" selected/);
+ h.action("data-human-connect");await tick();assert.doesNotMatch(h.chat.markup(),/<select/);assert.match(h.chat.markup(),/Connected as/);
+ h.choose("account");h.action("data-human-connect");await tick();assert.equal(connections,1);
  h.action("data-human-end");assert.match(h.chat.markup(),/human-chat-header-actions[\s\S]*role="alertdialog"/);h.chat.reset();
 });
 
@@ -296,18 +302,115 @@ test("a patient event during an unread read queues another read instead of dropp
  assert.equal(count,2);assert.doesNotMatch(h.chat.unreadDot(),/hidden/);h.chat.reset();
 });
 
-test("current/history searches are separate, escaped, account-scoped and do not change the selected draft",async()=>{
+test("only Chats history has a search at the top of its list; queries are escaped, account-scoped and preserve drafts",async()=>{
  const rows=[summary(a,"Fredilito Sambal"),{...summary(b,"Balmira Santos"),status:"ended"}];
  const h=harness({inbox:()=>({conversations:rows})});h.mount();await tick();h.click(a);await tick();h.type("Saved reply draft");
  const search=value=>h.events.input({target:{matches:selector=>selector==="[data-human-search]",value}});
- search("Balmira");assert.match(h.chat.markup(),/No matching chats/);assert.match(h.chat.markup(),/Saved reply draft/);
+ assert.doesNotMatch(h.chat.markup(),/data-human-search/);search("Balmira");assert.match(h.chat.markup(),/<strong>Fredilito<\/strong>/);assert.match(h.chat.markup(),/Saved reply draft/);
  h.action("data-human-previous");search("balmira");assert.match(h.chat.markup(),/<strong>Balmira<\/strong>/);assert.doesNotMatch(h.chat.markup(),/<strong>Fredilito<\/strong>/);
+ assert.match(h.chat.markup(),/<aside class="human-chat-list"[\s\S]*class="human-chat-list-search"[\s\S]*data-human-search[\s\S]*class="human-chat-list-items"/);
  search('<script>');assert.match(h.chat.markup(),/value="&lt;script&gt;"/);assert.doesNotMatch(h.chat.markup(),/<script>/);assert.equal(h.calls.inbox,1);
- h.action("data-human-previous");assert.match(h.chat.markup(),/value="Balmira"/);h.chat.reset();assert.doesNotMatch(h.chat.markup(),/value="Balmira"/);
+ h.action("data-human-previous");assert.doesNotMatch(h.chat.markup(),/data-human-search/);h.click(a);assert.match(h.chat.markup(),/Saved reply draft/);
+ h.action("data-human-previous");assert.match(h.chat.markup(),/value="&lt;script&gt;"/);h.chat.reset();assert.doesNotMatch(h.chat.markup(),/value="&lt;script&gt;"/);
 });
 
 test("an older local backend still supplies a Dashboard badge, but authentication failures never fall back",async()=>{
  const h=harness({unread:()=>{throw Object.assign(Error("Older backend"),{status:404});},inbox:()=>({conversations:[{...summary(a,"Patient A"),unread:true,visitorSequence:2}]})});
  h.state.visible=false;h.mount();await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);assert.equal(h.calls.read.length,0);h.chat.reset();
  const denied=harness({unread:()=>{throw Object.assign(Error("Not authorized"),{status:401});}});denied.state.visible=false;denied.mount();await tick();assert.equal(denied.calls.inbox,0);assert.match(denied.chat.unreadDot(),/hidden/);denied.chat.reset();
+});
+
+test("an explicit conversation click saves the read even when Electron reports no document focus, and stale unread cannot restore it",async()=>{
+ let sequence=1;const row=()=>({...summary(a,"Patient A"),visitorSequence:sequence,unread:true});
+ const h=harness({unread:()=>({unread:[{id:a,sequence,history:false}]}),inbox:()=>({conversations:[row()]}),detail:()=>({conversation:{...row(),messages:[]}})});
+ h.state.focus=false;h.mount();await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);
+ h.click(a);assert.match(h.chat.unreadDot(),/hidden/);await tick();assert.deepEqual(h.calls.read,[{id:a,sequence:1}]);
+ h.state.visible=false;h.refresh();await tick();assert.match(h.chat.unreadDot(),/hidden/);
+ sequence=2;h.chat.onLiveChange(["humanChats"]);await tick();assert.doesNotMatch(h.chat.unreadDot(),/hidden/);
+ h.state.visible=true;h.mount();await tick();h.click(a);await tick();assert.equal(h.calls.read.at(-1).sequence,2);assert.match(h.chat.unreadDot(),/hidden/);h.chat.reset();
+});
+
+const historyDotVisible = h => /data-human-history-new(?! hidden)/.test(h.chat.markup());
+
+test("Chats history has a new-history dot, cleared by opening history without reading every message",async()=>{
+ const h=harness({unread:()=>({unread:[{id:a,sequence:1,history:true},{id:b,sequence:1,history:false}]}),inbox:()=>({conversations:[{...summary(a,"History Patient"),status:"ended",visitorSequence:1,unread:true},{...summary(b,"Current Patient"),visitorSequence:1,unread:true}]})});
+ const toggle=()=>h.chat.markup().match(/<button[^>]*data-human-previous[^>]*>([\s\S]*?)<\/button>/)[1];
+ h.mount();await tick();assert.match(toggle(),/Chats history/);assert.equal(historyDotVisible(h),true);
+ h.refresh();await tick();assert.equal(historyDotVisible(h),true);
+ assert.doesNotMatch(h.chat.unreadDot(),/hidden/);assert.match(h.chat.markup(),/data-unread="true"/);
+ h.action("data-human-previous");assert.match(toggle(),/Current chats/);assert.match(toggle(),/data-human-nav-unread="current"/);assert.equal(h.calls.read.length,0);
+ h.action("data-human-previous");h.refresh();await tick();assert.match(toggle(),/Chats history/);assert.equal(historyDotVisible(h),false);assert.doesNotMatch(h.chat.unreadDot(),/hidden/);h.chat.reset();
+});
+
+test("a read current chat ending creates a history dot even without another patient message",async()=>{
+ let ended=false;
+ const row=()=>({...summary(a,"Patient A"),unread:false,visitorSequence:1,...ended&&{status:"ended",canReply:false,endedAt:"2026-11-03T04:00:00Z",updatedAt:"2026-11-03T04:00:00Z"}});
+ const h=harness({inbox:()=>({conversations:[row()]})});h.mount();await tick();assert.equal(historyDotVisible(h),false);
+ ended=true;h.chat.onLiveChange(["humanChats"]);await tick();assert.equal(historyDotVisible(h),true);assert.equal(h.calls.read.length,0);
+ h.action("data-human-previous");h.action("data-human-previous");assert.equal(historyDotVisible(h),false);
+ h.refresh();await tick();assert.equal(historyDotVisible(h),false);h.chat.reset();
+});
+
+test("history view acknowledgements survive remount/restart per account and contain no patient details",async()=>{
+ const storage=new Map(),ended={...summary(a,"Private Synthetic"),source:"website",status:"ended",endedAt:"2026-11-03T04:00:00Z"};
+ const api={storage,inbox:()=>({conversations:[ended]})};
+ const h=harness(api);h.mount();await tick();assert.equal(historyDotVisible(h),true);
+ h.action("data-human-previous");h.action("data-human-previous");assert.equal(historyDotVisible(h),false);
+ const serialized=[...storage.values()].join("");assert.doesNotMatch(serialized,/Private|synthetic@|token|message/i);assert.match(serialized,/a{64}/);
+ h.chat.reset();h.mount();await tick();assert.equal(historyDotVisible(h),false);h.chat.reset();
+ const restarted=harness(api);restarted.mount();await tick();assert.equal(historyDotVisible(restarted),false);
+ restarted.state.owner="another-staff";restarted.mount();await tick();assert.equal(historyDotVisible(restarted),true);
+ restarted.state.owner="synthetic-staff";restarted.mount();await tick();assert.equal(historyDotVisible(restarted),false);restarted.chat.reset();
+});
+
+test("a continued mobile chat ending again is new history; feedback, stale data and repeated polling are not",async()=>{
+ let row={...summary(a,"Patient A"),status:"ended",endedAt:"2026-11-03T04:00:00Z",updatedAt:"2026-11-03T04:00:00Z"};
+ const h=harness({inbox:()=>({conversations:[row]})});h.mount();await tick();h.action("data-human-previous");h.action("data-human-previous");
+ row={...row,updatedAt:"2026-11-03T04:01:00Z",feedback:{rating:"up"}};h.refresh();await tick();assert.equal(historyDotVisible(h),false);
+ row={...row,status:"waiting",cycle:2,endedAt:undefined,updatedAt:"2026-11-03T04:02:00Z"};h.refresh();await tick();assert.equal(historyDotVisible(h),false);
+ const current=row;
+ row={...row,cycle:1,status:"ended",endedAt:"2026-11-03T04:00:00Z",updatedAt:"2026-11-03T04:00:00Z"};h.refresh();await tick();assert.equal(historyDotVisible(h),false);
+ row={...current,status:"ended",endedAt:"2026-11-03T04:03:00Z",updatedAt:"2026-11-03T04:03:00Z"};h.refresh();await tick();assert.equal(historyDotVisible(h),true);
+ h.action("data-human-previous");h.action("data-human-previous");h.refresh();await tick();assert.equal(historyDotVisible(h),false);h.chat.reset();
+});
+
+test("new history while history is visible is seen, but an inactive view cannot acknowledge it",async()=>{
+ let rows=[];const h=harness({inbox:()=>({conversations:rows})});h.mount();await tick();h.action("data-human-previous");
+ rows=[{...summary(a,"Patient A"),status:"ended",endedAt:"2026-11-03T04:00:00Z"}];h.refresh();await tick();
+ h.action("data-human-previous");assert.equal(historyDotVisible(h),false);
+ h.action("data-human-previous");
+ rows.push({...summary(b,"Patient B"),status:"ended",endedAt:"2026-11-03T04:01:00Z"});
+ h.state.visible=false;h.refresh();await tick();h.state.visible=true;h.action("data-human-previous");h.refresh();await tick();assert.equal(historyDotVisible(h),true);
+ h.action("data-human-previous");h.action("data-human-previous");assert.equal(historyDotVisible(h),false);h.chat.reset();
+});
+
+test("a history response arriving while minimized is not acknowledged until history becomes visible",async()=>{
+ const slow=deferred(),storage=new Map();let delayed=false;
+ const h=harness({storage,inbox:()=>delayed?slow.promise:{conversations:[]}});h.mount();await tick();h.action("data-human-previous");
+ delayed=true;h.refresh();await tick();h.state.hidden=true;
+ slow.resolve({conversations:[{...summary(a,"Patient A"),status:"ended",endedAt:"2026-11-03T04:00:00Z"}]});await tick();
+ assert.equal(storage.size,0);h.state.hidden=false;h.action("data-human-previous");assert.equal(historyDotVisible(h),true);
+ h.action("data-human-previous");assert.equal(storage.size,1);h.action("data-human-previous");assert.equal(historyDotVisible(h),false);h.chat.reset();
+});
+
+test("legacy native records without endedAt keep their seen history state after feedback and a restart",async()=>{
+ const storage=new Map();let row={...summary(a,"Patient A"),status:"ended"};
+ const h=harness({storage,inbox:()=>({conversations:[row]})});h.mount();await tick();h.action("data-human-previous");h.action("data-human-previous");h.chat.reset();
+ row={...row,updatedAt:"2026-11-03T04:00:00Z",feedback:{rating:"up"}};h.mount();await tick();assert.equal(historyDotVisible(h),false);h.chat.reset();
+});
+
+test("blocked or corrupt history preferences cannot break chat or keep a seen dot stuck",async()=>{
+ for(const storage of [new Map([["alphastar.human-chat.history-seen.v1:synthetic-staff","not json"]]),{get(){throw Error("Blocked");},set(){throw Error("Blocked");}}]){
+  const h=harness({storage,inbox:()=>({conversations:[{...summary(a,"Patient A"),status:"ended"}]})});h.mount();await tick();assert.equal(historyDotVisible(h),true);
+  h.action("data-human-previous");h.action("data-human-previous");h.refresh();await tick();assert.equal(historyDotVisible(h),false);h.chat.reset();
+ }
+});
+
+test("current/history titles are handed to the top heading with no duplicate inside the workspace",async()=>{
+ const h=harness();h.mount();await tick();assert.equal(h.chat.pageTitle(),"Current chats");assert.deepEqual(h.state.headings,["Current chats"]);
+ assert.doesNotMatch(h.chat.markup(),/data-human-view-title|<header class="human-chat-toolbar"><h2/);
+ h.refresh();await tick();assert.deepEqual(h.state.headings,["Current chats"]);
+ h.action("data-human-previous");assert.equal(h.chat.pageTitle(),"Chats history");assert.deepEqual(h.state.headings,["Current chats","Chats history"]);
+ h.refresh();await tick();assert.deepEqual(h.state.headings,["Current chats","Chats history"]);
+ h.action("data-human-previous");assert.equal(h.state.headings.at(-1),"Current chats");h.chat.reset();assert.equal(h.chat.pageTitle(),"Current chats");
 });

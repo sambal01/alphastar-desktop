@@ -16,7 +16,7 @@ function fixture() {
     state: { role: 'admin', subview: 'list', filter: 'all', accountTypeFilter: 'all', search: '', firebase: { uid: 'team-z' },
       appointmentListView: 'history', appointmentView: 'mobile', appointmentServiceFilter: 'all', appointmentStatusFilter: 'all', appointmentDateMode: 'all',
       queueHistoryStatusFilter: 'all', queueHistoryServiceFilter: 'all', medicalRecordsView: 'approval' },
-    esc: smpe.escape, cap: String, initials: () => 'SP', statusBadge: String, fmtDate: String,
+    esc: smpe.escape, cap: String, initials: () => 'SP', statusBadge: String, fmtDate: String, desktopWorkspaceRole: () => 'admin',
     clinicAccountTypeLabel: item => item.accountType === 'admin' ? 'Admin' : item.accountType === 'doctor' ? 'Doctor' : 'Staff',
     queueMetric: () => '', isQueueEntryServing: () => false, nextAvailableQueueEntry: () => null, queueCount: () => 0,
     homeServiceFilterNames: () => ['Anti-Rabies Vaccine'], appointmentSourceMatchesView: () => true,

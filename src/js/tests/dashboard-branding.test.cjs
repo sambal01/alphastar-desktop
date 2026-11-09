@@ -14,9 +14,9 @@ function functionSource(name) {
 }
 
 function renderer(role) {
-  const profile = { accountId: role === "admin" ? "ADM-0001" : "STF-0001", photo: "data:image/png;base64,stored-profile-photo" };
+  const profile = { accountId: role === "admin" ? "ADM-0001" : "STF-0001", accountRole: role === "admin" ? "admin" : "staff", accountType: role, photo: "data:image/png;base64,stored-profile-photo" };
   const context = vm.createContext({
-    state: { role, chartRange: "this_week" },
+    state: { role: role === "doctor" ? "staff" : role, chartRange: "this_week" },
     data: { inventory: [], appointments: [], queue: [], staff: [], patients: [], schedules: [] },
     todayISO: "2026-10-12",
     AlphaHistoryActivity: require("../history-activity"),
@@ -30,7 +30,7 @@ function renderer(role) {
     esc: value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
     statusBadge: value => value,
   });
-  for (const name of ["appLogoSrc", "dashboardLogoSrc", "metric", "dashboardList", "dashboardOverviewModel", "renderDashboardHistoryActivity", "renderDashboard"]) vm.runInContext(functionSource(name), context);
+  for (const name of ["clinicAccountTypeLabel", "desktopWorkspaceRole", "appLogoSrc", "dashboardLogoSrc", "metric", "dashboardList", "dashboardOverviewModel", "renderDashboardHistoryActivity", "renderDoctorDashboard", "renderDashboard"]) vm.runInContext(functionSource(name), context);
   return { context, profile };
 }
 
@@ -52,6 +52,19 @@ test("Dashboard uses the existing transparent clinic logo instead of profile pho
   assert.match(html, /class="welcome-brand"><img class="welcome-brand-logo" src="\.\/assets\/alphastarlogo\.png" alt="Alphastar logo"/);
   assert.doesNotMatch(html, /welcome-profile-circle|welcome-avatar-image|stored-profile-photo/);
   assert.equal(profile.photo, savedPhoto, "Dashboard branding must not delete account photos");
+});
+
+test("Admin and Staff share the Doctor welcome layout without description paragraphs", () => {
+  for (const role of ["admin", "staff", "doctor"]) {
+    const html = renderer(role).context.renderDashboard();
+    const welcome = html.match(/<div class="welcome-copy">([\s\S]*?)<div class="welcome-brand">/);
+    assert.ok(welcome, `${role} welcome content is present`);
+    assert.match(welcome[1], /^<span class="portal-kicker">[^<]+<\/span><h2>Welcome back, Test!<\/h2><div class="portal-pills">/);
+    assert.match(welcome[1], /ACCOUNT: (?:ADM|STF)-0001/);
+    assert.match(welcome[1], new RegExp(`ROLE: ${role === "admin" ? "Administrator" : role === "doctor" ? "Doctor" : "Staff"}`));
+    assert.doesNotMatch(welcome[1], /<p\b/);
+    assert.doesNotMatch(html, /Oversee clinic activity, staff accounts, and daily performance from one place\.|Manage patient appointments, queue updates, and daily clinic tasks with ease\./);
+  }
 });
 
 test("dashboard icon stays separate from sidebar and login wordmarks during logo refresh", () => {
@@ -84,4 +97,20 @@ test("dashboard preserves Admin analytics and shared activity without Staff shor
     assert.match(html, /Patients in Queue/);
     assert.match(html, /Patient Records/);
   }
+});
+
+test("Doctor dashboard contains only real queue activity and queue analytics, and no dashboard shows Available Doctors", () => {
+  for (const role of ["admin", "staff", "doctor"]) assert.doesNotMatch(renderer(role).context.renderDashboard(), /Available Doctors/);
+  const { context: c } = renderer("doctor");
+  const today = c.AlphaHistoryActivity.today();
+  c.data.queue = [{ id: "waiting", status: "waiting" }, { id: "called", status: "called" }, { id: "done", status: "done", completedAt: today + "T01:00:00Z" }];
+  const html = c.renderDashboard();
+  assert.match(html, /ALPHASTAR DOCTOR PORTAL|data-dashboard-role="doctor"/);
+  assert.match(html, /Queue analytics/); assert.match(html, /Queue Distribution/);
+  assert.match(html, /data-dashboard-chart="queue"/); assert.match(html, /Completed Today/);
+  assert.equal((html.match(/data-dashboard-history="queue"/g) || []).length, 1);
+  assert.doesNotMatch(html, /Available Doctors|Home Service|SMPE|Medicine Stock|Inventory overview|Registered Clinic Accounts|Appointments Today|Pending Requests|data-dashboard-history="(?:home|smpe)"/);
+  const model = c.dashboardOverviewModel();
+  assert.equal(model.active.length, 2); assert.equal(model.consultations.days.at(-1).count, 1);
+  assert.deepEqual(Array.from(model.queueCounts, row => row.count), [1, 1, 0]);
 });

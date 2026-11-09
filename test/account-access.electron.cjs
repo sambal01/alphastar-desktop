@@ -33,6 +33,7 @@ functions.push("submitClinicAccountEditSection", "cleanStaffFormData", "validEma
 functions.push("clinicAccountEditSecurityNames", "resetClinicAccountEditConfirmation", "confirmClinicAccountEditSection", "syncClinicAccountEditSaveState");
 functions.push("renderInventory", "renderInventoryForm", "inventoryActions", "inventoryCalculatorButton", "inventoryDetailDialog", "infoBlock", "infoRow");
 functions.push("filteredPatientAccounts");
+functions.push("desktopWorkspaceRole");
 
 app.whenReady().then(async () => {
   const testWindow = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, partition: "account-access-regression" } });
@@ -64,7 +65,7 @@ app.whenReady().then(async () => {
       const profileMenuMarkup = () => '', renderTvDisplayMarkup = () => '';
       const renderQueue = renderDashboard, renderRecords = renderDashboard, renderSchedule = renderDashboard, renderAppointments = renderDashboard, renderSystemLogs = renderDashboard;
       const updateClock = () => {}, initPage = () => {}, syncTopbarProfileMenu = () => {}, syncTvExitControls = () => {};
-      const canRefreshDashboardInPlace = () => false, destroyDashboardCharts = () => {}, persistViewState = () => {}, clearRenderedScreenTransition = () => {}, scheduleRealtimePoll = () => {};
+      const canRefreshDashboardInPlace = () => false, canRefreshHumanChatInPlace = () => false, destroyDashboardCharts = () => {}, persistViewState = () => {}, clearRenderedScreenTransition = () => {}, scheduleRealtimePoll = () => {};
       const resetWorkspaceScroll = () => {}, toast = () => {};
       const normalizeEmail = value => String(value || '').trim().toLowerCase();
       const renewSecureDesktopSession = async () => true;
@@ -165,7 +166,9 @@ app.whenReady().then(async () => {
       check(state.page === 'patients' && clearedDrafts === 1 && !modalRoot.innerHTML, 'Confirm opens requested destination');
       check(document.querySelector('[data-patient-access="synthetic-patient"]') && document.querySelector('[data-access-view="patients"].active'), 'Patient directory remains usable');
       admin.name = 'Fredilito Reyes Sambal'; admin.photo = 'data:image/png;base64,stored-photo';
-      await click('[data-access-view="profile"]');
+      check(!document.querySelector('[data-access-view="profile"]'), 'Update Profile is hidden from Account Access');
+      openAccountAccess('profile');
+      check(!document.querySelector('.access-subnav-btn.active'), 'My Profile does not highlight a different account section');
       check(document.querySelector('#profileForm') && !document.querySelector('[data-attendance], [data-dtr-apply]'), 'Update Profile replaces attendance screens');
       check(!document.querySelector('[data-change-photo], [data-remove-photo], #profilePhotoInput, .profile-photo-image, .topbar-profile img'), 'Photo controls and photos are not displayed');
       check(document.querySelector('[data-profile-section="details"] > .profile-inline-identity .avatar').textContent === 'FS', 'Profile identity is inside Personal Information');
@@ -588,10 +591,11 @@ app.whenReady().then(async () => {
         return Boolean(action && action.textContent.trim() === 'Disable' && action.dataset.patientAccessMode === 'disable');
       };
       return { clicksPassed: true, clearedDrafts, childLabels: [...document.querySelectorAll('.access-subnav-btn')].map(button => button.textContent.trim()), layoutFits: window.checkAccountAccessLayout() };
-    })()`);
+    })().catch(error => ({ qaError: error.stack || error.message }))`);
+    assert.equal(result.qaError, undefined, result.qaError);
     assert.equal(result.clicksPassed, true);
     assert.equal(result.layoutFits, true, "Account Access labels fit at 1280px");
-    assert.deepEqual(result.childLabels, ["Account Management", "Patient Accounts", "Update Profile"]);
+    assert.deepEqual(result.childLabels, ["Account Management", "Patient Accounts"]);
     assert.equal(await testWindow.webContents.executeJavaScript('window.checkAccountSectionSaves()'), true, 'Staged password/PIN checks, Save-only updates, validation, duplicate prevention, failure recovery and account-switch isolation');
     const output = path.join(__dirname, "../out/account-access-qa");
     fs.mkdirSync(output, { recursive: true });

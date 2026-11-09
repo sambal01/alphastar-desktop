@@ -57,38 +57,44 @@ app.whenReady().then(async () => {
       check(same() && !state.queueAction, "Clicking nested backdrop keeps Manage");
       action("called"); closeModal(); check(same() && !state.queueAction, "Generic close also cancels only nested confirmation");
       action("called"); await confirm();
-      check(same() && !state.queueAction && status() === "Called" && modal().querySelector('[data-status="in_consultation"]'), "Call Patient updates Called and Start Service in same Manage");
+      check(same() && !state.queueAction && status() === "Called" && modal().querySelector('[data-status="completed"]').textContent === "Complete Queue" && !modal().querySelector('[data-status="in_consultation"]'), "Call Patient exposes Complete Queue only in same Manage");
       check(document.querySelector(".queue-table tbody").textContent.includes("Called"), "Queue list also refreshes Called");
       check(data.queue.length === 1 && data.queue[0].id === "synthetic-ticket", "Legacy embedded ID does not create a duplicate ticket");
-      action("in_consultation"); cancel();
-      check(same() && status() === "Called" && window.__writes.length === 1, "Cancel Start Service preserves Called");
-      action("in_consultation"); await confirm();
-      check(same() && status() === "In Consultation" && modal().querySelector('[data-status="completed"]'), "Start Service updates In Consultation and Complete Visit");
-      check(window.__writes.at(-1).input.status === "in_service" && document.querySelector(".queue-table tbody").textContent.includes("In Consultation"), "Canonical API and readable table statuses agree");
-      action("completed"); cancel(); check(same() && status() === "In Consultation", "Cancel Complete Visit preserves service");
+      action("completed"); cancel();
+      check(same() && status() === "Called" && window.__writes.length === 1, "Cancel Complete Queue preserves Called");
       action("completed"); await confirm();
-      check(same() && status() === "Completed" && !modal().querySelector("[data-queue-status]"), "Complete Visit refreshes same modal with no further actions");
+      check(same() && status() === "Completed" && !modal().querySelector("[data-queue-status]"), "Complete Queue refreshes same modal with no further actions");
+      check(window.__writes.at(-1).input.status === "done" && window.__writes.at(-1).input.completeQueue === true && window.__writes.length === 2, "Complete Queue sends one terminal write without a hidden Start Service write");
       check(!document.querySelector('[data-queue-manage="synthetic-ticket"]'), "Completed visit leaves Ongoing list");
+      check(queueRowsForView("history").some(row => row.id === "synthetic-ticket"), "Completed queue appears in History");
       window.__prepareQueue(); await settle(); action("cancelled"); await confirm();
       check(same() && status() === "Cancelled" && !modal().querySelector("[data-queue-status]"), "Cancel Queue saves terminal status without closing Manage");
       window.__prepareQueue(); await settle(); window.__mode = "failure"; action("called"); await confirm();
       check(same() && !!modal().querySelector(".queue-action-error") && status() === "Waiting" && data.queue[0].status === "waiting", "Failure keeps nested popup and original status");
       check(getComputedStyle(modal().querySelector(".queue-action-error")).color === "rgb(180, 35, 24)", "Save failure is a red inline error");
       window.__mode = "success"; await confirm(); check(same() && status() === "Called", "Failed save can be retried in place");
+      window.__mode = "failure"; action("completed"); await confirm();
+      check(same() && !!state.queueAction && data.queue[0].status === "called" && queueRowsForView("history").length === 0, "Failed Complete Queue stays called in Ongoing and never invents a History record");
+      window.__mode = "success"; await confirm();
+      check(same() && status() === "Completed" && queueRowsForView("history").length === 1, "Retrying Complete Queue moves the server-confirmed entry to History");
       window.__prepareQueue(); await settle(); window.__mode = "missing"; action("called"); await confirm();
       check(!!state.queueAction && status() === "Waiting" && !window.__notices.length, "Missing saved response never invents success"); cancel();
       action("called"); data.queue[0].status = "called"; const before = window.__writes.length; await confirm();
       check(window.__writes.length === before && /queue changed/i.test(modal().querySelector(".queue-action-error").textContent), "Changed live status prevents stale write");
-      cancel(); check(same() && status() === "Called" && !!modal().querySelector('[data-status="in_consultation"]'), "Cancel refreshes changed remote state and actions");
+      cancel(); check(same() && status() === "Called" && !!modal().querySelector('[data-status="completed"]'), "Cancel refreshes changed remote state and actions");
       window.__prepareQueue(); await settle(); window.__mode = "pending"; action("called");
       const first = submitQueueActionConfirmation(); await settle(); const second = await submitQueueActionConfirmation();
       check(second === false && window.__writes.length === 1 && [...modal().querySelectorAll(".queue-action-layer button")].every(button => button.disabled), "Pending save disables controls and duplicate submission");
       closeModal(); check(same() && !!state.queueAction, "Busy confirmation cannot be dismissed midway");
       window.__finishSave(); await first; check(same() && status() === "Called", "Pending save resolves in same dialog");
+      window.__prepareQueue("called", { appointmentServiceId: "synthetic-step-one", nextService: "ECG" }); await settle();
+      action("completed"); check(modal().querySelector("#queueActionDescription").textContent.includes("all remaining services"), "Whole-queue confirmation explicitly covers remaining planned services");
+      await confirm();
+      check(same() && status() === "Completed" && queueRowsForView("history").length === 1 && window.__writes.length === 1, "Linked queue completes in one write and goes to History");
       window.__prepareQueue("in_consultation", { appointmentServiceId: "synthetic-step-one", nextService: "ECG" }); await settle();
       window.__savedOverride = { status: "waiting", journeyStatus: "transferred_to_next_service", appointmentServiceId: "synthetic-step-two", serviceName: "ECG", floor: "2nd Floor", room: "202", nextService: "" };
       action("completed"); await confirm(); delete window.__savedOverride;
-      check(same() && status() === "Transferred To Next Service" && modal().textContent.includes("ECG") && data.queue[0].status === "waiting", "Intermediate service follows actual transfer response, not completed visit");
+      check(same() && status() === "In Consultation" && !!state.queueAction && modal().querySelector('.queue-action-error').textContent.includes('did not complete'), "An outdated server transfer cannot masquerade as whole-queue completion");
       for (const kind of ["owner", "generation", "logout", "replacement"]) {
         window.__prepareQueue(); await settle(); window.__mode = "pending"; action("called"); const pending = submitQueueActionConfirmation(); await settle();
         if (kind === "owner") state.firebase.uid = "other-synthetic-staff";
@@ -99,8 +105,8 @@ app.whenReady().then(async () => {
         check(data.queue[0].status === "waiting" && !window.__notices.length, kind + " discards obsolete response");
       }
       window.__prepareQueue("called"); await settle(); loadFirebaseData = async () => { throw Error("Synthetic refresh unavailable"); };
-      action("in_consultation"); await confirm(); loadFirebaseData = async () => false;
-      check(same() && status() === "In Consultation" && !state.queueAction, "Confirmed save is retained even if subsequent reload fails");
+      action("completed"); await confirm(); loadFirebaseData = async () => false;
+      check(same() && status() === "Completed" && !state.queueAction, "Confirmed completion is retained even if subsequent reload fails");
       window.__prepareQueue("in_consultation"); await settle();
       action("completed"); document.querySelector("[data-queue-action-confirm]").focus();
       document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
@@ -116,15 +122,15 @@ app.whenReady().then(async () => {
       win.setContentSize(width, 900);
       const fits = await evaluate(async ({ theme }) => {
         window.__prepareQueue("called"); await new Promise(resolve => setTimeout(resolve, 80)); document.documentElement.dataset.theme = theme;
-        document.querySelector('[data-status="in_consultation"]').click(); await document.fonts.ready; await new Promise(resolve => setTimeout(resolve, 100));
+        document.querySelector('[data-status="completed"]').click(); await document.fonts.ready; await new Promise(resolve => setTimeout(resolve, 100));
         const modal = document.querySelector(".queue-detail-modal"), box = modal.querySelector(".queue-action-confirmation"), m = modal.getBoundingClientRect(), b = box.getBoundingClientRect();
         return m.left >= 0 && m.right <= innerWidth && b.left >= m.left && b.right <= m.right && b.top >= m.top && b.bottom <= m.bottom && box.scrollWidth <= box.clientWidth && !box.querySelector("i,svg");
       }, { theme });
       assert.equal(fits, true, "nested popup fits " + width + " " + theme);
       await new Promise(resolve => { win.webContents.once("paint", resolve); win.webContents.invalidate(); });
-      fs.writeFileSync(path.join(output, "queue-confirm-start-" + width + "-" + theme + ".png"), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
+      fs.writeFileSync(path.join(output, "queue-confirm-complete-" + width + "-" + theme + ".png"), (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
     }
     await evaluate(() => { cancelQueueActionConfirmation({ force: true }); closeModal(); state.firebase = null; stopRealtimeSync(); clearTimeout(formDraftSaveTimer); resetTvExitControls(); });
-    safeWrite(1, "PASS: " + checks + " inline queue confirmation checks and 6 responsive/theme checks. Cancel stays in Manage; saved Called/In Consultation/Completed/Cancelled and next-service transfers refresh in place; failures, stale sessions and duplicate clicks covered. No live network/data.\nQA output: " + output + "\n");
+    safeWrite(1, "PASS: " + checks + " inline queue confirmation checks and 6 responsive/theme checks. Complete Queue replaces Start Service and reaches History with one terminal write; cancellation, failures, stale sessions, outdated servers and duplicate clicks covered. No live network/data.\nQA output: " + output + "\n");
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }).then(() => app.quit()).catch(error => { safeWrite(2, String(error.stack || error) + "\n"); app.exit(1); });

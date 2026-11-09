@@ -1043,6 +1043,10 @@ let tvExitHideTimer = null;
 let tvExitVisibleUntil = 0;
 let tvIdleResumeContext = null;
 let tvQueuePageStartedAt = 0;
+const tvCalledDisplay = AlphaTvQueueDisplay.create({
+  read: owner => sessionStorage.getItem(`alphastar:tv-calls:${owner}`),
+  write: (owner, value) => sessionStorage.setItem(`alphastar:tv-calls:${owner}`, value),
+});
 let desktopPinLockContext = null;
 let desktopPinRecoveryDialog = null;
 const desktopIdleGuard = AlphaDesktopPinLock.create({
@@ -2615,6 +2619,11 @@ const navByRole = {
     ["inventory", "fa-pills", "Medicine Inventory"],
     ["reports", "fa-chart-column", "Generate Reports"],
   ],
+  doctor: [
+    ["dashboard", "fa-chart-pie", "Dashboard"],
+    ["queue", "fa-list-ol", "Queue Monitoring"],
+    ["records", "fa-file-waveform", "Patient Records"],
+  ],
 };
 
 const pageMeta = {
@@ -2648,6 +2657,7 @@ function medicalRecordsViewOptions() {
 }
 
 function workspacePageMeta(page = state.page) {
+  if (page === "human-chat") return [window.AlphaHumanChat?.pageTitle?.() || "Current chats", ""];
   if (page === "queue") {
     const selected = state.filter === "history" ? "history" : "ongoing";
     const view = queueViewOptions().find(([id]) => id === selected);
@@ -2703,7 +2713,7 @@ function isAccountAccessPage(page, role = state.role) {
 
 function canAccessDesktopPage(page, role = state.role) {
   return (
-    (navByRole[role] || []).some(([id]) => id === page) ||
+    (navByRole[desktopWorkspaceRole(role)] || []).some(([id]) => id === page) ||
     isAccountAccessPage(page, role)
   );
 }
@@ -2913,23 +2923,25 @@ function refreshHistoryActivityPanel(template, kind) {
 }
 
 function dashboardOverviewModel() {
+  const doctor = desktopWorkspaceRole() === "doctor";
   return AlphaDashboardOverview.build({
     queue: data.queue,
     appointments: data.appointments,
-    homeAppointments: data.appointments.filter(appointment => appointmentSourceMatchesView(appointment, "all")).map(appointment => ({
+    homeAppointments: doctor ? [] : data.appointments.filter(appointment => appointmentSourceMatchesView(appointment, "all")).map(appointment => ({
       ...appointment, status: appointmentStatus(appointment), slot: appointmentTimeSlotLabel(appointment), serviceName: appointmentServiceName(appointment),
     })),
-    inventory: data.inventory,
-    reviews: smpeData().history,
+    inventory: doctor ? [] : data.inventory,
+    reviews: doctor ? [] : smpeData().history,
   });
 }
 
 function renderDashboardHistoryActivity() {
+  const doctor = desktopWorkspaceRole() === "doctor";
   return AlphaHistoryActivity.renderDashboard({
     queue: queueRowsForView("history").map(queueHistoryDateKey),
-    home: data.appointments.filter(appointment => appointmentSourceMatchesView(appointment, "mobile") && isAppointmentHistoryEntry(appointment)).map(appointment => appointment.date),
-    smpe: smpeData().history.map(item => smpeDirectoryDateKey(item.record.reviewedAt)),
-  }, state.dashboardHistoryEnd || AlphaHistoryActivity.today());
+    home: doctor ? [] : data.appointments.filter(appointment => appointmentSourceMatchesView(appointment, "mobile") && isAppointmentHistoryEntry(appointment)).map(appointment => appointment.date),
+    smpe: doctor ? [] : smpeData().history.map(item => smpeDirectoryDateKey(item.record.reviewedAt)),
+  }, state.dashboardHistoryEnd || AlphaHistoryActivity.today(), doctor ? { kinds: ["queue"] } : {});
 }
 
 function refreshDashboardHistoryInPlace(template) {
@@ -2960,6 +2972,7 @@ function changeDashboardHistoryDate(value) {
 function openDashboardHistory(button) {
   if (state.screen !== "app" || state.page !== "dashboard" || !["admin", "staff"].includes(state.role)) return false;
   const kind = button.dataset.dashboardHistoryKind, date = button.dataset.dashboardHistoryDate;
+  if (desktopWorkspaceRole() === "doctor" && kind !== "queue") return false;
   if (!["queue", "smpe", "home"].includes(kind) || date !== "" && !AlphaHistoryActivity.validDay(date)) return false;
   if (kind === "queue") {
     openQueueView("history");
@@ -3560,7 +3573,7 @@ function canRefreshDashboardInPlace(pageChanged) {
     state.page === "dashboard" &&
     !pageChanged &&
     !state.tvDisplayOpen &&
-    pageContent?.querySelector(".dashboard-page")?.dataset.dashboardRole === state.role &&
+    pageContent?.querySelector(".dashboard-page")?.dataset.dashboardRole === desktopWorkspaceRole() &&
     tvDisplayMatches
   );
 }
@@ -3574,7 +3587,8 @@ function canRefreshHumanChatInPlace(pageChanged) {
 
 function mountHumanChat() {
   if (state.screen !== "app" || !state.firebase?.uid || !["admin", "staff"].includes(state.role) || !window.AlphaHumanChat?.mount) return;
-  window.AlphaHumanChat.mount({ owner: state.firebase.uid, role: state.role, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, isAuthorized: () => state.screen === "app" && ["admin", "staff"].includes(state.role), isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
+  if (!canAccessDesktopPage("human-chat")) { window.AlphaHumanChat?.reset?.(); return; }
+  window.AlphaHumanChat.mount({ owner: state.firebase.uid, role: state.role, selected: state.humanChatId, currentOwner: () => state.firebase?.uid, token: () => state.firebase?.idToken, ensureSession: ensureFirebaseSession, onSelect: id => { state.humanChatId = id; }, onViewChange: syncWorkspaceHeading, isAuthorized: () => state.screen === "app" && ["admin", "staff"].includes(state.role), isCurrent: () => state.screen === "app" && state.page === "human-chat" && Boolean(state.firebase?.uid) && !state.tvDisplayOpen });
 }
 
 function refreshHumanChatInPlace() {
@@ -3693,6 +3707,7 @@ function render({ keepWorkspaceScroll = false } = {}) {
   if (state.screen === "app" && state.pendingRemoteData) applyPendingRemoteData({ renderAfter: false });
   const pageChanged = lastRenderedPage !== state.page;
   lastRenderedPage = state.page;
+  if (refreshProfileInPlace(pageChanged)) return;
   if (canRefreshHumanChatInPlace(pageChanged)) {
     refreshHumanChatInPlace();
     return;
@@ -5185,7 +5200,8 @@ function syncProfileSaveState(formElement = document.querySelector("#profileForm
   const changed = profileSaveSignature(values) !== profileSaveSignature(activeProfile()) ||
     ["password", "pin"].some(section => profileSecurityNames(section).some(name => Boolean(values[name])));
   state.formDirty = changed;
-  if (button) { button.disabled = !changed; button.setAttribute("aria-disabled", String(!changed)); }
+  const unavailable = !changed || Object.keys(formElement.profileVerifications || {}).length > 0;
+  if (button) { button.disabled = unavailable; button.setAttribute("aria-disabled", String(unavailable)); }
   return changed;
 }
 
@@ -5209,9 +5225,11 @@ function resetProfileConfirmation(formElement, section) {
   const button = panel?.querySelector("[data-profile-action]");
   if (!panel || !button) return;
   if (formElement.profileConfirmations) delete formElement.profileConfirmations[section];
+  if (formElement.profileVerifications) delete formElement.profileVerifications[section];
   panel.dataset.confirmed = "false";
   button.innerHTML = "Confirm";
   button.classList.remove("confirmed");
+  button.removeAttribute("aria-busy");
   button.setAttribute("aria-pressed", "false");
   button.disabled = Boolean(formElement.dataset.profileBusy);
   button.setAttribute("aria-label", section === "password" ? "Confirm password change" : "Confirm account PIN");
@@ -5219,9 +5237,10 @@ function resetProfileConfirmation(formElement, section) {
   if (status) { status.textContent = ""; status.classList.remove("success", "error"); }
 }
 
-// Confirm checks staged values; the backend authorizes credentials only on Save Changes.
-function confirmProfileSection(formElement, section) {
+// Verify current credentials without saving the staged replacement values.
+async function confirmProfileSection(formElement, section) {
   if (!formElement || formElement.dataset.profileBusy || !["password", "pin"].includes(section)) return false;
+  if (formElement.profileVerifications?.[section]) return false;
   const panel = formElement.querySelector(`[data-profile-section="${section}"]`);
   const button = panel?.querySelector("[data-profile-action]");
   if (!button) return false;
@@ -5233,7 +5252,46 @@ function confirmProfileSection(formElement, section) {
     toast(error, "error");
     return false;
   }
-  // Keep confirmation only in this form's memory, never in drafts or browser storage.
+  const owner = state.firebase?.uid;
+  const attempt = {};
+  const current = () => formElement.isConnected && owner && owner === state.firebase?.uid &&
+    formElement.profileVerifications?.[section] === attempt &&
+    profileSecurityNames(section).every(name => profileFormValues(formElement)[name] === values[name]);
+  if (!owner || !state.firebase?.idToken) { toast("Please sign in again to verify your credentials.", "error"); return false; }
+  formElement.profileVerifications ||= {};
+  formElement.profileVerifications[section] = attempt;
+  button.textContent = "Checking...";
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  syncProfileSaveState(formElement);
+  try {
+    await ensureFirebaseSession();
+    if (!current()) return false;
+    const result = section === "password"
+      ? await AlphaFirebase.verifyStaffPassword(normalizeEmail(state.firebase.email || activeProfile().email), values.currentPassword, owner)
+      : await AlphaFirebase.verifyStaffPin(state.firebase.idToken, values.currentPin);
+    if (!current()) return false;
+    if (result?.verified !== true) throw new Error("Your credentials could not be verified. Please try again.");
+  } catch (cause) {
+    if (current()) {
+      resetProfileConfirmation(formElement, section);
+      const message = section === "password" && /Invalid credentials|INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS/i.test(cause.message || "")
+        ? "Incorrect current password. Please try again." : AlphaFirebase.friendlyError(cause);
+      status.textContent = message; status.classList.add("error");
+      toast(message, "error");
+    }
+    return false;
+  } finally {
+    if (formElement.profileVerifications?.[section] === attempt) {
+      delete formElement.profileVerifications[section];
+      button.removeAttribute("aria-busy");
+      button.textContent = "Confirm";
+      button.disabled = Boolean(formElement.dataset.profileBusy);
+    }
+    if (formElement.isConnected && owner === state.firebase?.uid) syncProfileSaveState(formElement);
+  }
+  if (!formElement.isConnected || owner !== state.firebase?.uid || !profileSecurityNames(section).every(name => profileFormValues(formElement)[name] === values[name])) return false;
+  // Confirmation stays only in this form's memory, never in browser storage.
   formElement.profileConfirmations ||= {};
   formElement.profileConfirmations[section] = { owner: state.firebase?.uid, values: profileSecurityNames(section).map(name => values[name]) };
   panel.dataset.confirmed = "true";
@@ -5241,8 +5299,8 @@ function confirmProfileSection(formElement, section) {
   button.classList.add("confirmed");
   button.setAttribute("aria-pressed", "true");
   button.disabled = true;
-  button.setAttribute("aria-label", (section === "password" ? "Password requirements" : "PIN requirements") + " verified. Not saved yet.");
-  status.textContent = "Requirements verified. Click Save Changes to apply.";
+  button.setAttribute("aria-label", (section === "password" ? "Current password" : "Account PIN") + " verified. Not saved yet.");
+  status.textContent = "Verified. Click Save Changes to apply.";
   status.classList.add("success");
   syncProfileSaveState(formElement);
   return true;
@@ -5272,6 +5330,7 @@ function cancelProfileChanges(formElement) {
 
 async function submitProfileChanges(formElement) {
   if (!formElement || formElement.dataset.profileBusy) return false;
+  if (Object.keys(formElement.profileVerifications || {}).length) return false;
   if (!syncProfileSaveState(formElement)) return false;
   const values = profileFormValues(formElement), profile = activeProfile();
   const owner = state.firebase?.uid;
@@ -5360,6 +5419,9 @@ async function submitProfileChanges(formElement) {
     return true;
   } catch (cause) {
     if (sameAccount()) {
+      for (const section of securitySections) {
+        if (!completed.includes(section === "pin" ? "Account PIN" : "Password")) resetProfileConfirmation(formElement, section);
+      }
       const prefix = completed.length ? `${completed.join(" and ")} saved. Remaining changes were not saved: ` : "";
       toast(prefix + AlphaFirebase.friendlyError(cause), "error");
     }
@@ -5380,6 +5442,31 @@ async function submitProfileChanges(formElement) {
       if (personalDirty) saveFormDraft(formElement); else clearFormDraft(formElement);
     }
   }
+}
+
+function refreshProfileInPlace(pageChanged) {
+  const form = document.querySelector("#profileForm");
+  if (pageChanged || state.screen !== "app" || state.page !== "access" || !form ||
+      form.dataset.profileOwner !== state.firebase?.uid || form.dataset.profileRole !== state.role) return false;
+  if (!state.formDirty && !form.dataset.profileBusy && !Object.keys(form.profileVerifications || {}).length) {
+    const profile = activeProfile();
+    for (const name of ["name", "email", "contact", "address"]) form.elements.namedItem(name).value = profile[name] || "";
+    form.querySelector(".profile-inline-identity h3").textContent = profile.name;
+    const avatar = form.querySelector(".profile-inline-identity .avatar");
+    avatar.textContent = profileInitials(profile.name) || "?";
+    avatar.setAttribute("aria-label", `${profile.name || "Account"} initials`);
+    const user = currentUser();
+    const headerName = document.querySelector(".profile-meta strong"), headerAvatar = document.querySelector(".topbar-profile .avatar");
+    if (headerName) headerName.textContent = user.shortName;
+    if (headerAvatar) headerAvatar.textContent = user.initials;
+    syncProfileSaveState(form);
+  }
+  syncWorkspaceHeading();
+  syncNotificationBadge();
+  syncThemeControls();
+  syncLogoImages();
+  clearRenderedScreenTransition();
+  return true;
 }
 
 function profileSaveSignature(values, photo = activeProfile().photo) {
@@ -6385,7 +6472,6 @@ function accessViewOptions() {
   return [
     ["accounts", "fa-user-gear", "Account Management"],
     ["patients", "fa-hospital-user", "Patient Accounts"],
-    ["profile", "fa-user-pen", "Update Profile"],
   ];
 }
 
@@ -6465,6 +6551,9 @@ function appointmentViewOptions() {
 }
 
 function sidebarNavItem([id, icon, label]) {
+  if (id === "records" && desktopWorkspaceRole() === "doctor") {
+    return `<li><button type="button" class="nav-btn ${state.page === "records" ? "active" : ""}" data-nav="records"><i class="fa-solid ${icon}" aria-hidden="true"></i>${label}</button></li>`;
+  }
   if (id === "records") {
     const pageActive = state.page === "records";
     const expanded = Boolean(state.recordsMenuOpen ?? pageActive);
@@ -6472,7 +6561,7 @@ function sidebarNavItem([id, icon, label]) {
     return `<li class="records-nav-item"><button type="button" class="nav-btn ${expanded ? "expanded" : ""}" data-nav="records" aria-expanded="${expanded}" aria-controls="medicalRecordsMenu"><i class="fa-solid ${icon}"></i>${label}<i class="fa-solid fa-chevron-down nav-chevron"></i></button><div id="medicalRecordsMenu" class="records-subnav ${expanded ? "open" : ""}" role="group" aria-label="Medical records sections">${medicalRecordsViewOptions().map(([view, viewIcon, viewLabel]) => `<button type="button" class="records-subnav-btn ${pageActive && activeView === view ? "active" : ""}" data-medical-records-view="${view}" aria-current="${pageActive && activeView === view ? "page" : "false"}"><i class="fa-solid ${viewIcon}" aria-hidden="true"></i><span>${viewLabel}</span></button>`).join("")}</div></li>`;
   }
   if (id !== "access" && id !== "schedule" && id !== "appointments" && id !== "queue") {
-    return `<li><button class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}"><i class="fa-solid ${icon}"></i>${label}${id === "human-chat" ? window.AlphaHumanChat?.unreadDot?.() || "" : ""}</button></li>`;
+    return `<li><button class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}"><i class="fa-solid ${icon}"></i>${label}</button></li>`;
   }
 
   const isAccess = id === "access";
@@ -6499,7 +6588,7 @@ function sidebarNavItem([id, icon, label]) {
     : isAppointments
       ? state.appointmentListView === "history" ? "history" : state.appointmentView
       : state.filter;
-  const activeView = validViews.includes(currentView) ? currentView : fallbackView;
+  const activeView = validViews.includes(currentView) ? currentView : isAccess ? null : fallbackView;
   const viewDataset = isAccess
     ? "data-access-view"
     : isAppointments
@@ -6544,14 +6633,22 @@ function sidebarNavItem([id, icon, label]) {
 
 function renderShell() {
   if (state.screen === "pin-lock") return;
+  if (desktopWorkspaceRole() === "doctor" && !canAccessDesktopPage(state.page)) {
+    state.page = "dashboard"; state.filter = "all"; state.subview = "list"; state.selectedId = null;
+  }
   const previousNavList = document.querySelector(".nav-list");
   if (previousNavList) state.navScrollTop = previousNavList.scrollTop;
-  const nav = navByRole[state.role] || navByRole.staff;
+  const nav = navByRole[desktopWorkspaceRole()] || navByRole.staff;
   const [title, sub] = workspacePageMeta();
   const user = currentUser();
   const avatar = esc(user.initials);
   const topbarDateTime = "";
-  app.innerHTML = `<div class="app-shell${screenTransitionClass()}"><aside class="sidebar ${state.sidebarOpen ? "open" : ""}"><div class="sidebar-brand"><div class="brand-logo-wrap"><img class="brand-logo" src="${appLogoSrc()}" alt="Alpha Star Clinic" /></div></div><ul class="nav-list${state.accessMenuOpen || state.scheduleMenuOpen ? " has-open-subnav" : ""}">${nav.map(sidebarNavItem).join("")}</ul><div class="sidebar-spacer"></div><button class="nav-btn sidebar-logout" data-logout><i class="fa-solid fa-arrow-right-from-bracket"></i>Logout</button></aside><div class="sidebar-overlay ${state.sidebarOpen ? "open" : ""}" data-sidebar-close></div><main class="app-main"><header class="topbar"><button class="menu-toggle" data-menu-toggle aria-label="Open navigation"><i class="fa-solid fa-bars"></i><span class="topbar-action-text">Menu</span></button><div class="page-heading"><h1 title="${esc(title)}">${title}</h1><p>${sub}</p></div><div class="topbar-spacer"></div>${topbarDateTime}${notificationButtonMarkup()}<div class="topbar-profile-wrap"><button class="topbar-profile" data-profile-toggle aria-label="Open profile menu" aria-expanded="${state.profileOpen}"><div class="avatar small">${avatar}</div><div class="profile-meta"><strong>${esc(user.shortName)}</strong><span>${esc(user.subtitle)}</span></div><i class="fa-solid fa-chevron-down profile-chevron"></i></button>${state.profileOpen ? profileMenuMarkup() : ""}</div></header><section class="page-content" id="pageContent">${renderPage()}</section></main></div>${state.tvDisplayOpen ? renderTvDisplayMarkup() : ""}`;
+  const markup = `<div class="app-shell${screenTransitionClass()}"><aside class="sidebar ${state.sidebarOpen ? "open" : ""}"><div class="sidebar-brand"><div class="brand-logo-wrap"><img class="brand-logo" src="${appLogoSrc()}" alt="Alpha Star Clinic" /></div></div><ul class="nav-list${state.accessMenuOpen || state.scheduleMenuOpen ? " has-open-subnav" : ""}">${nav.map(sidebarNavItem).join("")}</ul><div class="sidebar-spacer"></div><button class="nav-btn sidebar-logout" data-logout><i class="fa-solid fa-arrow-right-from-bracket"></i>Logout</button></aside><div class="sidebar-overlay ${state.sidebarOpen ? "open" : ""}" data-sidebar-close></div><main class="app-main"><header class="topbar"><button class="menu-toggle" data-menu-toggle aria-label="Open navigation"><i class="fa-solid fa-bars"></i><span class="topbar-action-text">Menu</span></button><div class="page-heading"><h1 title="${esc(title)}">${title}</h1><p>${sub}</p></div><div class="topbar-spacer"></div>${topbarDateTime}${notificationButtonMarkup()}<div class="topbar-profile-wrap"><button class="topbar-profile" data-profile-toggle aria-label="Open profile menu" aria-expanded="${state.profileOpen}"><div class="avatar small">${avatar}</div><div class="profile-meta"><strong>${esc(user.shortName)}</strong><span>${esc(user.subtitle)}</span></div><i class="fa-solid fa-chevron-down profile-chevron"></i></button>${state.profileOpen ? profileMenuMarkup() : ""}</div></header><section class="page-content" id="pageContent">${renderPage()}</section></main></div>${state.tvDisplayOpen ? renderTvDisplayMarkup() : ""}`;
+  const existingShell = state.tvDisplayOpen && app.querySelector?.(".tv-display") && app.querySelector(".app-shell");
+  if (existingShell) {
+    const template = document.createElement("template"); template.innerHTML = markup;
+    existingShell.replaceWith(template.content.firstElementChild);
+  } else app.innerHTML = markup;
   syncTvExitControls();
   const navList = document.querySelector(".nav-list");
   if (navList) navList.scrollTop = state.navScrollTop || 0;
@@ -6641,6 +6738,11 @@ function syncWorkspaceSidebar() {
   const previousScrollTop = sidebarList?.scrollTop || 0;
   document.querySelectorAll(".nav-list [data-nav]").forEach((button) => {
     const id = button.dataset.nav;
+    if (id === "records" && desktopWorkspaceRole() === "doctor") {
+      button.classList.toggle("active", state.page === "records");
+      button.classList.remove("expanded"); button.removeAttribute("aria-expanded");
+      return;
+    }
     const expanded =
       id === "access"
         ? Boolean(state.accessMenuOpen)
@@ -6773,7 +6875,7 @@ function renderWorkspacePageInPlace({ keepWorkspaceScroll = true } = {}) {
 }
 
 function renderPage() {
-  if (!canAccessDesktopPage(state.page)) return `<div class="empty card">This page is restricted to administrators.</div>`;
+  if (!canAccessDesktopPage(state.page)) return `<div class="empty card">This page is restricted for your account.</div>`;
   const pages = {
     "human-chat": () => window.AlphaHumanChat.markup(),
     dashboard: renderDashboard,
@@ -7002,6 +7104,9 @@ function renderQueue() {
     }).join("")
     : `<tr class="queue-empty-row"><td colspan="${isHistoryView ? 8 : 7}"><div class="empty">${emptyMessage}</div></td></tr>`;
 
+  const queueTools = !isHistoryView && desktopWorkspaceRole() !== "doctor"
+    ? '<div class="queue-page-actions" role="group" aria-label="Queue actions"><button class="btn" data-queue-add-patient>Add Patient</button><button class="btn" data-tv-display>TV Display</button></div>'
+    : "";
   const exportActions = isHistoryView
     ? '<div class="system-logs-export-actions queue-history-export-actions" role="group" aria-label="Export filtered queue history">' + [["xlsx", "Excel"], ["pdf", "PDF"]].map(([format, label]) => '<button type="button" class="system-log-export-button" data-queue-history-export="' + format + '" ' + (state.queueHistoryExportBusy || !rows.length ? "disabled" : "") + ' aria-busy="' + (state.queueHistoryExportBusy === format) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>' + (state.queueHistoryExportBusy === format ? "Saving..." : "Export to " + label) + '</span></button>').join("") + '</div>'
     : "";
@@ -7012,7 +7117,7 @@ function renderQueue() {
         <div class="queue-history-filter-field"><label for="queueHistoryService">Service</label><select id="queueHistoryService" data-queue-history-filter="service"><option value="all">All services</option>${services.map(service => `<option value="${esc(service)}" ${state.queueHistoryServiceFilter === service ? "selected" : ""}>${esc(service)}</option>`).join("")}</select></div>
         <div class="queue-history-filter-field"><label for="queueHistoryDate">Queue date</label><input id="queueHistoryDate" type="date" data-queue-history-filter="date" aria-label="Queue date (Asia/Manila)" title="Queue/check-in date (Asia/Manila)" min="0001-01-01" max="9999-12-31" value="${esc(state.queueHistoryDateFilter || "")}"></div>
       </div>`
-    : `<div class="queue-page-actions" role="group" aria-label="Queue actions"><button class="btn" data-queue-add-patient>Add Patient</button><button class="btn" data-tv-display>TV Display</button></div><div class="metrics-grid queue-stats">${queueMetric("fa-stethoscope", serving.length, "Patients Serving", "#2563eb")}${queueMetric("fa-bullhorn", called, "Patients Called", "#06b6d4")}${queueMetric("fa-hourglass-half", waiting, "Total Waiting", "#f59e0b")}${queueMetric("fa-circle-check", queueCount("completed"), "Completed", "#22c55e")}${queueMetric("fa-ban", queueCount("cancelled"), "Cancelled", "#64748b")}</div>`;
+    : `${queueTools}<div class="metrics-grid queue-stats">${queueMetric("fa-stethoscope", serving.length, "Patients Serving", "#2563eb")}${queueMetric("fa-bullhorn", called, "Patients Called", "#06b6d4")}${queueMetric("fa-hourglass-half", waiting, "Total Waiting", "#f59e0b")}${queueMetric("fa-circle-check", queueCount("completed"), "Completed", "#22c55e")}${queueMetric("fa-ban", queueCount("cancelled"), "Cancelled", "#64748b")}</div>`;
   return `${exportActions}${topControls}<article class="card table-card queue-table-card ${isHistoryView ? "queue-history-table" : ""}"><div class="table-scroll queue-table-scroll"><table class="queue-table"><colgroup><col class="queue-number-col"><col class="queue-patient-col">${isHistoryView ? '<col class="queue-date-col">' : ""}<col class="queue-service-col"><col class="queue-floor-col"><col class="queue-room-col"><col class="queue-status-col"><col class="queue-actions-col"></colgroup><thead><tr><th>Queue No.</th><th>Patient Name</th>${isHistoryView ? '<th scope="col" class="queue-date-heading">Queue date</th>' : ""}<th>Current Service</th><th>Current Floor</th><th>Room / Department</th><th>Status</th><th class="queue-actions-heading">${isHistoryView ? "Details" : "Actions"}</th></tr></thead><tbody>${tableRows}</tbody></table></div></article>`;
 }
 
@@ -7050,16 +7155,12 @@ function queueActions(q) {
 
 function queueActionOptions(q) {
   if (["skipped", "cancelled", "canceled", "completed", "done"].includes(q.status)) return [];
-  const destinationBusy = isQueueDestinationOccupied(q);
-  if (q.appointmentServiceId) {
-    return q.status === "in_consultation" ? [["completed", q.nextService ? "Complete & Send to Next Service" : "Complete Visit", "btn-success", "fa-circle-check"]]
-      : q.status === "called" ? (destinationBusy ? [] : [["proceed_to_floor", "Proceed to Floor"], ["in_consultation", "Start Service"]])
-      : q.journeyStatus === "proceed_to_floor" ? (destinationBusy ? [] : [["in_consultation", "Start Service"]])
-      : q.status === "waiting" ? (destinationBusy ? [] : [["called", "Call Patient", "btn-warning", "fa-bullhorn"]]) : [];
+  if (["called", "in_consultation", "in_service", "serving", "in_progress", "being_served", "proceed_to_floor"].includes(q.status) || q.status === "waiting" && q.journeyStatus === "proceed_to_floor") {
+    return [["completed", "Complete Queue", "btn-success", "fa-circle-check"]];
   }
+  const destinationBusy = isQueueDestinationOccupied(q);
+  if (q.appointmentServiceId) return q.status === "waiting" && !destinationBusy ? [["called", "Call Patient", "btn-warning", "fa-bullhorn"]] : [];
   if (q.status === "waiting") return destinationBusy ? [] : [["called", "Call Patient", "btn-warning", "fa-bullhorn"], ["cancelled", "Cancel Queue", "btn-danger", "fa-ban"]];
-  if (q.status === "called") return destinationBusy ? [] : [["in_consultation", "Start Service", "btn-success", "fa-stethoscope"]];
-  if (q.status === "in_consultation") return [["completed", "Complete Visit", "btn-success", "fa-circle-check"]];
   return [];
 }
 
@@ -7123,7 +7224,7 @@ function queueManagementDialog(id, { readOnly = false, refresh = false } = {}) {
   else { delete state.queueAction; state.queueDetailView = { id: String(q.id), record: detail, allowPdf: readOnly, owner: state.firebase?.uid || "", generation: state.syncGeneration || 0 }; }
   const actionButtons = actions.map(([nextStatus, label]) => `<button type="button" class="btn queue-detail-action" data-queue-status="${esc(q.id)}" data-status="${nextStatus}">${esc(label)}</button>`).join("");
   const pdfButton = readOnly ? `<button type="button" class="btn btn-secondary" data-queue-detail-pdf="${esc(q.id)}" ${state.queueDetailPdfBusy ? 'disabled aria-busy="true"' : 'aria-busy="false"'}>${state.queueDetailPdfBusy ? "Saving..." : "Export PDF"}</button>` : "";
-  const actionNote = !readOnly && destinationBusy && ["waiting", "called"].includes(q.status)
+  const actionNote = !readOnly && destinationBusy && q.status === "waiting" && !actions.some(([next]) => next === "completed")
     ? `<p class="queue-modal-note"><i class="fa-solid fa-circle-info"></i> ${esc(queueDestinationLabel(q))} is currently in use. Choose another destination or wait until it is available.</p>`
     : "";
   const content = {
@@ -7168,8 +7269,9 @@ function beginQueueActionConfirmation(id, status) {
 function renderQueueActionConfirmation() {
   const action = state.queueAction, layer = modalRoot.querySelector(".queue-action-layer");
   if (!action || !layer) return;
-  const copy = action.status === "completed" && action.label !== "Complete Visit" ? "Complete this service and send the patient to the next service?"
-    : { called: "Call this patient now?", cancelled: "Cancel this patient's queue entry?", in_consultation: "Start this patient's service?", completed: "Complete this patient's visit?", proceed_to_floor: "Send this patient to the assigned floor?" }[action.status];
+  const entry = data.queue.find(row => String(row.id) === action.id);
+  const copy = action.status === "completed" && entry?.nextService ? "Complete this queue and all remaining services?"
+    : { called: "Call this patient now?", cancelled: "Cancel this patient's queue entry?", completed: "Complete this queue and move it to History?" }[action.status];
   layer.innerHTML = `<section class="queue-action-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="queueActionTitle" aria-describedby="queueActionDescription" aria-busy="${action.saving}" tabindex="-1"><h3 id="queueActionTitle">${esc(action.label)}</h3><p id="queueActionDescription">${esc(copy)}</p>${action.error ? `<p class="queue-action-error" role="alert">${esc(action.error)}</p>` : ""}<div class="queue-action-confirm-buttons"><button type="button" class="btn btn-secondary" data-queue-action-cancel ${action.saving ? "disabled" : ""}>Cancel</button><button type="button" class="btn" data-queue-action-confirm ${action.saving ? "disabled" : ""}>${action.saving ? "Updating..." : "Confirm"}</button></div></section>`;
   (layer.querySelector("[data-queue-action-cancel]:not([disabled])") || layer.querySelector(".queue-action-confirmation")).focus();
 }
@@ -7198,10 +7300,12 @@ async function submitQueueActionConfirmation() {
     setSyncStatus("saving", "Updating queue");
     const result = await AlphaFirebase.updateQueueEntry(state.firebase.idToken, action.id, {
       estimatedWaitMinutes: Number(entry.estimatedWaitMinutes || 0), status: queueStatusToApi(action.status), appointmentServiceId: entry.appointmentServiceId,
+      ...(action.status === "completed" ? { completeQueue: true } : {}),
     });
     if (!isCurrent()) return false;
     const saved = result?.queueEntry || result?.entry;
     if (result?.ok === false || !saved || !["waiting", "called", "in_service", "serving", "in_consultation", "proceed_to_floor", "done", "completed", "cancelled", "canceled"].includes(saved.status)) throw new Error("The server did not confirm the queue update. Cancel and refresh before retrying.");
+    if (action.status === "completed" && !["done", "completed"].includes(saved.status)) throw new Error("The server did not complete this queue. Refresh and retry after the queue server is updated.");
     // The authenticated PATCH path uses the canonical record key; legacy
     // records can still return a different embedded id in the saved object.
     const confirmed = { ...entry, ...saved, id: action.id, recordKey: action.id };
@@ -7309,6 +7413,7 @@ function syncQueueAddPatientAvailability(form, { reset = false, serverConflict =
   return Boolean(message);
 }
 function queueAddPatientDialog() {
+  if (desktopWorkspaceRole() === "doctor") return false;
   const patients = [...new Map((data.patients || []).filter(patient => patient.userId || patient.clinicRecordId).map(patient => [patient.userId || `clinic:${patient.clinicRecordId}`, patient])).values()]
     .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base", numeric: true }));
   const patientField = `<div class="form-group account-floating-field"><select id="queueRegisteredPatient" name="userId" aria-describedby="queueAddPatientError"><option value=""></option>${patients.map(patient => `<option value="${esc(patient.userId || `clinic:${patient.clinicRecordId}`)}">${esc(patient.name)} (${esc(patient.id)})</option>`).join("")}</select><label for="queueRegisteredPatient">Registered patient</label></div>`;
@@ -9956,7 +10061,7 @@ function profileView() {
   const roleCode = profile.accountId || "ID pending";
   const avatar = `<div class="avatar" aria-label="${esc(profile.name || "Account")} initials">${esc(profileInitials(profile.name) || "?")}</div>`;
   return `<div class="profile-layout profile-update-layout">
-    <form id="profileForm" class="card" autocomplete="off" data-save-mode="manual"><div class="card-body">
+    <form id="profileForm" class="card" autocomplete="off" data-save-mode="manual" data-profile-owner="${esc(state.firebase?.uid || "")}" data-profile-role="${esc(state.role)}"><div class="card-body">
       <section class="profile-section" data-profile-section="details" aria-labelledby="profileDetailsTitle">
       <div class="profile-inline-identity" aria-label="Signed-in account">${avatar}<h3>${esc(profile.name)}</h3><p class="muted">${esc(roleTitle)} &middot; ${esc(roleCode)}</p></div>
       <h3 id="profileDetailsTitle" class="profile-section-title">Personal Information</h3>
@@ -10037,7 +10142,8 @@ function updateClock() {
       : "";
   }
   const tvClock = document.querySelector("#tvClock");
-  if (tvClock) tvClock.textContent = `TIME: ${value}`;
+  if (tvClock) tvClock.textContent = `TIME: ${now.toLocaleTimeString("en-PH", { hour: "2-digit", hour12: true, minute: "2-digit", second: "2-digit", timeZone: "Asia/Manila" })}`;
+  if (!tvClock && state.screen === "app" && state.firebase?.uid) tvQueueDisplayModel();
   if (tvClock) updateTvQueuePages();
   const tvDate = document.querySelector("#tvDate");
   if (tvDate) {
@@ -10045,20 +10151,11 @@ function updateClock() {
       month: "short",
       day: "numeric",
       year: "numeric",
+      timeZone: "Asia/Manila",
     });
     const weekdayValue = now.toLocaleDateString("en-PH", {
       weekday: "long",
-    });
-    tvDate.textContent = `${dateValue} · ${weekdayValue}`;
-  }
-  if (tvDate) {
-    const dateValue = now.toLocaleDateString("en-PH", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-    const weekdayValue = now.toLocaleDateString("en-PH", {
-      weekday: "long",
+      timeZone: "Asia/Manila",
     });
     tvDate.textContent = `DATE: ${dateValue} - ${weekdayValue}`;
   }
@@ -10324,37 +10421,51 @@ function tvQueueGroups(entries = data.queue) {
     const leftSequence = Number(left.sequence), rightSequence = Number(right.sequence);
     return Number.isFinite(leftSequence) && Number.isFinite(rightSequence) ? leftSequence - rightSequence : 0;
   });
-  const serving = current.filter(isQueueEntryServing);
   const called = current.filter(isQueueEntryCalled);
   const waiting = current.filter((entry) => entry.status === "waiting" && !isQueueEntryCalled(entry));
-  const nextDestinations = new Set();
-  const next = called.concat(waiting.filter((entry) => {
-    const key = queueDestinationKey(entry);
-    if (!key || nextDestinations.has(key) || isQueueDestinationOccupied(entry, current)) return false;
-    nextDestinations.add(key);
-    return true;
-  }));
-  const floors = ["1st Floor", "2nd Floor", "3rd Floor"].map((floor) => ({ floor, serving: [], called: [], waiting: [], next: [] }));
-  for (const entry of [...serving, ...called, ...waiting]) {
-    const label = String(entry.floor || "").trim() || "Destination pending";
-    let group = floors.find((item) => item.floor.toLowerCase() === label.toLowerCase());
-    if (!group) { group = { floor: label, serving: [], called: [], waiting: [], next: [] }; floors.push(group); }
-    group[isQueueEntryServing(entry) ? "serving" : isQueueEntryCalled(entry) ? "called" : "waiting"].push(entry);
-    if (next.includes(entry) && !isQueueEntryCalled(entry)) group.next.push(entry);
+  return { called, waiting };
+}
+
+function tvQueueDisplayModel(now = Date.now()) {
+  const groups = tvQueueGroups();
+  return { called: tvCalledDisplay.select(groups.called, state.firebase?.uid, now), waiting: groups.waiting };
+}
+
+function tvQueueTicketMarkup(row, called = false) {
+  return `<article class="tv-queue-ticket${called ? " is-called" : ""}" data-tv-queue-id="${esc(row.recordKey || row.id || row.queueNo || "")}"><strong class="tv-ticket-number">${esc(row.queueNo || "\u2014")}</strong><div class="tv-ticket-destination"><strong>${esc(String(row.floor || "").trim() || "Check reception")}</strong><span>${esc(String(row.room || "").trim() || "Check reception")}</span></div></article>`;
+}
+
+function syncTvQueueTickets(list, rows, called) {
+  if (!rows.length) {
+    if (!list.querySelector(".tv-queue-empty")) list.innerHTML = `<div class="tv-queue-empty">${called ? "No called patients" : "No waiting patients"}</div>`;
+    return;
   }
-  return { serving, called, next, waiting, floors };
+  list.querySelector(".tv-queue-empty")?.remove();
+  const existing = new Map([...list.children].map(node => [node.dataset.tvQueueId, node]));
+  rows.forEach((row, index) => {
+    const key = String(row.recordKey || row.id || row.queueNo || ""), markup = tvQueueTicketMarkup(row, called);
+    let node = existing.get(key);
+    if (!node) {
+      const template = document.createElement("template"); template.innerHTML = markup; node = template.content.firstElementChild;
+      node.classList.add("tv-ticket-enter"); node.style.setProperty("--tv-entry-delay", `${Math.min(index, 4) * 25}ms`);
+    } else if (node.__tvMarkup !== markup) {
+      const template = document.createElement("template"); template.innerHTML = markup;
+      if (node.innerHTML !== template.content.firstElementChild.innerHTML) node.innerHTML = template.content.firstElementChild.innerHTML;
+    }
+    node.__tvMarkup = markup; existing.delete(key);
+    if (list.children[index] !== node) list.insertBefore(node, list.children[index] || null);
+  });
+  for (const node of existing.values()) node.remove();
 }
 
 function renderTvDisplayMarkup() {
-  const groups = tvQueueGroups();
-  const panels = groups.floors.map((floor) => {
-    const serving = floor.serving.map((q) => `<article class="tv-serving-item" data-tv-queue-id="${esc(q.id || "")}"><div class="tv-serving-number">${esc(q.queueNo || "\u2014")}</div><div class="tv-serving-info"><h3>${esc(q.room || q.department || "Destination pending")}</h3><p>${esc(q.patientName || "Patient")}</p><small>${esc(q.serviceName || "Clinic service")}</small></div></article>`).join("");
-    const called = floor.called.map((q) => `<article class="tv-called-item" data-tv-queue-id="${esc(q.id || "")}"><strong>${esc(q.queueNo || "\u2014")}</strong><div><h3>${esc(q.room || q.department || "Check reception")}</h3><p>${esc(q.patientName || "Patient")}</p><small>${esc(q.serviceName || "Clinic service")}</small></div><span>${!queueDestinationKey(q) ? "Check reception" : isQueueDestinationOccupied(q) ? "Please wait" : "Please proceed"}</span></article>`).join("");
-    const waiting = floor.waiting.map((q) => `<div class="waiting-item" data-tv-queue-id="${esc(q.id || "")}"><span class="mini-number">${esc(q.queueNo || "\u2014")}</span><div class="grow"><strong>${esc(q.room || q.department || "Check reception")}</strong><small>${esc(q.patientName || "Patient")} &middot; ${esc(q.serviceName || "Clinic service")}</small></div>${floor.next.includes(q) ? '<span class="tv-ready-label">Next in line</span>' : ""}</div>`).join("");
-    const total = floor.serving.length + floor.called.length + floor.waiting.length;
-    return `<article class="tv-panel tv-floor-panel" data-tv-floor="${esc(floor.floor)}"><header class="tv-floor-heading"><h2>${esc(floor.floor)}</h2><span>${total} active</span></header><div class="tv-floor-body"><section class="tv-floor-section tv-serving-section"><h3 class="tv-label">Now Serving &middot; ${floor.serving.length}<span data-tv-page-indicator></span></h3><div class="tv-serving-list" data-tv-page-size="1">${serving || '<div class="tv-floor-empty">No patients being served</div>'}</div></section><section class="tv-floor-section tv-called-section"><h3 class="tv-label">Called &middot; ${floor.called.length}<span data-tv-page-indicator></span></h3><div class="tv-called-list" data-tv-page-size="1">${called || '<div class="tv-floor-empty">No patient called</div>'}</div></section><section class="tv-floor-section tv-waiting-section"><h3 class="tv-label">Patients Waiting &middot; ${floor.waiting.length}<span data-tv-page-indicator></span></h3><div class="waiting-list" data-tv-page-size="1">${waiting || '<div class="tv-floor-empty">No patients waiting</div>'}</div></section></div></article>`;
+  const groups = tvQueueDisplayModel();
+  const panels = [["called", "Called"], ["waiting", "Patients Waiting"]].map(([kind, label]) => {
+    const page = AlphaTvQueueDisplay.page(groups[kind], 0);
+    return `<section class="tv-panel tv-queue-panel" data-tv-kind="${kind}"><header class="tv-queue-heading"><h2>${label}</h2><span data-tv-total>${page.total}</span><span data-tv-page-indicator></span></header><div class="tv-queue-list" data-tv-page-size="15">${page.rows.map(row => tvQueueTicketMarkup(row, kind === "called")).join("") || `<div class="tv-queue-empty">${kind === "called" ? "No called patients" : "No waiting patients"}</div>`}</div></section>`;
   }).join("");
-  return `<section class="tv-display" role="dialog" aria-modal="true" aria-label="Queue TV Display" tabindex="-1"><header class="tv-top"><div class="tv-brand"><img class="tv-brand-logo" src="${appLogoSrc()}" alt="Alpha Star Laboratory" /></div><div class="tv-datetime"><time id="tvClock" class="tv-clock"></time></div><div class="tv-actions"><button type="button" class="btn btn-secondary btn-sm tv-exit-button" data-exit-tv aria-label="Exit TV display" title="Exit TV display"><span aria-hidden="true">&times;</span></button><time id="tvDate" class="tv-date"></time></div></header><div class="tv-grid tv-floor-grid">${panels}</div><footer class="tv-ticker">Wait for your number to be called. Proceed to the floor and room shown.</footer></section>`;
+  const offers = '<div class="tv-offer-frame">' + [1, 2, 3].map((number, index) => `<figure class="tv-offer-slide${index === 0 ? " is-active" : ""}" data-tv-offer="${number}" aria-hidden="${index !== 0}"><img src="./assets/offers/offer${number}.jpg" alt="Alphastar Offer ${number}" /></figure>`).join("") + '</div>';
+  return `<section class="tv-display" role="dialog" aria-modal="true" aria-label="Queue TV Display" tabindex="-1"><header class="tv-top"><div class="tv-brand"><img class="tv-brand-logo" src="${appLogoSrc()}" alt="Alpha Star Laboratory" /></div><div class="tv-datetime"><time id="tvClock" class="tv-clock"></time><time id="tvDate" class="tv-date"></time></div><div class="tv-actions"><button type="button" class="btn btn-secondary btn-sm tv-exit-button" data-exit-tv aria-label="Exit TV display" title="Exit TV display"><span aria-hidden="true">&times;</span></button><img class="tv-idle-logo" src="${dashboardLogoSrc()}" alt="" aria-hidden="true" /></div></header><div class="tv-content"><div class="tv-grid tv-queue-grid">${panels}</div><aside class="tv-panel tv-offers" aria-label="Alphastar offers">${offers}</aside></div><footer class="tv-ticker">Wait for your number to be called. Proceed to the floor and room shown.</footer></section>`;
 }
 
 function resetTvExitControls() {
@@ -10368,17 +10479,25 @@ function updateTvQueuePages(now = Date.now()) {
   const display = document.querySelector(".tv-display");
   if (!display) return;
   const tick = Math.floor(Math.max(0, now - tvQueuePageStartedAt) / 10000);
-  for (const list of display.querySelectorAll("[data-tv-page-size]")) {
-    const rows = [...list.children].filter((row) => row.hasAttribute("data-tv-queue-id"));
-    const size = Math.max(1, Number(list.dataset.tvPageSize) || 1);
-    const pages = Math.max(1, Math.ceil(rows.length / size)), page = tick % pages;
-    if (list.dataset.tvPage === String(page)) continue;
-    list.dataset.tvPage = String(page);
-    rows.forEach((row, index) => { row.hidden = index < page * size || index >= (page + 1) * size; });
-    const indicator = list.closest(".tv-floor-section")?.querySelector("[data-tv-page-indicator]");
-    if (indicator) indicator.textContent = pages > 1 ? `${page + 1} / ${pages}` : "";
+  const groups = tvQueueDisplayModel(now);
+  for (const panel of display.querySelectorAll(".tv-queue-panel")) {
+    const kind = panel.dataset.tvKind, list = panel.querySelector(".tv-queue-list"), style = getComputedStyle(list);
+    const columns = Math.max(1, style.gridTemplateColumns.split(" ").length), height = parseFloat(style.gridAutoRows), gap = parseFloat(style.rowGap) || 0;
+    const capacity = columns * Math.max(1, Math.floor((list.clientHeight + gap) / (height + gap)));
+    const page = AlphaTvQueueDisplay.page(groups[kind], tick, capacity);
+    list.dataset.tvPageSize = String(page.size);
+    syncTvQueueTickets(list, page.rows, kind === "called");
+    panel.querySelector("[data-tv-total]").textContent = String(page.total);
+    panel.querySelector("[data-tv-page-indicator]").textContent = page.pages > 1 ? `${page.index + 1} / ${page.pages}` : "";
   }
+  const offers = [...display.querySelectorAll("[data-tv-offer]")];
+  offers.forEach((slide, index) => {
+    const active = index === tick % offers.length;
+    slide.classList.toggle("is-active", active);
+    slide.setAttribute("aria-hidden", String(!active));
+  });
 }
+window.addEventListener("resize", () => updateTvQueuePages());
 function syncTvExitControls() {
   clearTimeout(tvExitHideTimer); tvExitHideTimer = null;
   const display = state.screen === "app" && state.tvDisplayOpen ? document.querySelector(".tv-display") : null;
@@ -10415,7 +10534,7 @@ document.addEventListener("pointerdown", revealTvExitControls, { capture: true, 
 document.addEventListener("keydown", revealTvExitControls, { capture: true });
 
 function showTvDisplay() {
-  if (state.screen !== "app" || !["admin", "staff"].includes(state.role) || !state.firebase?.uid) return false;
+  if (state.screen !== "app" || !["admin", "staff"].includes(state.role) || desktopWorkspaceRole() === "doctor" || !state.firebase?.uid) return false;
   const owner = state.firebase.uid, key = `${DESKTOP_ACTIVITY_KEY_BASE}:${owner}`;
   if (!state.tvDisplayOpen) {
     // An expired workspace cannot enter TV mode to bypass PIN. Keep the last
@@ -10684,8 +10803,10 @@ document.addEventListener("click", (e) => {
     return render();
   }
   if (t.dataset.nav) {
+    if (!canAccessDesktopPage(t.dataset.nav)) return;
     if (t.dataset.nav === "records") {
       if (!canAccessDesktopPage("records")) return;
+      if (desktopWorkspaceRole() === "doctor") return openMedicalRecordsView("patients");
       // Opening navigation must not select a page, reset a record, or discard edits.
       state.recordsMenuOpen = !(state.recordsMenuOpen ?? (state.page === "records"));
       state.queueMenuOpen = false;
@@ -11586,6 +11707,7 @@ document.addEventListener("submit", async (e) => {
     return;
   }
   if (e.target.id === "queueAddForm") {
+    if (desktopWorkspaceRole() === "doctor") return;
     const queueForm = e.target;
     const fd = Object.fromEntries(new FormData(e.target));
     const selectedPatient = queuePatientForSelection(String(fd.userId || ""));
@@ -12079,6 +12201,7 @@ function showResumedWelcomeToast() {
 
 function renderDashboard() {
   const overview = dashboardOverviewModel();
+  if (desktopWorkspaceRole() === "doctor") return renderDoctorDashboard(overview);
   const pending = overview.pending;
   const activeQueue = overview.active.length;
   const todaysAppointments = overview.homes;
@@ -12096,13 +12219,22 @@ function renderDashboard() {
     "Alpha Star";
   const portalRole =
     state.role === "admin" ? "Administrator" : dashboardUser.subtitle || "Clinic Staff";
-  const dashboardWelcome =
-    state.role === "admin"
-      ? "Oversee clinic activity, staff accounts, and daily performance from one place."
-      : "Manage patient appointments, queue updates, and daily clinic tasks with ease.";
   const todayActivity = AlphaDashboardOverview.renderToday(overview);
   const adminAnalytics = state.role === "admin" ? AlphaDashboardOverview.renderPerformance(overview) + AlphaDashboardOverview.renderInventory(overview) : "";
-  return `<div class="dashboard-page" data-dashboard-role="${esc(state.role)}"><div class="dashboard-welcome-sticky"><div class="welcome-banner"><div class="welcome-copy"><span class="portal-kicker">${portalTitle}</span><h2>Welcome back, ${esc(userName)}!</h2><p>${dashboardWelcome}</p><div class="portal-pills"><span>ACCOUNT: ${esc(portalAccount)}</span><span>ROLE: ${esc(portalRole)}</span></div></div><div class="welcome-brand">${portalLogo}</div></div></div><div class="dashboard-scroll-content"><div class="metrics-grid">${metric("fa-users-gear", data.staff.length, "Registered Clinic Accounts", "#0f9f8f", "#d4f4ed")}${metric("fa-list-ol", activeQueue, "Patients in Queue", "#14b8a6", "#d4f4ed")}${metric("fa-calendar-check", todaysAppointments.length, "Appointments Today", "#22c55e", "#e4f9eb")}${metric("fa-stethoscope", data.schedules.filter((schedule) => schedule.status !== "unavailable").length, "Available Doctors", "#0b645a", "#d4f4ed")}${metric("fa-file-waveform", data.patients.length, "Patient Records", "#0f766e", "#d4f4ed")}${metric("fa-clipboard-list", pending, "Pending Requests", "#ef4444", "#ffebed")}</div>${renderDashboardHistoryActivity()}${adminAnalytics}${todayActivity}</div></div>`;
+  return `<div class="dashboard-page" data-dashboard-role="${esc(state.role)}"><div class="dashboard-welcome-sticky"><div class="welcome-banner"><div class="welcome-copy"><span class="portal-kicker">${portalTitle}</span><h2>Welcome back, ${esc(userName)}!</h2><div class="portal-pills"><span>ACCOUNT: ${esc(portalAccount)}</span><span>ROLE: ${esc(portalRole)}</span></div></div><div class="welcome-brand">${portalLogo}</div></div></div><div class="dashboard-scroll-content"><div class="metrics-grid">${metric("fa-users-gear", data.staff.length, "Registered Clinic Accounts", "#0f9f8f", "#d4f4ed")}${metric("fa-list-ol", activeQueue, "Patients in Queue", "#14b8a6", "#d4f4ed")}${metric("fa-calendar-check", todaysAppointments.length, "Appointments Today", "#22c55e", "#e4f9eb")}${metric("fa-file-waveform", data.patients.length, "Patient Records", "#0f766e", "#d4f4ed")}${metric("fa-clipboard-list", pending, "Pending Requests", "#ef4444", "#ffebed")}</div>${renderDashboardHistoryActivity()}${adminAnalytics}${todayActivity}</div></div>`;
+}
+
+function renderDoctorDashboard(overview) {
+  const user = currentUser(), profile = activeProfile();
+  const count = status => overview.queueCounts.find(row => row.status === status)?.count || 0;
+  const completedToday = overview.consultations.days.at(-1)?.count || 0;
+  const metrics = [
+    ["fa-list-ol", overview.active.length, "Patients in Queue"],
+    ["fa-clock", count("waiting"), "Waiting"],
+    ["fa-bullhorn", count("called"), "Called"],
+    ["fa-circle-check", completedToday, "Completed Today"],
+  ].map(([icon, value, label]) => metric(icon, value, label, "#0f9f8f", "#d4f4ed")).join("");
+  return `<div class="dashboard-page" data-dashboard-role="doctor"><div class="dashboard-welcome-sticky"><div class="welcome-banner"><div class="welcome-copy"><span class="portal-kicker">ALPHASTAR DOCTOR PORTAL</span><h2>Welcome back, ${esc(user.shortName)}!</h2><div class="portal-pills"><span>ACCOUNT: ${esc(profile.accountId || profile.id || state.firebase?.uid || "Alpha Star")}</span><span>ROLE: Doctor</span></div></div><div class="welcome-brand"><img class="welcome-brand-logo" src="${esc(dashboardLogoSrc())}" alt="Alphastar logo" /></div></div></div><div class="dashboard-scroll-content"><div class="metrics-grid">${metrics}</div>${renderDashboardHistoryActivity()}<div class="dashboard-doctor-overview">${AlphaDashboardOverview.renderQueuePerformance(overview)}${AlphaDashboardOverview.renderToday(overview, { queueOnly: true })}</div></div></div>`;
 }
 
 function infoBlock(title, rows) {

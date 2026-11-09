@@ -313,6 +313,15 @@
     });
   }
 
+  async function verifyStaffPassword(email, currentPassword, expectedUid) {
+    const verified = await signIn(email, currentPassword);
+    if (!expectedUid || verified.uid !== expectedUid) {
+      throw new Error("This password does not match your signed-in account. Please sign in again.");
+    }
+    // Never persist this temporary sign-in or replace the desktop's 2FA session.
+    return { verified: true };
+  }
+
   async function changePassword(
     email,
     currentPassword,
@@ -323,8 +332,12 @@
     assertConfigured();
 
     // Prepare a replacement 2FA session before Firebase revokes refresh tokens.
-    const renewal = await renewStaffSession(secureIdToken, desktopSession);
     const reauthenticated = await signIn(email, currentPassword);
+    const expectedUid = firebaseUidFromIdToken(secureIdToken);
+    if (!expectedUid || reauthenticated.uid !== expectedUid) {
+      throw new Error("This password does not match your signed-in account. Please sign in again.");
+    }
+    const renewal = await renewStaffSession(secureIdToken, desktopSession);
 
     await jsonRequest(
       `${authBase}/accounts:update?key=${encodeURIComponent(config.apiKey)}`,
@@ -1836,6 +1849,12 @@
     await requireStaffPinBackend();
     return apiRequest("/staff-auth/pin/create", idToken, { method: "POST", body: JSON.stringify({ pin, confirmPin }) });
   }
+  async function verifyStaffPin(idToken, currentPin) {
+    await requireStaffPinBackend();
+    return apiRequest("/staff-auth/pin/check", idToken, {
+      method: "POST", body: JSON.stringify({ currentPin }),
+    });
+  }
   async function changeStaffPin(idToken, currentPin, pin, confirmPin) {
     await requireStaffPinBackend();
     return apiRequest("/staff-auth/pin/change", idToken, { method: "POST", body: JSON.stringify({ currentPin, pin, confirmPin }) });
@@ -2090,6 +2109,8 @@
     loadBookingCalendar,
     saveBookingSchedule,
     changePassword,
+    verifyStaffPassword,
+    verifyStaffPin,
     configurationError,
     configured,
     createQueueEntry,

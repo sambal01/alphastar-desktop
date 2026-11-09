@@ -17,6 +17,7 @@ function runtime(entries = [], occupied = false) {
   let modal;
   const context = vm.createContext({
     AlphaHistoryActivity: require('../history-activity'),
+    desktopWorkspaceRole: () => "staff",
     state: { screen: "app", role: "staff", firebase: { uid: "synthetic-staff", idToken: "fake" }, syncGeneration: 1 },
     data: { queue: entries },
     esc: (value = "") => String(value),
@@ -190,7 +191,8 @@ test("Manage panel completes service visits and blocks new actions for occupied 
   const serving = { id: "queue_2", queueNo: "A-002", patientName: "Patient", serviceName: "ECG", status: "in_consultation", appointmentServiceId: "step_1", nextService: "", floor: "2nd Floor", room: "Room 201" };
   const r = runtime([serving]);
   r.context.queueManagementDialog(serving.id);
-  assert.match(r.modal.footer, /Complete Visit/);
+  assert.match(r.modal.footer, /Complete Queue/);
+  assert.doesNotMatch(r.modal.footer, /Start Service|Proceed to Floor|Complete Visit/);
 
   const waiting = { ...serving, id: "queue_3", status: "waiting", appointmentServiceId: "" };
   const blocked = runtime([waiting], true);

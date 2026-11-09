@@ -17,7 +17,17 @@ app.whenReady().then(async () => {
         firebase: { uid: activeAccountUid, role: "admin", email: "admin@example.invalid", idToken: "synthetic-token", refreshToken: "synthetic-refresh", expiresAt: Date.now() + 3600000, desktopTwoFactor: true } });
       Object.assign(data.adminProfile, { name: "Synthetic Admin", email: "admin@example.invalid", contact: "09123456789", address: "Fictional clinic", accountId: "ADM-TEST" });
       ensureFirebaseSession = async () => true; startRealtimeSync = () => {}; persistFirebaseSession = session => { state.firebase = session; };
-      const pending = {}, calls = [];
+      const pending = {}, calls = [], verifications = [];
+      AlphaFirebase.verifyStaffPassword = async (_email, current) => {
+        verifications.push('password');
+        if (current !== 'SyntheticOld123!') throw new Error('Invalid credentials');
+        return { verified: true };
+      };
+      AlphaFirebase.verifyStaffPin = async (_token, current) => {
+        verifications.push('pin');
+        if (current !== '012345') throw new Error('Incorrect PIN. Please try again.');
+        return { verified: true };
+      };
       AlphaFirebase.startStaffTwoFactor = async () => { calls.push("status"); return { configured: true }; };
       AlphaFirebase.changeStaffPin = async () => { calls.push("pin"); return new Promise(resolve => { pending.pin = () => resolve({ configured: true }); }); };
       AlphaFirebase.changePassword = async () => { calls.push("password"); return new Promise(resolve => { pending.password = () => resolve({ idToken: "synthetic-new-token", expiresIn: 3600 }); }); };
@@ -27,7 +37,23 @@ app.whenReady().then(async () => {
       const fill = values => { for (const [name, value] of Object.entries(values)) { const input = form().elements.namedItem(name); input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); } };
       const passwords = { currentPassword: "SyntheticOld123!", newPassword: "SyntheticNew456!", confirmPassword: "SyntheticNew456!" };
       const pins = { currentPin: "012345", pin: "054321", confirmPin: "054321" };
-      window.__profileQa = { pending, calls, check, form, fill, passwords, pins };
+      const confirm = async section => {
+        const button = form().querySelector('[data-profile-action="' + section + '"]'); button.click();
+        for (let i = 0; i < 100 && button.hasAttribute('aria-busy'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+      };
+      const iconPositions = () => [...document.querySelectorAll('.nav-list i, #profileForm .eye-btn')].map(node => {
+        const box = node.getBoundingClientRect(), parent = node.closest('#profileForm')?.getBoundingClientRect();
+        const style = getComputedStyle(node), wrap = node.parentElement.getBoundingClientRect();
+        return { node, x: box.x - (parent?.x || 0), y: box.y - (parent?.y || 0), width: box.width, height: box.height, info: [node.outerHTML, style.top, style.bottom, style.transform, wrap.height, node.closest('[data-profile-section]')?.getBoundingClientRect().height] };
+      });
+      const checkIcons = before => {
+        const after = iconPositions(); check(after.length === before.length, 'Icon count stays stable');
+        before.forEach((item, index) => {
+          check(item.node === after[index].node, 'Icons are not replaced by a refresh');
+          for (const key of ['x', 'y', 'width', 'height']) check(Math.abs(item[key] - after[index][key]) < .25, 'Icon ' + index + ' ' + key + ' stays fixed: ' + item[key] + ' to ' + after[index][key] + ' ' + JSON.stringify([item.info, after[index].info]));
+        });
+      };
+      window.__profileQa = { pending, calls, verifications, check, form, fill, passwords, pins, confirm, iconPositions, checkIcons };
       render();
       check(form().dataset.saveMode === "manual" && !form().querySelector('[data-profile-action="details"]'), "Update Profile uses a manual footer, not its previous button");
       check(form().querySelector('.account-security-title').textContent === 'Security Settings', "Security Settings heads the credential fields");
@@ -64,7 +90,16 @@ app.whenReady().then(async () => {
       }
       q.fill({ ...q.passwords, ...q.pins, name: 'Uncommitted Admin' });
       for (const section of ['password', 'pin']) {
-        const action = q.form().querySelector('[data-profile-action="' + section + '"]'); action.click();
+        const name = section === 'password' ? 'currentPassword' : 'currentPin';
+        q.fill({ [name]: section === 'password' ? 'WrongCurrent123!' : '999999' });
+        await q.confirm(section);
+        const panel = q.form().querySelector('[data-profile-section="' + section + '"]');
+        q.check(panel.dataset.confirmed === 'false' && panel.querySelector('[data-profile-confirm-status]').classList.contains('error'), 'Wrong ' + section + ' is rejected, not Verified');
+        q.check(!q.form().querySelector('[data-profile-action="' + section + '"]').disabled, 'Wrong credentials can be corrected');
+        q.fill({ [name]: ({ ...q.passwords, ...q.pins })[name] });
+      }
+      for (const section of ['password', 'pin']) {
+        const action = q.form().querySelector('[data-profile-action="' + section + '"]'); await q.confirm(section);
         q.check(action.textContent.trim() === 'Verified' && action.getAttribute('aria-pressed') === 'true' && action.disabled, 'Confirm shows its verified state');
       }
       await new Promise(resolve => setTimeout(resolve, 1200));
@@ -81,16 +116,17 @@ app.whenReady().then(async () => {
       q.fill({ ...q.passwords, ...q.pins, name: 'Edited Synthetic Admin' });
       q.form().querySelector('[data-profile-save]').click(); await new Promise(resolve => setTimeout(resolve, 30));
       q.check(q.calls.length === 0, 'Save rejects unconfirmed credentials');
-      q.form().querySelector('[data-profile-action="password"]').click(); q.form().querySelector('[data-profile-action="pin"]').click();
+      await q.confirm('password'); await q.confirm('pin');
       q.fill({ pin: '065432', confirmPin: '065432' });
       q.check(q.form().querySelector('[data-profile-action="pin"]').textContent === 'Confirm', 'Editing a checked PIN invalidates that check');
       q.check(q.form().querySelector('[data-profile-action="password"]').textContent.trim() === 'Verified', 'PIN edits do not invalidate the password check');
       q.form().querySelector('[data-profile-save]').click(); await new Promise(resolve => setTimeout(resolve, 30)); q.check(q.calls.length === 0, 'Save rejects an invalidated check');
-      q.form().querySelector('[data-profile-action="pin"]').click();
+      await q.confirm('pin');
       await document.fonts.ready;
       document.querySelector('#toastRegion').replaceChildren();
       q.form().querySelector('.profile-save-actions').scrollIntoView({ block: 'end', behavior: 'instant' });
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      q.beforeSaveIcons = q.iconPositions(); q.savedForm = q.form(); q.savedShell = document.querySelector('.app-shell');
     });
     fs.writeFileSync(path.join(output, "profile-confirmed-ready-1280.png"), (await win.webContents.capturePage()).toPNG());
     await evaluate(async () => {
@@ -100,6 +136,8 @@ app.whenReady().then(async () => {
       q.check(form.querySelector('[data-profile-save]').textContent === 'Saving...' && form.querySelector('[data-profile-cancel]').disabled, 'Only the footer save shows loading and Cancel cannot interrupt a write');
       q.check([...form.querySelectorAll('input')].every(input => input.disabled), 'Staged values cannot be changed during Save');
       q.check([...form.querySelectorAll('[data-profile-action]')].every(button => button.textContent.trim() === 'Verified'), 'Confirm buttons keep verified feedback instead of showing other loading states');
+      q.checkIcons(q.beforeSaveIcons);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     fs.writeFileSync(path.join(output, "profile-saving-1280.png"), (await win.webContents.capturePage()).toPNG());
     for (const section of ["pin", "password", "details"]) {
@@ -120,6 +158,10 @@ app.whenReady().then(async () => {
       q.check([...form.querySelectorAll('.password-field input')].every(input => input.value === ''), 'Saved credentials are cleared');
       q.check(form.querySelectorAll('[data-profile-password-rule].met').length === 0, 'Saved passwords reset the checklist');
       q.check(!readFormDraftStore()[formDraftKey(form)], 'No canceled or saved draft remains');
+      q.checkIcons(q.beforeSaveIcons);
+      render();
+      q.check(q.form() === q.savedForm && document.querySelector('.app-shell') === q.savedShell, 'Background refresh keeps the profile and shell mounted after Save');
+      q.checkIcons(q.beforeSaveIcons);
       // The same staged behavior is used for a staff account, not only administrators.
       state.role = state.firebase.role = 'staff'; state.firebase.uid = activeAccountUid = 'synthetic-profile-staff';
       Object.assign(activeProfile(), { name: 'Synthetic Staff', email: state.firebase.email, contact: '09123456789', address: 'Fictional clinic' });
@@ -128,12 +170,12 @@ app.whenReady().then(async () => {
       q.check(q.form().querySelector('[data-profile-save]').disabled, 'Unchanged staff profile is also disabled');
       q.fill({ ...q.passwords, ...q.pins });
       q.check(!q.form().querySelector('[data-profile-save]').disabled, 'Staff credential edits enable Save');
-      q.form().querySelector('[data-profile-action="password"]').click(); q.form().querySelector('[data-profile-action="pin"]').click();
+      await q.confirm('password'); await q.confirm('pin');
       q.check(q.calls.join(',') === 'status,pin,password,details', 'Staff confirmations also send no writes');
       q.form().querySelector('[data-profile-cancel]').click(); q.check(!state.formDirty && q.form().elements.pin.value === '', 'Staff Cancel also discards staged values');
       q.check(q.form().querySelector('[data-profile-save]').disabled, 'Staff Cancel also disables Save');
     });
     assert.deepEqual(await evaluate(() => window.__profileQa.calls), ["status", "pin", "password", "details"]);
-    console.log("PASS: Admin and Staff Save Changes is disabled until edited, resets after reverting/Cancel/save, and restores for drafts. Checked credentials, duplicate protection and manual saving remain intact. External network blocked.");
+    console.log("PASS: Admin/Staff wrong credentials are rejected before Verified. Confirm never saves; Save revalidates, blocks duplicates and preserves drafts. Eye/sidebar icons retain their exact positions during/after saving and profile refresh. External network blocked.");
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });

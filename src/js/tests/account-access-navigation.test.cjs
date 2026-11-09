@@ -16,12 +16,12 @@ function functionSource(name) {
 }
 
 function renderer() {
+  const profile = { accountRole: "staff", accountType: "Staff" };
   const calls = { render: 0, clearDrafts: 0, closeModal: 0, confirm: [] };
   const context = vm.createContext({
-    window: {},
-    activeProfile: () => ({ accountType: 'Staff' }),
     state: { role: "admin", page: "dashboard", filter: "all", search: "", subview: "list", selectedId: null, formDirty: false },
     modalRoot: { innerHTML: "" },
+    activeProfile: () => profile,
     document: { querySelector: () => null, querySelectorAll: () => [] },
     confirmAction: (...args) => calls.confirm.push(args),
     renderWorkspacePageInPlace: () => calls.render++,
@@ -37,7 +37,7 @@ function renderer() {
   for (const name of ["clinicAccountTypeLabel", "desktopWorkspaceRole", "medicalRecordsViewOptions", "openMedicalRecordsView", "defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "openAppointmentsView", "openQueueView", "openScheduleView", "scheduleViewOptions", "queueViewOptions", "appointmentViewOptions", "sidebarNavItem", "syncWorkspaceSidebar", "renderAccess", "renderPage", "handleConfirm"]) {
     vm.runInContext(functionSource(name), context);
   }
-  return { context, calls };
+  return { context, calls, profile };
 }
 
 function workspaceClick(context, destination) {
@@ -161,12 +161,13 @@ test("Admin account destinations are grouped under the previous collapsible Acco
   const { context } = renderer();
   assert.ok(context.navByRole.admin.some(([id]) => id === "access"));
   assert.ok(!context.navByRole.admin.some(([id]) => ["accounts", "patients"].includes(id)));
-  assert.deepEqual(Array.from(context.accessViewOptions(), ([id]) => id), ["accounts", "patients", "profile"]);
+  assert.deepEqual(Array.from(context.accessViewOptions(), ([id]) => id), ["accounts", "patients"]);
   const html = context.navByRole.admin.map(context.sidebarNavItem).join("");
   assert.match(html, /data-access-view="accounts"/);
   assert.match(html, /data-access-view="patients"/);
   assert.match(html, /data-nav="access" aria-expanded="false"/);
   assert.match(html, /Account Access/);
+  assert.doesNotMatch(html, /data-access-view="profile"|Update Profile/);
   assert.doesNotMatch(html, /access-subnav-direct|Time In|Time Out|Print DTR|data-nav="(?:accounts|patients)"/);
 });
 
@@ -184,11 +185,47 @@ test("Generate Reports follows Medicine Inventory in both workspace menus", () =
   }
 });
 
+test("saved Doctor accounts have only Dashboard, Queue Monitoring and Patient Records in their workspace", () => {
+  const { context: c, profile } = renderer();
+  Object.assign(c.state, { role: "staff", page: "dashboard" });
+  Object.assign(profile, { accountRole: "staff", accountType: "Doctor" });
+  assert.equal(c.desktopWorkspaceRole(), "doctor", "Doctor accounts keep the existing staff sign-in mode");
+  const menu = c.navByRole[c.desktopWorkspaceRole()];
+  assert.deepEqual(Array.from(menu, ([id, , label]) => [id, label]), [["dashboard", "Dashboard"], ["queue", "Queue Monitoring"], ["records", "Patient Records"]]);
+  for (const page of ["dashboard", "queue", "records"]) assert.equal(c.canAccessDesktopPage(page), true);
+  for (const page of ["appointments", "human-chat", "inventory", "reports", "accounts", "patients", "logs", "schedule"]) assert.equal(c.canAccessDesktopPage(page), false, page);
+  assert.equal(c.canAccessDesktopPage("access"), true, "Own profile remains in the account menu, not the workspace");
+  assert.deepEqual(Array.from(c.medicalRecordsViewOptions(), ([id]) => id), ["patients"]);
+  assert.doesNotMatch(menu.map(c.sidebarNavItem).join(""), /Medical Records|SMPE Approval|SMPE History|Human Chat|Appointments|Inventory|Reports|Account Access/);
+  workspaceClick(c, "records");
+  assert.equal(c.state.page, "records"); assert.equal(c.state.medicalRecordsView, "patients");
+  assert.match(c.sidebarNavItem(menu[2]), /nav-btn active/);
+  c.openMedicalRecordsView("approval"); assert.equal(c.state.medicalRecordsView, "patients");
+  workspaceClick(c, "inventory"); assert.equal(c.state.page, "records", "A hidden route cannot be opened through a forged workspace click");
+  c.state.role = "admin"; assert.equal(c.desktopWorkspaceRole(), "admin", "Doctor job labels cannot override administrator access");
+});
+
+test("Update Profile is absent from both sidebars while My Profile remains available from the account menu", () => {
+  const { context: c, calls } = renderer();
+  vm.runInContext(functionSource("profileMenuMarkup"), c);
+  for (const role of ["admin", "staff"]) {
+    Object.assign(c.state, { role, page: "dashboard", formDirty: false });
+    const sidebar = c.navByRole[role].map(c.sidebarNavItem).join("");
+    assert.doesNotMatch(sidebar, /data-access-view="profile"|Update Profile/);
+    assert.match(c.profileMenuMarkup(), /data-profile>.*My Profile/);
+    c.openAccountAccess("profile");
+    assert.equal(c.state.page, "access");
+    assert.match(c.renderPage(), /profileForm/);
+    if (role === "admin") assert.doesNotMatch(c.sidebarNavItem(["access", "fa-users-gear", "Account Access"]), /access-subnav-btn active/);
+  }
+  assert.equal(calls.render, 2);
+});
+
 test("System Logs is the last Admin workspace entry, after the account destinations", () => {
   const { context } = renderer();
   assert.equal(context.navByRole.admin.at(-1)[0], "logs");
   const html = context.navByRole.admin.map(context.sidebarNavItem).join("");
-  assert.ok(html.indexOf('data-nav="logs"') > html.indexOf('data-access-view="profile"'));
+  assert.ok(html.indexOf('data-nav="logs"') > html.indexOf('data-access-view="patients"'));
   assert.ok(!context.navByRole.staff.some(([id]) => id === "logs"));
 });
 
@@ -287,7 +324,7 @@ test("submenu destinations use existing pages and normal list filters, not subme
 
 test("account and patient filters do not change which submenu entry is selected", () => {
   const { context } = renderer();
-  for (const [page, view] of [["accounts", "accounts"], ["patients", "patients"], ["access", "profile"]]) {
+  for (const [page, view] of [["accounts", "accounts"], ["patients", "patients"]]) {
     Object.assign(context.state, { page, filter: "active", accessMenuOpen: true });
     const html = context.sidebarNavItem(["access", "fa-id-card", "Account Access"]);
     assert.match(html, /data-nav="access" aria-expanded="true"/);
@@ -300,7 +337,7 @@ test("account and patient filters do not change which submenu entry is selected"
 test("in-place sidebar updates preserve the selected account page and allow collapsing the submenu", () => {
   const { context } = renderer();
   const button = (dataset) => ({ dataset, classes: new Set(), attributes: {}, classList: { toggle(name, active) { active ? this.owner.classes.add(name) : this.owner.classes.delete(name); } }, setAttribute(name, value) { this.attributes[name] = value; } });
-  const children = ["accounts", "patients", "profile"].map((view) => button({ accessView: view }));
+  const children = ["accounts", "patients"].map((view) => button({ accessView: view }));
   for (const item of children) item.classList.owner = item;
   const directSubnav = { classes: new Set(), classList: { toggle(name, active) { active ? this.owner.classes.add(name) : this.owner.classes.delete(name); } } };
   directSubnav.classList.owner = directSubnav;
@@ -309,7 +346,7 @@ test("in-place sidebar updates preserve the selected account page and allow coll
   Object.assign(context.state, { page: "patients", filter: "inactive", accessMenuOpen: true });
   context.syncWorkspaceSidebar();
   assert.ok(directSubnav.classes.has("open"));
-  assert.deepEqual(children.map((item) => item.classes.has("active")), [false, true, false]);
+  assert.deepEqual(children.map((item) => item.classes.has("active")), [false, true]);
   context.state.page = "dashboard";
   context.state.accessMenuOpen = false;
   context.syncWorkspaceSidebar();

@@ -12,6 +12,7 @@ test("Add Patient shows required destination fields and all three floors", () =>
   const end = source.indexOf("\nfunction renderRecords()", start);
   const context = vm.createContext({
     window: { crypto: require("node:crypto").webcrypto },
+    desktopWorkspaceRole: () => "staff",
     data: { patients: [], services: [] }, patientBookingServices: ["ECG"],
     availableQueueAppointments: () => [], uid: () => "q_test", esc: String,
     showModal: (value) => { modal = value; },
@@ -42,6 +43,7 @@ async function submitDestination(destination) {
     data: { queue: [], patients: [{ id: "PAT-QA", userId: "patient", name: "Patient" }] },
     e: { target: { id: "queueAddForm", dataset: {} }, submitter: {} },
     syncQueueAddPatientAvailability: () => false,
+    desktopWorkspaceRole: () => "staff",
     FormData: class { constructor() { return Object.entries({ queueRequestId: "q_test", userId: "patient", patientName: "Patient", serviceName: "ECG", ...destination }); } },
     state: { filter: "completed", firebase: { idToken: "token" } }, AlphaFirebase: api, window: { AlphaFirebase: api },
     toast: (message) => messages.push(message), setSyncStatus() {},

@@ -1,5 +1,26 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {registerTawkDashboard}=require('../desktop-tawk');
+
+test('Human Chat uses its active view as the top workspace title without changing other page headings',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../src/app.js'),'utf8'),start=source.indexOf('function workspacePageMeta('),end=source.indexOf('\nfunction ',start+1);
+  const context=vm.createContext({state:{page:'human-chat'},pageMeta:{dashboard:['Dashboard',''],profile:['Profile','']},window:{AlphaHumanChat:{pageTitle:()=> 'Current chats'}}});
+  vm.runInContext(source.slice(start,end),context);
+  assert.equal(context.workspacePageMeta()[0],'Current chats');
+  context.window.AlphaHumanChat.pageTitle=()=> 'Chats history';assert.equal(context.workspacePageMeta()[0],'Chats history');
+  assert.equal(context.workspacePageMeta('profile')[0],'Profile');context.window.AlphaHumanChat={};assert.equal(context.workspacePageMeta()[0],'Current chats');
+});
+
+test('Human Chat workspace navigation never renders a red dot for staff or admin',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../src/app.js'),'utf8'),start=source.indexOf('function sidebarNavItem('),end=source.indexOf('\nfunction ',start+1);
+  assert.ok(start>=0&&end>start);
+  const context=vm.createContext({state:{page:'dashboard',role:'staff'},window:{AlphaHumanChat:{unreadDot(){throw Error('Workspace must not request an unread badge');}}}});
+  vm.runInContext(source.slice(start,end),context);
+  for(const role of ['staff','admin'])for(const page of ['dashboard','human-chat']){
+    context.state.role=role;context.state.page=page;
+    const html=context.sidebarNavItem(['human-chat','fa-comments','Human Chat']);
+    assert.match(html,/data-nav="human-chat"/);assert.match(html,/Human Chat/);assert.doesNotMatch(html,/human-chat-nav-dot|data-human-nav-unread/);
+  }
+});
 test('Human Chat summaries have the query index while summaries and messages remain server-only',()=>{
   const {rules}=JSON.parse(fs.readFileSync(path.join(__dirname,'../firebase/database.rules.json'),'utf8'));
   assert.equal(rules['.read'],false);assert.equal(rules['.write'],false);
