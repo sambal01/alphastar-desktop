@@ -157,6 +157,7 @@
   function composerMarkup(chat) {
     if (chat.data.provider !== "alphastar" || chat.data.status === "ended") return "";
     if (!chat.loaded && !chat.data.canReply && !chat.data.canConnect) return '<div class="empty" role="status">Connecting…</div>';
+    if (chat.data.supportHours?.open === false) return `<div class="empty" role="status">${esc(chat.data.supportHours.message)}</div>`;
     if (chat.data.canConnect) return `<div class="human-chat-connect"><div class="human-chat-identity">${identityMarkup(chat)}</div><button class="btn" data-human-connect ${!chat.identity || chat.action ? "disabled" : ""}>${chat.action ? "Connecting…" : "Connect to me"}</button></div>`;
     if (!chat.data.canReply) return `<div class="empty">Connected to ${esc(chat.data.connectedName || "another assistant")}</div>`;
     const suggestion = suggestionMarkup(chat);
