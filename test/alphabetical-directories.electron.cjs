@@ -27,12 +27,12 @@ app.whenReady().then(async () => {
     }, fixture);
     const cases = [
       { name: 'account-management', page: 'accounts', table: '.accounts-table', attribute: 'data-staff-edit', prefix: 'ACC-', nameSelector: '.cell-title strong' },
-      { name: 'patient-accounts', page: 'patients', table: '.patients-scroll table', attribute: 'data-patient-access', prefix: 'patient-', nameSelector: '.cell-title strong' },
+      { name: 'patient-accounts', page: 'patients', table: '.patients-scroll table', attribute: 'data-patient-account', prefix: 'patient-', nameSelector: '.cell-title strong' },
       { name: 'appointment-history', page: 'appointments', table: '.home-service-appointments-table table', attribute: 'data-appointment-view', prefix: 'APT-', nameSelector: '.cell-title strong' },
       { name: 'queue-history', page: 'queue', table: '.queue-history-table table', attribute: 'data-queue-manage', prefix: 'QUEUE-', nameSelector: 'td:nth-child(2) strong', filter: 'history' },
       { name: 'patient-records', page: 'records', table: '.patient-records-table', attribute: 'data-patient-view', prefix: 'PAT-', nameSelector: '.cell-title strong', view: 'patients' },
       { name: 'smpe-approval', page: 'records', table: '.smpe-directory', attribute: 'data-smpe-open', prefix: 'pending-', nameSelector: 'td:first-child strong', view: 'approval' },
-      { name: 'smpe-history', page: 'records', table: '.smpe-directory', attribute: 'data-smpe-open', prefix: 'reviewed-', nameSelector: 'td:first-child strong', view: 'history' },
+      { name: 'smpe-history', page: 'records', table: '.smpe-directory', attribute: 'data-smpe-record', prefix: 'reviewed-', nameSelector: 'td:first-child strong', view: 'history' },
     ];
     for (const item of cases) {
       const result = await evaluate(async item => {
@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
         renderAtWorkspaceTop(); await document.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const rows = [...document.querySelectorAll(item.table + ' tbody tr')];
-        return rows.map(row => ({ id: row.querySelector('[' + item.attribute + ']')?.getAttribute(item.attribute), name: row.querySelector(item.nameSelector)?.textContent.trim() }));
+        return rows.map(row => ({ id: (row.matches('[' + item.attribute + ']') ? row : row.querySelector('[' + item.attribute + ']'))?.getAttribute(item.attribute), name: row.querySelector(item.nameSelector)?.textContent.trim() }));
       }, item);
       assert.deepEqual(result.map(row => row.id), fixture.expected.map(key => item.prefix + key), item.name + ' A–Z action IDs');
       assert.deepEqual(result.map(row => row.name), fixture.expected.map(key => fixture.people.find(person => person.key === key).name.trim()), item.name + ' name/record association');

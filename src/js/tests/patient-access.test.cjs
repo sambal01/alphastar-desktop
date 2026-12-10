@@ -48,10 +48,10 @@ test('a stalled session or request ends loading at the deadline without a late m
     if(phase==='session'){session.resolve(true);await tick();assert.equal(f.calls.requests.length,0);}else assert.equal(f.calls.requests[0][3].signal.aborted,true);
   }
 });
-test('only the affected patient shows a disabled busy button',()=>{
+test('pending account changes do not add controls to the read-only mobile account directory',()=>{
   const f=fixture();Object.assign(f.c,{esc:String,cap:String,initials:()=>'',fmtDate:String,statusBadge:String});vm.runInContext(fn('filteredPatientAccounts'),f.c);vm.runInContext(fn('renderPatients'),f.c);
   f.c.state.filter='all';f.c.state.search='';f.c.state.patientAccessPending=new Map([['patient',{mode:'disable'}]]);
-  const html=f.c.renderPatients();assert.match(html,/data-patient-access="patient"[^>]*disabled aria-busy="true"[^>]*>Disabling\.\.\./);assert.match(html,/data-patient-access="other"[^>]*>Disable<\/button>/);assert.equal((html.match(/aria-busy="true"/g)||[]).length,1);
+  const html=f.c.renderPatients();assert.match(html,/data-patient-account="patient"/);assert.match(html,/data-patient-account="other"/);assert.doesNotMatch(html,/data-patient-access|patient-access-action|Disabling\.\.\.|<th>Action<\/th>/);assert.equal((html.match(/aria-busy="true"/g)||[]).length,0);
 });
 test('pending snapshots from before an access change are discarded instead of restoring the old status',()=>{
   const f=fixture();Object.assign(f.c,{userIsEditing:()=>false});f.c.state.patientAccessRevision=2;f.c.state.pendingRemoteData={patientAccessRevision:1,remote:{patients:[]}};

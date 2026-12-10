@@ -7,6 +7,8 @@
   const kinds = {
     queue: { title: "Daily queue activity", unit: "queue tickets", one: "queue ticket", basis: "Queue/check-in date" },
     smpe: { title: "Daily SMAPE / MAPE activity", unit: "reviewed versions", one: "reviewed version", basis: "Completed review date" },
+    smape: { title: "Daily SMAPE activity", unit: "reviewed versions", one: "reviewed version", basis: "Completed review date" },
+    mape: { title: "Daily MAPE activity", unit: "reviewed versions", one: "reviewed version", basis: "Completed review date" },
     home: { title: "Daily home-service activity", unit: "appointments", one: "appointment", basis: "Scheduled appointment date" },
     logs: { title: "Daily system activity", unit: "audit events", one: "audit event", basis: "Recorded activity date" },
   };
@@ -65,9 +67,9 @@
   }
   function renderDashboard(datesByKind, end = today(), options = {}) {
     if (!validDay(end) || !shiftDay(end, -6)) end = today();
-    const labels = { queue: "Queue History", home: "Home Service History", smpe: "SMAPE / MAPE History" };
+    const labels = { queue: "Queue History", home: "Home Service History", smpe: "SMAPE / MAPE History", smape: "SMAPE History", mape: "MAPE History" };
     const previous = shiftDay(end, -7), next = shiftDay(end, 7);
-    const cards = Object.entries(labels).filter(([kind]) => !options.kinds || options.kinds.includes(kind)).map(([kind, title]) => {
+    const cards = Object.entries(labels).filter(([kind]) => (options.kinds || ["queue", "home", "smpe"]).includes(kind)).map(([kind, title]) => {
       const config = kinds[kind], stats = week(datesByKind[kind] || [], end), all = stats.all;
       const peak = all.peakCount ? `${dayLabel(all.peakDate)} · ${all.peakCount}${all.tiedDays > 1 ? ` (${all.tiedDays} days tied; latest shown)` : ""}` : "No dated history";
       const bars = stats.days.map(day => {

@@ -183,14 +183,15 @@ app.whenReady().then(async () => {
         firebase: { uid: activeAccountUid, email: "staff@example.invalid", name: "Synthetic Staff", idToken: "synthetic-id-token", refreshToken: "synthetic-refresh-token", expiresAt: now + 3600000, desktopTwoFactor: true } });
       Object.assign(data.adminProfile, { name: "Synthetic Staff", email: "staff@example.invalid" });
       startRealtimeSync = () => {}; render(); await pause();
-      const medicine = document.getElementById("medicineName"); check(medicine, "Synthetic retained form exists"); medicine.value = "Retain this synthetic draft";
+      const medicine = document.getElementById("medicineName"); check(medicine, "Synthetic retained form exists"); medicine.value = "Retain this synthetic draft"; medicine.dispatchEvent(new Event('input', { bubbles: true }));
       lockDesktopWorkspace(); document.querySelector("[data-pin-help]").click();
       check(state.screen === "pin-lock" && dialog() && app.inert && getComputedStyle(app).display === "none", "Recovery works above idle lock without exposing workspace");
       check(document.getElementById("medicineName") === medicine && medicine.value === "Retain this synthetic draft", "Opening recovery retains original draft DOM");
       back(); check(state.screen === "pin-lock" && document.getElementById("medicineName") === medicine, "Cancel recovery never unlocks or rebuilds the draft");
       AlphaFirebase.verifyStaffTwoFactor = async (_, __, pin) => { check(pin === "039182", "Only replacement PIN is used after recovery"); return { deviceId: "synthetic-device", sessionId: "synthetic-session" }; };
       type("staffLoginPin", "039182"); await pause();
-      check(state.screen === "app" && document.getElementById("medicineName") === medicine && medicine.value === "Retain this synthetic draft", "Actual PIN verification restores the exact retained draft");
+      check(state.screen === "app" && state.page === "dashboard" && !document.getElementById("medicineName"), "Actual idle PIN verification returns to Dashboard after recovery");
+      check(Object.values(readFormDraftStore()).some(draft => draft.values.name === "Retain this synthetic draft"), "Recovery and Dashboard return keep the ordinary medicine draft saved");
       check(errors.length === 0, errors.join("; "));
       // Helpers keep screenshots on the real flow without bypassing any modal handlers.
       window.__pinRecoveryQa = { check, pause, dialog, type, submit, back, step,

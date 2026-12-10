@@ -15,9 +15,11 @@ app.whenReady().then(async () => {
       let now = Date.now(); Date.now = () => now;
       const calls = [], errors = []; window.addEventListener("error", event => errors.push(event.message));
       let pendingSend, pendingConfirm, deferredSend = true, deferredConfirm = false, resendFailure = false;
+      let linkFallback = false;
       AlphaFirebase.passwordResetOtp = async (step, payload) => {
         calls.push({ step, payload });
         if (step === "send") {
+          if (linkFallback) return { ok: true, delivery: "firebase-reset-link" };
           if (resendFailure) {
             const error = new Error("Please wait 5 seconds before requesting another code.");
             error.code = "AUTH_CODE_COOLDOWN"; error.resendAfterSeconds = 5; throw error;
@@ -80,7 +82,7 @@ app.whenReady().then(async () => {
       document.querySelector("[data-reset-start-over]").click(); step(1);
       check(document.querySelector("#passwordResetEmail").value === "staff@example.invalid" && !desktopPasswordReset.challengeToken, "Change email preserves the address but clears the challenge");
       submit(); await pause(); type("resetOtp", "012346"); submit(); await pause(); step(3);
-      check(document.querySelectorAll(".reset-password-rules li").length === 4 && document.querySelectorAll(".reset-password-rules .met").length === 0, "Step 3 has the mobile password requirements");
+      check(document.querySelectorAll(".reset-password-rules li").length === 5 && document.querySelectorAll(".reset-password-rules .met").length === 0, "Step 3 has strength and matching requirements");
       type("resetNewPassword", "short"); type("resetConfirmPassword", "short");
       const beforeWeak = calls.length; submit(); await pause();
       check(calls.length === beforeWeak, "Weak password is rejected before requesting a reset");
@@ -90,6 +92,11 @@ app.whenReady().then(async () => {
       const eye = document.querySelector("#resetNewPassword").parentElement.querySelector("[data-toggle-password]");
       eye.click(); check(document.querySelector("#resetNewPassword").type === "text" && eye.querySelector("svg"), "Eye reveals only on demand with a local icon");
       eye.click(); check(document.querySelector("#resetNewPassword").type === "password", "Eye hides the password again");
+      type("resetConfirmPassword", "DemoSecure123!");
+      const matchRule = document.querySelector('[data-reset-password-rule="match"]');
+      check(matchRule.classList.contains("met"), "Matching confirmation immediately checks the Passwords match rule");
+      type("resetConfirmPassword", "");
+      check(!matchRule.classList.contains("met"), "Clearing confirmation resets the Passwords match rule");
       type("resetConfirmPassword", "DemoSecure123!");
       eye.click();
       const eyePositions = () => [...document.querySelectorAll('#passwordResetForm [data-toggle-password]')].map(button => {
@@ -134,6 +141,12 @@ app.whenReady().then(async () => {
       document.querySelector("[data-forgot-password]").click();
       pendingSend({ ok: true, challengeToken: "stale-response", expiresAt: new Date(now + 300000).toISOString() }); await pause(); step(1);
       check(!desktopPasswordReset.challengeToken && document.querySelector("#passwordResetEmail").value === "", "Late reply cannot replace a new recovery flow");
+      linkFallback = true;
+      type("passwordResetEmail", "other@example.invalid"); submit(); await pause();
+      check(document.querySelector("#resetTitle").textContent === "Check your email" &&
+        !document.querySelector("#resetOtp") && !desktopPasswordReset.challengeToken, "The reset link confirms delivery without asking for an OTP");
+      document.querySelector("[data-return-login]").click();
+      check(state.screen === "login" && !desktopPasswordReset.linkSent, "The reset link view returns to login and clears recovery state");
       check(errors.length === 0, errors.join("; "));
       clearDesktopPasswordReset();
       return { apiCalls: calls.length, errors: errors.length };

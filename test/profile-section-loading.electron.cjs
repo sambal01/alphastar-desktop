@@ -109,7 +109,7 @@ app.whenReady().then(async () => {
       q.check(q.calls.length === 0 && !state.formDirty, 'Cancel sends no writes and clears the dirty state');
       q.check(saveDisabled(), 'Cancel disables Save until another edit');
       q.check(q.form().elements.name.value === 'Synthetic Admin', 'Cancel restores saved personal details');
-      q.check([...q.form().querySelectorAll('[data-profile-action]')].every(button => !button.disabled && button.textContent === 'Confirm'), 'Cancel resets both checks');
+      q.check([...q.form().querySelectorAll('[data-profile-action]')].every(button => !button.disabled && button.textContent.trim() === 'Confirm' && button.querySelector('.fa-check')), 'Cancel resets both checks and restores their icons');
       q.check([...q.form().querySelectorAll('.password-field input')].every(field => field.value === '' && field.type === 'password'), 'Cancel clears and hides password and PIN values');
       await new Promise(resolve => setTimeout(resolve, 1200)); q.check(q.calls.length === 0, 'A canceled draft never autosaves later');
       const key = formDraftKey(q.form()); q.check(!readFormDraftStore()[key], 'Cancel removes the stored personal draft');
@@ -118,7 +118,7 @@ app.whenReady().then(async () => {
       q.check(q.calls.length === 0, 'Save rejects unconfirmed credentials');
       await q.confirm('password'); await q.confirm('pin');
       q.fill({ pin: '065432', confirmPin: '065432' });
-      q.check(q.form().querySelector('[data-profile-action="pin"]').textContent === 'Confirm', 'Editing a checked PIN invalidates that check');
+      q.check(q.form().querySelector('[data-profile-action="pin"]').textContent.trim() === 'Confirm', 'Editing a checked PIN invalidates that check');
       q.check(q.form().querySelector('[data-profile-action="password"]').textContent.trim() === 'Verified', 'PIN edits do not invalidate the password check');
       q.form().querySelector('[data-profile-save]').click(); await new Promise(resolve => setTimeout(resolve, 30)); q.check(q.calls.length === 0, 'Save rejects an invalidated check');
       await q.confirm('pin');

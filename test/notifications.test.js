@@ -33,6 +33,7 @@ test('mobile bookings create one persistent staff alert even without a backend s
   const context = vm.createContext({
     data: { appointments: [{ id: 'mobile_1', bookingSource: 'mobile', patientName: 'Test Patient', createdAt: '2026-09-13T01:00:00Z' }], notifications: [] },
     NOTIFICATION_DELETED_KEY_BASE: 'deleted', NOTIFICATION_READ_KEY_BASE: 'read',
+    desktopNotificationDismissals: () => ({ through: 0, ids: [] }),
     accountStorageKey: (key) => key, readStoredIdSet: () => new Set(),
     bookingSourceForAppointment: (row) => row.bookingSource,
     notificationIsDesktopRelevant: (row) => row.userId === 'desktop-staff',
@@ -52,6 +53,10 @@ test('mobile bookings create one persistent staff alert even without a backend s
   assert.equal(merged[0].read, true);
   context.data.notifications = [];
   assert.equal(vm.runInContext('visibleNotifications()', context).length, 1);
+  context.data.desktopNotificationReadIds = [merged[0].id];
+  assert.equal(vm.runInContext('visibleNotifications()', context)[0].read, true);
+  context.data.desktopNotificationReadIds = [];
+  assert.equal(vm.runInContext('visibleNotifications()', context)[0].read, false);
 });
 
 test('notifications match the mobile list with transparent icons, unread dots and right-side times', () => {
@@ -132,7 +137,7 @@ test('legacy per-message human chat notices collapse into one stable alert witho
   {id:'old-2',type:'human_chat',referenceId:id,userId:'desktop-staff',createdAt:'2026-11-02T00:00:00Z'},
   {id:'native_chat_'+id,type:'human_chat',referenceId:id,userId:'desktop-staff',createdAt:'2026-11-02T01:00:00Z'},
   {id:'other',type:'human_chat',referenceId:'b'.repeat(64),userId:'desktop-staff',createdAt:'2026-11-02T02:00:00Z'},
- ]},NOTIFICATION_DELETED_KEY_BASE:'deleted',NOTIFICATION_READ_KEY_BASE:'read',accountStorageKey:key=>key,readStoredIdSet:key=>key==='read'?readIds:deletedIds,notificationIsDesktopRelevant:()=>true,bookingSourceForAppointment:()=>''});
+ ]},NOTIFICATION_DELETED_KEY_BASE:'deleted',NOTIFICATION_READ_KEY_BASE:'read',desktopNotificationDismissals: () => ({ through: 0, ids: [] }),accountStorageKey:key=>key,readStoredIdSet:key=>key==='read'?readIds:deletedIds,notificationIsDesktopRelevant:()=>true,bookingSourceForAppointment:()=>''});
  for(const name of ['notificationStorageId','notificationTimestampMs','visibleNotifications']){const start=appSource.indexOf(`function ${name}(`),end=appSource.indexOf('\nfunction ',start+1);vm.runInContext(appSource.slice(start,end),context);}
  let result=context.visibleNotifications();assert.equal(result.length,2);assert.equal(result.find(row=>row.referenceId===id).id,'native_chat_'+id);assert.equal(result.find(row=>row.referenceId===id).read,true);
  deletedIds.add('old-2');result=context.visibleNotifications();assert.equal(result.length,1);assert.equal(result[0].id,'native_chat_'+'b'.repeat(64));

@@ -2,12 +2,20 @@
   const EXPECTED_PROJECT_ID = "alpha-star-clinic-mobile";
   const config = window.alphaFirebaseConfig || {};
   const apiBaseUrl = String(window.alphaApiBaseUrl || "").replace(/\/+$/, "");
+  const authApiBaseUrl = String(window.alphaAuthApiBaseUrl || apiBaseUrl).replace(/\/+$/, "");
+  const usesHostedStaffApi = authApiBaseUrl === "https://alphastar-staff-api.onrender.com/api";
+  const loginConnectionLabel = usesHostedStaffApi
+    ? "Cloud sign-in"
+    : /^http:\/\/(?:127\.0\.0\.1|localhost)(?=[:/]|$)/i.test(authApiBaseUrl)
+      ? "Local sign-in"
+      : "Configured sign-in";
+  const CLOUD_STARTUP_TIMEOUT_MS = 65000;
   const authBase = "https://identitytoolkit.googleapis.com/v1";
   const databaseBase = String(config.databaseURL || "").replace(/\/+$/, "");
   let lastSnapshot = null;
   let snapshotOwner = "";
   const collectionCache = window.AlphaLiveSync.createCollectionCache();
-  const clinicCollections = ["users", "patientProfiles", "staff", "appointments", "appointmentServices", "queueEntries", "medicalRecords", "notifications", "services", "schedules", "clinicSettings", "inventory", "stockTransactions", "auditLogs"];
+  const clinicCollections = ["users", "patientProfiles", "desktopPatientRecordRemovals", "staff", "appointments", "appointmentServices", "queueEntries", "medicalRecords", "notifications", "desktopNotificationReads", "services", "schedules", "clinicSettings", "inventory", "supplies", "stockTransactions", "supplyStockTransactions", "auditLogs"];
 
   function invalidateClinicData(paths = clinicCollections) {
     collectionCache.invalidate(paths.filter((path) => clinicCollections.includes(path)));
@@ -27,20 +35,24 @@
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   }
 
-  function firebaseUidFromIdToken(idToken = "") {
+  function firebaseIdTokenClaims(idToken = "") {
     try {
       const payloadSegment = String(idToken).split(".")[1];
-      if (!payloadSegment) return "";
+      if (!payloadSegment) return null;
       const normalized = payloadSegment.replace(/-/g, "+").replace(/_/g, "/");
       const padded = normalized.padEnd(
         Math.ceil(normalized.length / 4) * 4,
         "=",
       );
-      const payload = JSON.parse(atob(padded));
-      return String(payload.user_id || payload.sub || "");
+      return JSON.parse(atob(padded));
     } catch {
-      return "";
+      return null;
     }
+  }
+
+  function firebaseUidFromIdToken(idToken) {
+    const claims = firebaseIdTokenClaims(idToken);
+    return String(claims?.user_id || claims?.sub || "");
   }
 
   function sessionUid(result = {}) {
@@ -116,6 +128,9 @@
 
   function requestTargetLabel(url = "") {
     const value = String(url || "");
+    if (authApiBaseUrl && value.startsWith(authApiBaseUrl)) {
+      return `Alphastar API at ${authApiBaseUrl}`;
+    }
     if (apiBaseUrl && value.startsWith(apiBaseUrl)) {
       return `Alphastar API at ${apiBaseUrl}`;
     }
@@ -132,24 +147,42 @@
   }
 
   async function jsonRequest(url, options = {}) {
+    const method = String(options.method || "GET").toUpperCase();
+    const writes = method !== "GET" && method !== "HEAD";
+    const signal = options.signal ?? globalThis.AbortSignal?.timeout(writes ? 45000 : 30000);
+    const connectionError = cause => {
+      if (signal?.aborted) {
+        const timedOut = signal.reason?.name === "TimeoutError";
+        const message = timedOut && writes
+          ? "The clinic server did not confirm the change in time. Refresh the record before retrying."
+          : timedOut ? "The clinic request timed out. Check your connection and try again." : "The clinic request was canceled.";
+        return Object.assign(new Error(message), { code: timedOut ? "REQUEST_TIMEOUT" : "REQUEST_ABORTED", cause });
+      }
+      return Object.assign(new Error(`${requestTargetLabel(url)} is unreachable.`), { code: "NETWORK_UNREACHABLE", cause });
+    };
     let response;
     try {
       response = await fetch(url, {
         ...options,
+        signal,
         headers: {
           "Content-Type": "application/json",
           ...(options.headers || {}),
         },
       });
-    } catch (error) {
-      const nextError = new Error(`${requestTargetLabel(url)} is unreachable.`);
-      nextError.code = "NETWORK_UNREACHABLE";
-      nextError.cause = error;
-      throw nextError;
-    }
-    const body = await response.json().catch(() => ({}));
+    } catch (error) { throw connectionError(error); }
+    const invalidResponse = cause => Object.assign(new Error(writes
+      ? "The clinic server did not confirm the change. Refresh the record before retrying."
+      : "The clinic server sent an unreadable response. Try reloading the data."), { code: "INVALID_SERVER_RESPONSE", cause });
+    const body = await response.json().catch(error => {
+      if (signal?.aborted) throw connectionError(error);
+      if (response.ok) throw invalidResponse(error);
+      return {};
+    });
 
-    if (!response.ok) {
+    if (response.ok && writes && (!body || typeof body !== "object" || Array.isArray(body))) throw invalidResponse();
+
+    if (!response.ok || (writes && body?.ok === false)) {
       const responseError =
         typeof body?.error === "string" ? body.error : body?.error?.message;
       const requestError = new Error(
@@ -171,7 +204,7 @@
 
   async function apiRequest(path, idToken, options = {}) {
     assertConfigured();
-    const { retryOnNetworkFailure = false, ...requestOptions } = options;
+    const { retryOnNetworkFailure = false, useSignInBackend = false, ...requestOptions } = options;
     const request = {
       ...requestOptions,
       headers: {
@@ -179,15 +212,14 @@
         ...(requestOptions.headers || {}),
       },
     };
+    const send = useSignInBackend ? () => loginApiRequest(path, request) : () => jsonRequest(`${apiBaseUrl}${path}`, request);
     try {
-      return await jsonRequest(`${apiBaseUrl}${path}`, request);
+      return await send();
     } catch (error) {
       if (!retryOnNetworkFailure || error?.code !== "NETWORK_UNREACHABLE") throw error;
-      // The Electron window can finish loading a moment before its local
-      // backend is ready, or while it is being restarted. Queue creation uses
-      // a stable request id, so repeating this one request is safe.
+      // Only callers with retry-safe operations opt in to a retry.
       await new Promise((resolve) => setTimeout(resolve, 500));
-      return jsonRequest(`${apiBaseUrl}${path}`, request);
+      return send();
     }
   }
 
@@ -196,9 +228,75 @@
     return jsonRequest(`${apiBaseUrl}${path}`, options);
   }
 
+  async function loginApiRequest(path, options = {}) {
+    assertConfigured();
+    const signal = options.signal ?? (usesHostedStaffApi ? globalThis.AbortSignal?.timeout(CLOUD_STARTUP_TIMEOUT_MS) : undefined);
+    try {
+      return await jsonRequest(`${authApiBaseUrl}${path}`, { ...options, signal });
+    } catch (error) {
+      if (error.code !== "REQUEST_TIMEOUT") throw error;
+      throw Object.assign(new Error("The sign-in server took too long to respond. Check your connection and try again."), { code: error.code });
+    }
+  }
+
+  function staffAuthRequest(path, idToken, options) {
+    return apiRequest(path, idToken, { ...options, useSignInBackend: true });
+  }
+
+  let pendingLoginConnection;
+  function checkLoginConnection() {
+    pendingLoginConnection ||= readLoginConnection().finally(() => { pendingLoginConnection = null; });
+    return pendingLoginConnection;
+  }
+
+  async function readLoginConnection() {
+    try {
+      const result = await loginApiRequest(usesHostedStaffApi ? "/ready/firebase" : "/health", {
+        cache: "no-store",
+        signal: globalThis.AbortSignal?.timeout(usesHostedStaffApi ? CLOUD_STARTUP_TIMEOUT_MS : 5000),
+      });
+      const ready = result?.ok === true &&
+        (!usesHostedStaffApi || (result.realtimeDatabase === true && result.firestore === true));
+      return { ready, message: ready ? "Connection ready" : "Connection checks failed" };
+    } catch (error) {
+      const retryable = usesHostedStaffApi && (
+        [502, 503, 504].includes(error.status) || ["REQUEST_TIMEOUT", "NETWORK_UNREACHABLE"].includes(error.code)
+      );
+      let message = friendlyError(error);
+      if (error.code === "REQUEST_TIMEOUT") message = "Connection check timed out";
+      else if (usesHostedStaffApi && error.status === 503) message = "Firebase is temporarily unavailable";
+      return { ready: false, message, retryable };
+    }
+  }
+
+  let clinicalBackendCheckedUntil = 0;
+  async function clinicalRequest(path, token, options = {}) {
+    if (Date.now() >= clinicalBackendCheckedUntil) {
+      const outdated = () => Object.assign(new Error("The medical-record backend needs an update. Completely exit and reopen Alphastar Desktop; Ctrl+R does not restart its backend. For a hosted backend, deploy the updated clinical workflow. Your saved drafts are kept."), { code: "CLINICAL_BACKEND_OUTDATED", status: 503 });
+      let ready;
+      try { ready = await publicApiRequest("/ready"); }
+      catch (error) { if ([404, 501].includes(error.status)) throw outdated(); throw error; }
+      if (!ready?.ok || !Number.isSafeInteger(ready.clinicalWorkflow) || ready.clinicalWorkflow < 2 || !ready.clinicalMultiService) throw outdated();
+      clinicalBackendCheckedUntil = Date.now() + 60000;
+    }
+    return apiRequest(path, token, options);
+  }
+
+  async function clinicalVisitHistoryReport(token, month) {
+    const outdated = () => Object.assign(new Error("Patient Visit History reports need the latest clinic backend. Completely exit and reopen Alphastar Desktop; for a hosted backend, deploy the latest desktop backend."), { code: "CLINICAL_REPORT_BACKEND_OUTDATED", status: 503 });
+    let ready;
+    try { ready = await publicApiRequest("/ready"); }
+    catch (error) { if ([404, 501].includes(error.status)) throw outdated(); throw error; }
+    if (!ready?.ok || !Number.isSafeInteger(ready.clinicalWorkflow) || ready.clinicalWorkflow < 3 || ready.clinicalVisitHistoryReports !== true) throw outdated();
+    return apiRequest("/staff/clinical-records/report?" + new URLSearchParams({ month }).toString(), token);
+  }
+
   async function signIn(email, password, audience = "staff") {
     assertConfigured();
-    const result = await publicApiRequest("/auth/login", {
+    if (authApiBaseUrl === apiBaseUrl && window.desktopBridge?.ensureLocalApi && !(await window.desktopBridge.ensureLocalApi())) {
+      throw new Error("The clinic sign-in service could not start. Select Sign In to retry.");
+    }
+    const result = await loginApiRequest("/auth/login", {
       body: JSON.stringify({
         audience,
         email: String(email || "").trim().toLowerCase(),
@@ -206,6 +304,13 @@
       }),
       method: "POST",
     });
+
+    if (usesHostedStaffApi) {
+      const claims = firebaseIdTokenClaims(result.idToken);
+      if (claims?.aud !== EXPECTED_PROJECT_ID || claims?.iss !== `https://securetoken.google.com/${EXPECTED_PROJECT_ID}`) {
+        throw new Error("The hosted staff API returned a sign-in session for a different Firebase project. Check the Firebase settings in Render.");
+      }
+    }
 
     return {
       email: result.email,
@@ -224,7 +329,7 @@
   }
 
   async function requestPasswordReset(email) {
-    return publicApiRequest("/password-reset/send", {
+    return loginApiRequest("/password-reset/send", {
       body: JSON.stringify({
         audience: "staff",
         email: String(email || "").trim().toLowerCase(),
@@ -234,7 +339,7 @@
   }
 
   async function verifyRegisteredAccount(email, audience = "staff") {
-    return publicApiRequest("/auth/account-status", {
+    return loginApiRequest("/auth/account-status", {
       body: JSON.stringify({
         audience,
         email: String(email || "").trim().toLowerCase(),
@@ -249,7 +354,7 @@
       grant_type: "refresh_token",
       refresh_token: refreshToken,
     });
-    const response = await fetch(
+    const body = await jsonRequest(
       `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(config.apiKey)}`,
       {
         body: form.toString(),
@@ -257,12 +362,6 @@
         method: "POST",
       },
     );
-    const body = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw Object.assign(new Error(body?.error?.message || "TOKEN_EXPIRED"), { status: response.status });
-    }
-
     return {
       expiresIn: Number(body.expires_in || 3600),
       idToken: body.id_token,
@@ -293,7 +392,7 @@
   }
 
   async function renewStaffSession(idToken, session = {}) {
-    return apiRequest("/staff-auth/session/renew", idToken, {
+    return staffAuthRequest("/staff-auth/session/renew", idToken, {
       body: JSON.stringify({
         deviceId: session.deviceId || "",
         sessionId: session.sessionId || "",
@@ -304,7 +403,7 @@
   }
 
   async function logoutStaffSession(idToken, session = {}) {
-    return apiRequest("/staff-auth/session/logout", idToken, {
+    return staffAuthRequest("/staff-auth/session/logout", idToken, {
       body: JSON.stringify({
         deviceId: session.deviceId || "",
         sessionId: session.sessionId || "",
@@ -387,6 +486,18 @@
     }));
   }
 
+  function withoutSampleStock(snapshot) {
+    const stock = {};
+    for (const [items, movements] of [["inventory", "transactions"], ["supplies", "supplyTransactions"]]) {
+      const records = Array.isArray(snapshot[items]) ? snapshot[items] : [];
+      const transactions = Array.isArray(snapshot[movements]) ? snapshot[movements] : [];
+      const sampleIds = new Set(records.filter(row => row?.sampleData === true && row.id).map(row => String(row.id)));
+      stock[items] = records.filter(row => row && row.sampleData !== true);
+      stock[movements] = transactions.filter(row => row && row.sampleData !== true && !sampleIds.has(String(row.itemId)));
+    }
+    return stock;
+  }
+
   async function getUserProfile(idToken, uid, verifiedProfile = null) {
     const databaseProfile = await databaseGet(`users/${uid}`, idToken);
     const profile = {
@@ -413,21 +524,22 @@
   }
 
   async function updateUserProfileEmail(
-    _uid,
+    uid,
     idToken,
     _email,
     displayName = "",
   ) {
-    return apiRequest("/staff/profile", idToken, {
+    const result = await apiRequest("/staff/profile", idToken, {
       body: JSON.stringify({
         ...(displayName ? { name: displayName } : {}),
       }),
       method: "PATCH",
     });
+    return confirmStaffProfile(result, uid);
   }
 
   async function updateOwnProfile(idToken, input = {}) {
-    return apiRequest("/staff/profile", idToken, {
+    const result = await apiRequest("/staff/profile", idToken, {
       body: JSON.stringify({
         address: String(input.address || "").trim(),
         contact: String(input.contact || "").trim(),
@@ -441,6 +553,15 @@
       }),
       method: "PATCH",
     });
+    return confirmStaffProfile(result, firebaseUidFromIdToken(idToken));
+  }
+
+  function confirmStaffProfile(result, uid) {
+    if (!uid || result?.ok !== true || result.profile?.userId !== uid) {
+      throw new Error("The clinic server did not confirm this account change. Refresh the account before retrying.");
+    }
+    invalidateClinicData(["users", "staff", "auditLogs"]);
+    return result;
   }
 
   function validDate(value) {
@@ -560,7 +681,11 @@
     };
   }
 
-  function mapPatients(users, profiles, appointments, medicalRecords) {
+  function mapPatients(users, profiles, appointments, medicalRecords, staffRecords = []) {
+    const staffUids = new Set(staffRecords.flatMap(staff => [staff.recordKey, staff.uid, staff.userId, staff.id]).filter(Boolean));
+    for (const user of users) {
+      if (user.admin === true || user.staff === true || [user.role, user.accountRole, user.userRole].some(role => ["admin", "staff", "doctor", "nurse", "receptionist"].includes(String(role || "").toLowerCase()))) staffUids.add(user.id);
+    }
     const profilesByUid = new Map(
       profiles.map((profile) => [profile.recordKind === "clinic_only" ? profile.recordKey || profile.recordId : profile.userId || profile.id, profile]),
     );
@@ -577,6 +702,7 @@
     });
 
     return Array.from(patientUids)
+      .filter(uid => !staffUids.has(uid) || profilesByUid.get(uid)?.recordKind === "clinic_only")
       .map((uid) => {
         const profile = profilesByUid.get(uid) || {};
         const clinicOnly = profile.recordKind === "clinic_only";
@@ -590,7 +716,10 @@
             (validDate(right.submittedAt || right.recordedAt)?.getTime() || 0) -
             (validDate(left.submittedAt || left.recordedAt)?.getTime() || 0),
           );
-        const latestSubmittedMedicalRecord = submittedMedicalRecords[0] || {};
+        const reviewedVersions = submittedMedicalRecords.flatMap(record => [record, ...Object.values(record.reviewHistory || {}), ...Object.values(record.revisionHistory || {})])
+          .filter(record => ["approved", "completed", "reviewed"].includes(String(record?.status || "").toLowerCase()))
+          .sort((a,b) => (Date.parse(b.reviewedAt || "") || 0) - (Date.parse(a.reviewedAt || "") || 0));
+        const latestSubmittedMedicalRecord = reviewedVersions[0] || submittedMedicalRecords[0] || {};
         const submittedPersonalBackground = latestSubmittedMedicalRecord.personalBackground || {};
         const history = {
           consultations: [],
@@ -681,6 +810,8 @@
           patientNo: patientNumber,
           sex: displaySex,
           submittedMedicalRecords,
+          clinicRegisteredAt: clinicOnly ? profile.createdAt || profile.registeredAt || "" : "",
+          firstApprovedAt: clinicOnly ? '' : profile.firstApprovedAt || '',
           accessStatus,
           status: accessStatus,
           userId: clinicOnly ? "" : uid,
@@ -924,13 +1055,17 @@
       queueValues,
       appointmentValues,
       inventoryValues,
+      supplyValues,
+      supplyTransactionValues,
       scheduleValues,
       notificationValues,
+      desktopNotificationReadIds,
       transactionValues,
       clinicSettings,
       auditValues,
       medicalRecordValues,
       serviceValues,
+      removedPatientRecords,
     ] = await Promise.all([
       read("users"),
       read("patientProfiles"),
@@ -938,13 +1073,17 @@
       read("queueEntries"),
       read("appointments"),
       read("inventory"),
+      read("supplies"),
+      read("supplyStockTransactions"),
       read("schedules"),
       read("notifications"),
+      collectionCache.read("desktopNotificationReads", () => loadDesktopNotificationReadIds(idToken), !incremental),
       read("stockTransactions"),
       read("clinicSettings"),
       role === "admin" ? read("auditLogs") : Promise.resolve(null),
       read("medicalRecords"),
       read("services"),
+      collectionCache.read("desktopPatientRecordRemovals", () => loadPatientRecordRemovals(idToken), !incremental),
     ]);
     const users = rows(userValues);
     const profiles = rows(profileValues, { preserveRecordKey: true });
@@ -953,7 +1092,11 @@
       appointments.map((appointment) => [appointment.recordKey || appointment.id, appointment]),
     );
     const records = rows(medicalRecordValues, { preserveRecordKey: true });
-    const patients = mapPatients(users, profiles, appointments, records);
+    const patients = mapPatients(users, profiles, appointments, records, rows(staffValues, { preserveRecordKey: true }));
+    for (const patient of patients) {
+      const recordId = patient.clinicRecordId || patient.userId;
+      if (Object.hasOwn(removedPatientRecords, recordId)) patient.desktopRecordRemovedAt = removedPatientRecords[recordId];
+    }
     const patientsByUid = new Map(
       patients.filter(patient => patient.userId).map((patient) => [patient.userId, patient]),
     );
@@ -1041,8 +1184,14 @@
         slots: Number(settings.slots || 4),
         unavailable: settings.unavailable || [],
       },
-      inventory: rows(inventoryValues),
+      ...withoutSampleStock({
+        inventory: rows(inventoryValues),
+        supplies: rows(supplyValues),
+        transactions: rows(transactionValues).map(item => ({ ...item, date: item.date || dateTimeLabel(item.createdAt) })),
+        supplyTransactions: rows(supplyTransactionValues),
+      }),
       medicalRecords: records,
+      desktopNotificationReadIds,
       notifications: rows(notificationValues).map((item) => ({
         ...item,
         read: Boolean(item.isRead),
@@ -1055,10 +1204,6 @@
       schedules: rows(scheduleValues),
       services: rows(serviceValues),
       staff,
-      transactions: rows(transactionValues).map((item) => ({
-        ...item,
-        date: item.date || dateTimeLabel(item.createdAt),
-      })),
     };
 
     return remote;
@@ -1122,6 +1267,67 @@
     if (result?.ok !== true || confirmedId !== String(id)) {
       throw new Error("The server did not confirm the inventory save. Your local changes are kept; try again.");
     }
+    return result;
+  }
+
+  async function createInventoryItem(idToken, kind, requestId, input) {
+    const collection = kind === "supply" ? "supplies" : "inventory", owner = snapshotOwner, baseline = lastSnapshot;
+    let result;
+    try { result = await apiRequest("/staff/manage/" + collection, idToken, { method: "POST", body: JSON.stringify({ requestId, item: input }) }); }
+    catch (error) {
+      if ([404, 501].includes(error.status)) throw new Error("Update and restart the desktop backend before adding inventory. Your form has been kept.");
+      throw error;
+    }
+    const pattern = kind === "supply" ? /^SUP-\d{4,}$/ : /^MED-\d{3,}$/;
+    if (result?.ok !== true || result.requestId !== requestId || !pattern.test(result.item?.id || "")) throw new Error("The server did not confirm the new inventory record. Keep this form open and retry.");
+    if (snapshotOwner === owner && lastSnapshot === baseline && baseline) baseline[collection] = [...(baseline[collection] || []).filter(row => row.id !== result.item.id), clone(result.item)];
+    invalidateClinicData([collection, "auditLogs"]);
+    return result;
+  }
+  async function saveMedicineItem(idToken, id, input) {
+    const owner = snapshotOwner, baseline = lastSnapshot;
+    const result = await inventoryRequest(idToken, id, { method: "PUT", body: JSON.stringify(input) });
+    if (snapshotOwner === owner && lastSnapshot === baseline && baseline) baseline.inventory = (baseline.inventory || []).map(row => row.id === id ? { ...row, ...clone(result.item) } : row);
+    invalidateClinicData(["inventory", "auditLogs"]); return result;
+  }
+  async function deleteInventoryItem(idToken, kind, id) {
+    const collection = kind === "supply" ? "supplies" : "inventory", owner = snapshotOwner, baseline = lastSnapshot;
+    const result = await apiRequest("/staff/manage/" + collection + "/" + encodeURIComponent(id), idToken, { method: "DELETE" });
+    if (result?.ok !== true || result.id !== id) throw new Error("The server did not confirm deletion. Refresh the inventory and try again.");
+    if (snapshotOwner === owner && lastSnapshot === baseline && baseline) baseline[collection] = (baseline[collection] || []).filter(row => row.id !== id);
+    invalidateClinicData([collection, "auditLogs"]); return result;
+  }
+  async function supplyRequest(idToken, id, input) {
+    const owner = snapshotOwner, baseline = lastSnapshot;
+    let result;
+    try { result = await apiRequest(`/staff/manage/supplies/${encodeURIComponent(id)}`, idToken, { method: "PUT", body: JSON.stringify(input) }); }
+    catch (error) {
+      if (error.status === 404) throw Object.assign(new Error("The Supply Inventory backend needs an update. Completely exit and reopen Alphastar Desktop; if hosted, publish the updated backend first. Your saved values are kept."), { code: "SUPPLY_BACKEND_OUTDATED", status: 404 });
+      throw error;
+    }
+    if (result?.ok !== true || result.item?.id !== String(id)) throw new Error("The server did not confirm the supply save. Your values are kept; try again.");
+    if (lastSnapshot === baseline && baseline && snapshotOwner === owner) baseline.supplies = (baseline.supplies || []).some(item => String(item.id) === String(id))
+      ? lastSnapshot.supplies.map(item => String(item.id) === String(id) ? { ...item, ...clone(result.item) } : item)
+      : [...(lastSnapshot.supplies || []), clone(result.item)];
+    invalidateClinicData(["supplies", "auditLogs"]);
+    return result;
+  }
+
+  async function updateSupplyStock(idToken, supplyId, input) {
+    const owner = snapshotOwner, baseline = lastSnapshot;
+    let result;
+    try { result = await apiRequest("/staff/manage/supplies/" + encodeURIComponent(supplyId) + "/stock", idToken, { method: "POST", body: JSON.stringify(input) }); }
+    catch (error) {
+      if ([404, 501].includes(error.status) && error.code !== "SUPPLY_NOT_FOUND") throw Object.assign(new Error("Completely exit and reopen Alphastar Desktop to load Supply Inventory. If hosted, publish its updated backend first. Your stock quantity is kept."), { code: "SUPPLY_BACKEND_OUTDATED", status: error.status });
+      throw error;
+    }
+    const quantity = input.mode === "add" ? input.quantity : -input.quantity;
+    if (result?.ok !== true || result.item?.id !== supplyId || !Number.isSafeInteger(result.item.stock) || result.item.stock < 0 || result.transaction?.supplyId !== supplyId || result.transaction?.quantity !== quantity || result.transaction?.requestId !== input.requestId || !result.transaction?.id) throw new Error("The server did not confirm this supply stock change. Retry after refreshing the supply record.");
+    if (snapshotOwner === owner && lastSnapshot === baseline && baseline) {
+      baseline.supplies = (baseline.supplies || []).map(row => row.id === supplyId ? { ...row, ...clone(result.item) } : row);
+      baseline.supplyTransactions = [clone(result.transaction), ...(baseline.supplyTransactions || []).filter(row => row.id !== result.transaction.id)];
+    }
+    invalidateClinicData(["supplies", "supplyStockTransactions", "auditLogs"]);
     return result;
   }
 
@@ -1218,10 +1424,36 @@
     if (result?.ok !== true || profile?.recordId !== recordId || profile.recordKind !== "clinic_only" || profile.userId || !profile.patientNumber) {
       throw new Error("The server did not confirm the patient save. Keep this form open and try again.");
     }
-    const saved = { id: profile.patientNumber, patientNo: profile.patientNumber, clinicRecordId: recordId, userId: "", name: profile.fullName,
+    const saved = { id: profile.patientNumber, patientNo: profile.patientNumber, clinicRecordId: recordId, clinicRegisteredAt: profile.createdAt || '', userId: "", name: profile.fullName,
       birthdate: profile.birthDate, age: ageFromBirthDate(profile.birthDate), sex: profile.gender, contact: profile.phone, email: profile.email || "", address: profile.address, status: "active", accessStatus: "active" };
     if (snapshotOwner === owner) invalidateClinicData(["patientProfiles", "auditLogs"]);
     return { ...result, saved };
+  }
+
+  async function loadPatientRecordRemovals(idToken) {
+    try {
+      const result = await apiRequest("/staff/patient-record-removals", idToken);
+      if (result.ok !== true || !result.removals || typeof result.removals !== "object") throw new Error("The server did not confirm the patient record removals.");
+      return result.removals;
+    } catch (error) {
+      if ([404, 501].includes(error.status)) return {};
+      throw error;
+    }
+  }
+
+  async function deletePatientRecord(idToken, patient) {
+    const recordId = patient.clinicRecordId || patient.userId;
+    if (!recordId) throw new Error("Select a saved patient record.");
+    const owner = snapshotOwner;
+    const result = await apiRequest(`/staff/patient-records/${encodeURIComponent(recordId)}`, idToken, {
+      method: "DELETE",
+      body: JSON.stringify({ kind: patient.clinicRecordId ? "clinic" : "registered", confirm: true }),
+    });
+    if (result?.ok !== true || result.recordId !== recordId || !Number.isFinite(Date.parse(result.removedAt))) {
+      throw new Error("The server did not confirm removal of this patient record.");
+    }
+    if (snapshotOwner === owner) invalidateClinicData(["desktopPatientRecordRemovals", "auditLogs"]);
+    return result;
   }
 
   async function syncAppointments(data, previous, idToken) {
@@ -1439,7 +1671,7 @@
         continue;
       }
       await apiRequest("/staff/medical-records", idToken, {
-        body: JSON.stringify(record.payload),
+        body: JSON.stringify({ ...record.payload, id: record.id }),
         method: "POST",
       });
     }
@@ -1459,6 +1691,7 @@
       }
       await apiRequest("/staff/notifications", idToken, {
         body: JSON.stringify({
+          id: notification.id,
           message: notification.message,
           referenceId: notification.referenceId || notification.refId || null,
           referenceType:
@@ -1631,6 +1864,7 @@
       idToken,
       role === "admin",
     );
+    await syncManagedCollection("supplies", data.supplies, previous.supplies, ["name", "category", "unit", "stock", "reorder", "supplier", "location"], idToken, false);
     await syncManagedCollection(
       "schedules",
       data.schedules,
@@ -1679,7 +1913,7 @@
   }
 
   async function requireStaffPinBackend() {
-    const health = await publicApiRequest("/health", { method: "GET", cache: "no-store" });
+    const health = await loginApiRequest("/health", { method: "GET", cache: "no-store" });
     if (health.service !== "alphastar-desktop-backend") {
       throw Object.assign(new Error("This app is connected to a different backend. Configure ALPHASTAR_API_BASE_URL to use the updated Alphastar desktop backend."), { code: "STAFF_PIN_BACKEND_MISMATCH" });
     }
@@ -1704,14 +1938,14 @@
     for (const field of fields[step]) {
       if (typeof input[field] === "string") payload[field] = input[field];
     }
-    return apiRequest(`/staff-auth/pin/recovery/${step}`, idToken, {
+    return staffAuthRequest(`/staff-auth/pin/recovery/${step}`, idToken, {
       method: "POST", body: JSON.stringify(payload),
     });
   }
 
   async function startStaffTwoFactor(idToken) {
     await requireStaffPinBackend();
-    return apiRequest("/staff-auth/start", idToken, {
+    return staffAuthRequest("/staff-auth/start", idToken, {
       body: "{}",
       method: "POST",
     });
@@ -1719,14 +1953,14 @@
 
   async function createStaffAccount(idToken, input) {
     await requireStaffAccountVerificationBackend();
-    return apiRequest("/staff/accounts", idToken, {
+    return staffAuthRequest("/staff/accounts", idToken, {
       body: JSON.stringify(input),
       method: "POST",
     });
   }
 
   async function startStaffAccountDeletion(idToken, staffUserId) {
-    return apiRequest(
+    return staffAuthRequest(
       `/staff/accounts/${encodeURIComponent(String(staffUserId || ""))}/deletion-code`,
       idToken,
       { body: "{}", method: "POST" },
@@ -1734,7 +1968,7 @@
   }
 
   async function deleteStaffAccount(idToken, staffUserId, input) {
-    return apiRequest(
+    return staffAuthRequest(
       `/staff/accounts/${encodeURIComponent(String(staffUserId || ""))}`,
       idToken,
       { body: JSON.stringify(input || {}), method: "DELETE" },
@@ -1750,7 +1984,7 @@
 
   async function startStaffAccountVerification(idToken, input) {
     await requireStaffAccountVerificationBackend();
-    return apiRequest("/staff-auth/account-verification/start", idToken, {
+    return staffAuthRequest("/staff-auth/account-verification/start", idToken, {
       body: JSON.stringify({
         accountType: input?.accountType || input?.role || "",
         email: input?.email || "",
@@ -1761,7 +1995,7 @@
   }
 
   async function verifyStaffAccountVerification(idToken, input) {
-    return apiRequest("/staff-auth/account-verification/verify", idToken, {
+    return staffAuthRequest("/staff-auth/account-verification/verify", idToken, {
       body: JSON.stringify({
         challengeToken: input?.challengeToken || "",
         code: input?.code || "",
@@ -1772,14 +2006,16 @@
   }
 
   async function updateStaffAccount(idToken, userId, input) {
-    return apiRequest(
-      `/staff/accounts/${encodeURIComponent(String(userId || ""))}`,
+    const uid = String(userId || "");
+    const result = await apiRequest(
+      `/staff/accounts/${encodeURIComponent(uid)}`,
       idToken,
       {
         body: JSON.stringify(input),
         method: "PATCH",
       },
     );
+    return confirmStaffProfile(result, uid);
   }
 
   async function updatePatientAccountAccess(idToken, userId, enabled, options = {}) {
@@ -1831,37 +2067,53 @@
     return result;
   }
 
-  async function markDesktopNotificationsRead(idToken) {
-    return apiRequest("/staff/notifications/read-all", idToken, {
+  async function loadDesktopNotificationReadIds(idToken) {
+    try {
+      const result = await apiRequest("/staff/notifications/read-state", idToken, {
+        signal: AbortSignal.timeout(2000),
+      });
+      return Array.isArray(result.ids) ? result.ids : [];
+    } catch {
+      // Notification preferences are optional while an older backend is running.
+      return [];
+    }
+  }
+
+  async function markDesktopNotificationsRead(idToken, ids) {
+    const result = await apiRequest("/staff/notifications/read-state", idToken, {
       method: "PATCH",
+      body: JSON.stringify({ ids }),
+      signal: AbortSignal.timeout(6000),
     });
+    invalidateClinicData(["desktopNotificationReads"]);
+    return result;
   }
 
 
-  async function verifyStaffTwoFactor(idToken, _challengeToken, pin, deviceId) {
+  async function verifyStaffTwoFactor(idToken, _challengeToken, pin, deviceId, flow = "login") {
     await requireStaffPinBackend();
-    return apiRequest("/staff-auth/verify", idToken, {
-      body: JSON.stringify({ pin, deviceId }),
+    return staffAuthRequest("/staff-auth/verify", idToken, {
+      body: JSON.stringify({ pin, deviceId, flow: flow === "unlock" ? "unlock" : "login" }),
       method: "POST",
     });
   }
   async function createStaffPin(idToken, pin, confirmPin) {
     await requireStaffPinBackend();
-    return apiRequest("/staff-auth/pin/create", idToken, { method: "POST", body: JSON.stringify({ pin, confirmPin }) });
+    return staffAuthRequest("/staff-auth/pin/create", idToken, { method: "POST", body: JSON.stringify({ pin, confirmPin }) });
   }
   async function verifyStaffPin(idToken, currentPin) {
     await requireStaffPinBackend();
-    return apiRequest("/staff-auth/pin/check", idToken, {
+    return staffAuthRequest("/staff-auth/pin/check", idToken, {
       method: "POST", body: JSON.stringify({ currentPin }),
     });
   }
   async function changeStaffPin(idToken, currentPin, pin, confirmPin) {
     await requireStaffPinBackend();
-    return apiRequest("/staff-auth/pin/change", idToken, { method: "POST", body: JSON.stringify({ currentPin, pin, confirmPin }) });
+    return staffAuthRequest("/staff-auth/pin/change", idToken, { method: "POST", body: JSON.stringify({ currentPin, pin, confirmPin }) });
   }
   async function resetStaffAccountPin(idToken, userId, currentPin, pin, confirmPin) {
     await requireStaffPinBackend();
-    return apiRequest("/staff/accounts/" + encodeURIComponent(userId) + "/pin", idToken,
+    return staffAuthRequest("/staff/accounts/" + encodeURIComponent(userId) + "/pin", idToken,
       { method: "POST", body: JSON.stringify({ currentPin, pin, confirmPin }) });
   }
 
@@ -1975,6 +2227,9 @@
       message.includes("Alphastar API at") &&
       message.includes("is unreachable")
     ) {
+      if (usesHostedStaffApi && message.includes(authApiBaseUrl)) {
+        return "The hosted clinic sign-in service is unreachable. Check your internet connection and try again.";
+      }
       return `${message} Make sure the backend is running, then restart the desktop app.`;
     }
     if (
@@ -2095,9 +2350,27 @@
     humanChatRead: (token, id, sequence) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/read", token, { method: "POST", body: JSON.stringify({ sequence }) }),
     humanChatEnd: (token, id, cycle) => apiRequest("/staff/human-chats/" + encodeURIComponent(id) + "/end", token, { method: "POST", body: JSON.stringify({ cycle }) }),
     updateInventoryStock,
+    createMedicineItem: (token, requestId, input) => createInventoryItem(token, "medicine", requestId, input),
+    createSupplyItem: (token, requestId, input) => createInventoryItem(token, "supply", requestId, input),
+    saveMedicineItem,
+    deleteMedicineItem: (token, id) => deleteInventoryItem(token, "medicine", id),
+    deleteSupplyItem: (token, id) => deleteInventoryItem(token, "supply", id),
+    saveSupplyItem: supplyRequest,
+    updateSupplyStock,
     patientAgeFromBirthDate: ageFromBirthDate,
     approveSmpeRecord: (token, key, input) => apiRequest("/staff/medical-records/" + encodeURIComponent(key) + "/review", token, { method: "PATCH", body: JSON.stringify(input) }),
     updateSmpeRecord: (token, key, input) => apiRequest("/staff/medical-records/" + encodeURIComponent(key) + "/assessment", token, { method: "PATCH", body: JSON.stringify(input) }),
+    createPatientMedicalForm: (token, key, input) => apiRequest('/staff/medical-records/' + encodeURIComponent(key), token, { method: 'PUT', body: JSON.stringify(input) }),
+    updatePatientMedicalForm: (token, key, input) => apiRequest('/staff/medical-records/' + encodeURIComponent(key) + '/form', token, { method: 'PATCH', body: JSON.stringify(input) }),
+    deletePatientMedicalForm: (token, key, input) => apiRequest('/staff/medical-records/' + encodeURIComponent(key) + '/form', token, { method: 'DELETE', body: JSON.stringify(input) }),
+    clinicalRecords: (token, patient) => clinicalRequest("/staff/clinical-records?" + new URLSearchParams(patient).toString(), token),
+    clinicalVisitHistoryReport,
+    createClinicalRecord: (token, input) => clinicalRequest("/staff/clinical-records", token, { method: "POST", body: JSON.stringify(input) }),
+    saveClinicalRecord: (token, id, input) => clinicalRequest("/staff/clinical-records/" + encodeURIComponent(id), token, { method: "PUT", body: JSON.stringify(input) }),
+    releaseClinicalRecord: (token, id, input) => clinicalRequest("/staff/clinical-records/" + encodeURIComponent(id) + "/release", token, { method: "POST", body: JSON.stringify(input) }),
+    attachClinicalFile: (token, id, input) => clinicalRequest("/staff/clinical-records/" + encodeURIComponent(id) + "/attachments", token, { method: "POST", body: JSON.stringify(input) }),
+    clinicalAttachment: (token, id, fileId) => clinicalRequest("/staff/clinical-records/" + encodeURIComponent(id) + "/attachments/" + encodeURIComponent(fileId), token),
+    deleteClinicalRecord: (token, id, input) => clinicalRequest("/staff/clinical-records/" + encodeURIComponent(id) + "/delete", token, { method: "POST", body: JSON.stringify(input) }),
     acceptClinicData,
     invalidateClinicData,
     resetClinicCache,
@@ -2118,20 +2391,27 @@
     createStaffAccount,
     deleteStaffAccount,
     startStaffAccountVerification,
+    checkLoginConnection,
+    loginConnectionLabel,
     friendlyError,
     getUserProfile,
     loadClinicData,
+    withoutSampleStock,
     loadOwnProfile,
     logoutStaffSession,
     markDesktopNotificationsRead,
     refreshSession,
-    passwordResetOtp: (step, input) => publicApiRequest(`/password-reset/otp/${step}`, { method: "POST", body: JSON.stringify(input) }),
+    passwordResetOtp: (step, input) => loginApiRequest(`/password-reset/otp/${step}`, {
+      method: "POST",
+      body: JSON.stringify(step === "send" ? { ...input, acceptResetLink: true } : input),
+    }),
     requestPasswordReset,
     resolveSessionUid: sessionUid,
     renewStaffSession,
     saveClinicData,
     updatePatientProfile,
     saveClinicPatientRecord,
+    deletePatientRecord,
     signIn,
     signInWithCustomToken,
     signUp,

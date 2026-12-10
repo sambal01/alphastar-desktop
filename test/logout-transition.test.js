@@ -15,12 +15,12 @@ function functionSource(name) {
 
 function runtime({ saveProfile = true, dirty = false, syncSucceeds = true, logout = async () => {} } = {}) {
   const calls = [];
-  let signature = dirty ? "pending" : "saved";
   const context = vm.createContext({
     state: { screen: "app", screenTransition: "workspace-enter", firebase: { idToken: "synthetic-token" }, profileOpen: true,
-      tvDisplayOpen: true, accessMenuOpen: true, scheduleMenuOpen: true, appointmentsMenuOpen: true, recordsMenuOpen: true, queueMenuOpen: true,
+      tvDisplayOpen: true, accessMenuOpen: true, scheduleMenuOpen: true, appointmentsMenuOpen: true, recordsMenuOpen: true, queueMenuOpen: true, inventoryMenuOpen: true,
       sidebarOpen: true, page: "records", filter: "background", search: "Synthetic Patient", subview: "detail", selectedId: "PAT-SYNTHETIC",
-      medicalRecordsView: "history", smpeSelection: { key: "synthetic-smpe" }, formDirty: true, pendingNav: "inventory" },
+      medicalRecordsView: "history", smpeSelection: { key: "synthetic-smpe" }, smpeBackRequest: {}, smpeDeleteRequest: {}, formDirty: true, pendingNav: "inventory", localChangesPending: dirty },
+    lastRenderedPage: "records",
     clearAppSession: () => calls.push("clear-app"),
     clearFirebaseSession: () => { calls.push("clear-firebase"); context.state.firebase = null; },
     document: { querySelectorAll: selector => {
@@ -32,18 +32,17 @@ function runtime({ saveProfile = true, dirty = false, syncSucceeds = true, logou
       assert.equal(context.state.screen, "login");
       assert.equal(context.state.screenTransition, "");
       assert.equal(context.state.firebase, null);
-      for (const key of ["profileOpen", "tvDisplayOpen", "sidebarOpen", "accessMenuOpen", "scheduleMenuOpen", "appointmentsMenuOpen", "recordsMenuOpen", "queueMenuOpen", "formDirty"]) assert.equal(context.state[key], false, key);
-      for (const [key,value] of Object.entries({ page: "dashboard", filter: "all", search: "", subview: "list", selectedId: null, pendingNav: null, medicalRecordsView: "patients", smpeSelection: null })) assert.equal(context.state[key], value, key);
+      for (const key of ["profileOpen", "tvDisplayOpen", "sidebarOpen", "accessMenuOpen", "scheduleMenuOpen", "appointmentsMenuOpen", "recordsMenuOpen", "queueMenuOpen", "inventoryMenuOpen", "formDirty"]) assert.equal(context.state[key], false, key);
+      for (const [key,value] of Object.entries({ page: "dashboard", filter: "all", search: "", subview: "list", selectedId: null, pendingNav: null, medicalRecordsView: "approval", smpeSelection: null })) assert.equal(context.state[key], value, key);
+      assert.equal(context.state.smpeBackRequest, undefined);
+      assert.equal(context.state.smpeDeleteRequest, undefined);
     },
     persistVisibleFormDrafts: () => calls.push("drafts"),
     closeModal: () => calls.push("close-modal"),
     saveDirtyProfileBeforeLogout: async () => { calls.push("save-profile"); return saveProfile; },
     clearTimeout: () => calls.push("clear-save-timer"),
     remoteSaveTimer: 1,
-    dataSignature: () => signature,
-    lastRemoteSignature: "saved",
-    firebaseSyncPaused: () => false,
-    syncFirebaseData: async () => { calls.push("sync"); if (syncSucceeds) signature = "saved"; },
+    syncFirebaseData: async () => { calls.push("sync"); if (syncSucceeds) context.state.localChangesPending = false; },
     currentDesktopSession: () => ({ deviceId: "synthetic-device", sessionId: "synthetic-session" }),
     toast: () => calls.push("sync-warning"),
     console: { warn: () => calls.push("logout-warning") },
@@ -53,7 +52,7 @@ function runtime({ saveProfile = true, dirty = false, syncSucceeds = true, logou
   });
   context.AlphaFirebase = { logoutStaffSession: (...args) => { calls.push("logout-api"); return logout(...args); } };
   context.window = { AlphaFirebase: context.AlphaFirebase };
-  for (const name of ["resetWorkspaceNavigation", "completeDesktopLogout", "handleConfirm", "desktopPinAction"]) vm.runInContext(functionSource(name), context);
+  for (const name of ["updateRenderedWorkspacePage", "resetWorkspaceNavigation", "completeDesktopLogout", "handleConfirm", "desktopPinAction"]) vm.runInContext(functionSource(name), context);
   return { context, calls };
 }
 
@@ -63,6 +62,22 @@ test("logout clears session, menus and old login covers before one synchronous r
     context.state.screen = screen;
     assert.equal(context.completeDesktopLogout(), undefined);
     assert.deepEqual(calls, ["clear-app", "clear-firebase", "remove-cover-1", "remove-cover-2", "render"]);
+  }
+});
+
+test("leaving Medical Forms clears the old selection but a refresh of the form keeps it", () => {
+  for (const destination of ["dashboard", "inventory", "reports", "access"]) {
+    const { context } = runtime();
+    assert.equal(context.updateRenderedWorkspacePage(), false);
+    assert.equal(context.state.smpeSelection.key, "synthetic-smpe");
+    context.state.page = destination;
+    assert.equal(context.updateRenderedWorkspacePage(), true);
+    assert.equal(context.state.smpeSelection, null);
+    assert.equal(context.state.smpeBackRequest, undefined);
+    assert.equal(context.state.smpeDeleteRequest, undefined);
+    context.state.page = "records";
+    context.updateRenderedWorkspacePage();
+    assert.equal(context.state.smpeSelection, null);
   }
 });
 

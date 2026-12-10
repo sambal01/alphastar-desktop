@@ -57,3 +57,9 @@ test("PDF is offline, sandboxed, script-free, escaped, landscape A4 and confiden
   assert.match(html,/<title>Patient Records - Alphastar<\/title>/);
   filter({url:"https://example.invalid"},reply=>assert.equal(reply.cancel,true));filter({url:"data:image/png;base64,test"},reply=>assert.equal(reply.cancel,false));
 });
+test("monthly archive exports name the selected registration month and reject invalid month references", () => {
+  const exports = require("../patient-records-export");
+  const input = { format:"xlsx", filters:{month:"2026-11"}, rows:[{patientId:"PAT-TEST",fullName:"Synthetic Patient"}] };
+  assert.equal(exports.validatePayload(input).filters.month,"2026-11");
+  assert.throws(() => exports.validatePayload({...input,filters:{month:"2026-13"}}));
+});

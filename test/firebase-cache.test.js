@@ -23,7 +23,21 @@ test("legacy mobile bookings retain their source and Philippine appointment date
   assert.equal(result.appointments.find((row) => row.id === "mobile_staff_copy").bookingSource, "desktop");
 });
 
-function service() {
+test("workspace and report snapshots exclude marked sample stock and its movements", async () => {
+  const { api, root } = service();
+  root.inventory = { sample: { sampleData: true }, medicine: { name: "Clinic medicine" } };
+  root.supplies = { seed: { sampleData: true }, supply: { name: "Clinic supply" } };
+  root.stockTransactions = { sampleMove: { itemId: "sample" }, realMove: { itemId: "medicine" }, archivedSample: { sampleData: true } };
+  root.supplyStockTransactions = { sampleMove: { itemId: "seed" }, realMove: { itemId: "supply" } };
+  const result = await api.loadClinicData("token", "admin", "admin");
+  for (const [key, id] of Object.entries({ inventory: "medicine", supplies: "supply", transactions: "realMove", supplyTransactions: "realMove" })) {
+    assert.deepEqual(Array.from(result[key], row => row.id), [id]);
+  }
+  assert.equal(root.inventory.sample.sampleData, true);
+  assert.ok(root.stockTransactions.sampleMove);
+});
+
+function service({ clinicResponse, requestAbortSignal = AbortSignal } = {}) {
   const root = {
     users: {
       admin: { role: "admin", fullName: "Administrator", publicId: "ADM-0001" },
@@ -33,18 +47,28 @@ function service() {
   };
   const requests = [];
   const failures = new Set();
+  const notificationReads = new Map();
   const context = vm.createContext({
     window: {
       alphaFirebaseConfig: { apiKey: "test-api-key", projectId: "alpha-star-clinic-mobile", authDomain: "alpha-star-clinic-mobile.firebaseapp.com", databaseURL: "https://alpha-star-clinic-mobile-default-rtdb.firebaseio.com" },
       alphaApiBaseUrl: "http://clinic.test/api",
     },
-    structuredClone, AbortController, TextDecoder, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval,
+    structuredClone, AbortController, AbortSignal: requestAbortSignal, atob, TextDecoder, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval,
     fetch: async (url, options = {}) => {
       const request = { url: new URL(url), options };
       requests.push(request);
       const collection = request.url.pathname.slice(1).replace(/\.json$/, "");
       if (failures.has(collection)) throw new Error("offline");
-      if (request.url.hostname === "clinic.test") return { ok: true, json: async () => ({ ok: true }) };
+      if (request.url.hostname === "clinic.test" && request.url.pathname.endsWith("/patient-record-removals")) {
+        return { ok: true, json: async () => ({ ok: true, removals: root.desktopPatientRecordRemovals || {} }) };
+      }
+      if (request.url.hostname === "clinic.test" && request.url.pathname.endsWith("/notifications/read-state")) {
+        const account = options.headers.Authorization;
+        const ids = notificationReads.get(account) || [];
+        if (options.method !== "PATCH") return { ok: true, json: async () => ({ ok: true, ids }) };
+        notificationReads.set(account, [...new Set([...ids, ...JSON.parse(options.body).ids])]);
+      }
+      if (request.url.hostname === "clinic.test") return clinicResponse ? clinicResponse(request) : { ok: true, json: async () => ({ ok: true }) };
       return { ok: true, json: async () => structuredClone(root[collection] || null) };
     },
   });
@@ -52,6 +76,41 @@ function service() {
   vm.runInContext(source("firebase-service.js"), context);
   return { api: context.window.AlphaFirebase, root, requests, failures };
 }
+
+test("Desktop account saves reject unreadable replies and confirm the intended account", async () => {
+  let next = new SyntaxError("Truncated response");
+  const { api } = service({ clinicResponse: async () => ({ ok: true, status: 200, json: async () => {
+    if (next instanceof Error) throw next;
+    return next;
+  } }) });
+  await assert.rejects(api.updateStaffAccount("token", "staff", { name: "Pending name" }), { code: "INVALID_SERVER_RESPONSE" });
+  next = { ok: true, profile: { userId: "different-staff" } };
+  await assert.rejects(api.updateStaffAccount("token", "staff", { name: "Pending name" }), /did not confirm this account change/i);
+  next = { ok: true, profile: { userId: "staff", name: "Confirmed name" } };
+  const token = "test." + Buffer.from(JSON.stringify({ sub: "staff" })).toString("base64url") + ".test";
+  assert.equal((await api.updateOwnProfile(token, { name: "Confirmed name" })).profile.name, "Confirmed name");
+});
+
+test("a Desktop save times out while awaiting its response body and can be retried", async () => {
+  let shouldTimeout = true;
+  const deadlines = [];
+  const { api, requests } = service({
+    requestAbortSignal: { timeout(ms) {
+      deadlines.push(ms);
+      const controller = new AbortController();
+      if (shouldTimeout) setImmediate(() => controller.abort(new DOMException("Timed out", "TimeoutError")));
+      return controller.signal;
+    } },
+    clinicResponse: async ({ options }) => ({ ok: true, status: 200, json: () => shouldTimeout
+      ? new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }))
+      : Promise.resolve({ ok: true, profile: { userId: "staff", name: "Confirmed name" } }) }),
+  });
+  await assert.rejects(api.updateStaffAccount("token", "staff", { name: "Confirmed name" }), error => error.code === "REQUEST_TIMEOUT" && /refresh the record/i.test(error.message));
+  assert.equal(requests.length, 1);
+  shouldTimeout = false;
+  assert.equal((await api.updateStaffAccount("token", "staff", { name: "Confirmed name" })).profile.name, "Confirmed name");
+  assert.deepEqual(deadlines, [45000, 45000]);
+});
 
 test("patient age handles birthdays, newborns, leap dates, missing/future/invalid values without inventing ages", () => {
   const { api } = service();
@@ -100,16 +159,16 @@ test("mobile patient profile changes update desktop names and reuse unaffected c
   const { api, root, requests } = service();
   const initial = await api.loadClinicData("token", "admin", "admin");
   assert.equal(initial.patients[0].name, "Updated from mobile");
-  assert.equal(requests.length, 13);
+  const initialRequests = requests.length;
   await api.loadClinicData("token", "admin", "admin", { incremental: true });
-  assert.equal(requests.length, 13, "An unchanged read should reuse all cached collections");
+  assert.equal(requests.length, initialRequests, "An unchanged read should reuse all cached collections");
   root.patientProfiles.patient.fullName = "Latest mobile name";
   root.patientProfiles.patient.phone = "09999999999";
   api.invalidateClinicData(["patientProfiles"]);
   const updated = await api.loadClinicData("token", "admin", "admin", { incremental: true });
   assert.equal(updated.patients[0].name, "Latest mobile name");
   assert.equal(updated.patients[0].contact, "09999999999");
-  assert.equal(requests.length, 14);
+  assert.equal(requests.length, initialRequests + 1);
   assert.equal(requests.at(-1).url.pathname, "/patientProfiles.json");
 });
 
@@ -168,7 +227,7 @@ test("deferred incoming mobile changes do not turn an unchanged desktop view int
   const deferredRemote = await api.loadClinicData("token", "admin", "admin", { incremental: true });
   assert.equal(deferredRemote.patients[0].name, "Arrived while desktop was editing");
   await api.saveClinicData("token", "admin", displayed, "admin");
-  assert.equal(requests.filter((request) => request.url.hostname === "clinic.test").length, 0, "Remote changes must never be reverted by saving an unchanged local view");
+  assert.equal(requests.filter((request) => request.url.hostname === "clinic.test" && request.options.method && request.options.method !== "GET").length, 0, "Remote changes must never be reverted by saving an unchanged local view");
 });
 
 test("failed collection refresh leaves accepted data intact and later retries recover", async () => {
@@ -190,13 +249,22 @@ test("changing signed-in account refetches scoped collections and requires its o
   const { api, root, requests } = service();
   const initial = await api.loadClinicData("token-a", "admin", "admin");
   api.acceptClinicData(initial);
+  await api.markDesktopNotificationsRead("token-a", ["seen-by-a"]);
+  assert.deepEqual((await api.loadClinicData("token-a", "admin", "admin", { incremental: true })).desktopNotificationReadIds, ["seen-by-a"]);
+  const otherAccountStarts = requests.length;
   root.users = { other: { role: "staff", fullName: "Other account", publicId: "STF-0001" } };
   root.patientProfiles = {};
   const next = await api.loadClinicData("token-b", "other", "staff", { incremental: true });
   assert.equal(next.profile.name, "Other account");
   assert.equal(next.patients.length, 0);
-  assert.equal(requests.length, 25);
-  assert.equal(requests.slice(13).every((request) => request.url.searchParams.get("auth") === "token-b"), true);
+  assert.deepEqual(next.desktopNotificationReadIds, []);
+  const nextRequests = requests.slice(otherAccountStarts);
+  const rtDbRequests = nextRequests.filter((request) => request.url.hostname !== "clinic.test");
+  assert.ok(rtDbRequests.some((request) => request.url.pathname === "/users.json"));
+  assert.equal(rtDbRequests.every((request) => request.url.searchParams.get("auth") === "token-b"), true);
+  const readStateRequests = nextRequests.filter((request) => request.url.pathname.endsWith("/notifications/read-state"));
+  assert.equal(readStateRequests.length, 1);
+  assert.equal(readStateRequests[0].options.headers.Authorization, "Bearer token-b");
   await assert.rejects(api.saveClinicData("token-b", "staff", next, "other"), /not finished loading/i);
   api.acceptClinicData(next);
   await api.saveClinicData("token-b", "staff", next, "other");

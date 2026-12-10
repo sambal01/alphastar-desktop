@@ -5,6 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../../app.js"), "utf8");
+const reportsSource = fs.readFileSync(path.join(__dirname, "../clinic-reports-page.js"), "utf8");
 const navigation = source.match(/const navByRole = \{[\s\S]*?\n\};/)[0];
 
 function functionSource(name) {
@@ -30,11 +31,13 @@ function renderer() {
     closeModal: () => { calls.closeModal++; context.modalRoot.innerHTML = ""; },
     syncTopbarProfileMenu: () => {},
     profileView: () => '<form id="profileForm">Update Profile</form>',
-    renderClinicReports: () => 'Reports page',
+    AlphaClinical: { month: () => "2026-11" },
     ...Object.fromEntries(["Dashboard", "Accounts", "Queue", "Records", "Schedule", "Appointments", "Patients", "Inventory", "SystemLogs"].map((name) => [`render${name}`, () => `${name} page`])),
   });
   vm.runInContext(`${navigation}\nthis.navByRole = navByRole;`, context);
-  for (const name of ["clinicAccountTypeLabel", "desktopWorkspaceRole", "medicalRecordsViewOptions", "openMedicalRecordsView", "defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "openAppointmentsView", "openQueueView", "openScheduleView", "scheduleViewOptions", "queueViewOptions", "appointmentViewOptions", "sidebarNavItem", "syncWorkspaceSidebar", "renderAccess", "renderPage", "handleConfirm"]) {
+  vm.runInContext(reportsSource, context);
+  context.renderClinicReports = () => "Reports page";
+  for (const name of ["clinicAccountTypeLabel", "desktopWorkspaceRole", "medicalRecordsViewOptions", "inventoryViewOptions", "openMedicalRecordsView", "defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "openAppointmentsView", "openQueueView", "openScheduleView", "scheduleViewOptions", "queueViewOptions", "sidebarNavItem", "syncWorkspaceSidebar", "renderAccess", "renderPage", "handleConfirm"]) {
     vm.runInContext(functionSource(name), context);
   }
   return { context, calls, profile };
@@ -73,8 +76,8 @@ test("Medical Records toggles options without navigating, selecting a child, or 
       assert.equal(calls.confirm.at(-1)[2], "medicalRecordsViewDiscard");
       assert.equal(c.state.page, "access"); assert.equal(c.state.formDirty, true);
     } else {
-      c.openMedicalRecordsView("patients");
-      assert.equal(c.state.page, "records"); assert.equal(c.state.medicalRecordsView, "patients");
+      c.openMedicalRecordsView("approval");
+      assert.equal(c.state.page, "records"); assert.equal(c.state.medicalRecordsView, "approval");
     }
   }
 });
@@ -157,7 +160,7 @@ test("an unsaved-change prompt preserves Medical Records until the destination i
   assert.equal(context.state.page, "accounts"); assert.equal(context.state.recordsMenuOpen, false);
 });
 
-test("Admin account destinations are grouped under the previous collapsible Account Access menu", () => {
+test("Admin account destinations are grouped under the collapsible User Accounts menu", () => {
   const { context } = renderer();
   assert.ok(context.navByRole.admin.some(([id]) => id === "access"));
   assert.ok(!context.navByRole.admin.some(([id]) => ["accounts", "patients"].includes(id)));
@@ -166,12 +169,14 @@ test("Admin account destinations are grouped under the previous collapsible Acco
   assert.match(html, /data-access-view="accounts"/);
   assert.match(html, /data-access-view="patients"/);
   assert.match(html, /data-nav="access" aria-expanded="false"/);
-  assert.match(html, /Account Access/);
+  assert.match(html, /User Accounts/);
+  assert.match(html, /Desktop Accounts/);
+  assert.match(html, /Mobile Accounts/);
   assert.doesNotMatch(html, /data-access-view="profile"|Update Profile/);
   assert.doesNotMatch(html, /access-subnav-direct|Time In|Time Out|Print DTR|data-nav="(?:accounts|patients)"/);
 });
 
-test("Generate Reports follows Medicine Inventory in both workspace menus", () => {
+test("Generate Reports follows Medicines & Supplies in the Admin and Staff workspaces", () => {
   const { context } = renderer();
   for (const role of ["admin", "staff"]) {
     context.state.role = role;
@@ -185,23 +190,26 @@ test("Generate Reports follows Medicine Inventory in both workspace menus", () =
   }
 });
 
-test("saved Doctor accounts have only Dashboard, Queue Monitoring and Patient Records in their workspace", () => {
+test("saved Doctor accounts have Dashboard, Medical Forms, Patient Records and Medicines & Supplies", () => {
   const { context: c, profile } = renderer();
   Object.assign(c.state, { role: "staff", page: "dashboard" });
   Object.assign(profile, { accountRole: "staff", accountType: "Doctor" });
   assert.equal(c.desktopWorkspaceRole(), "doctor", "Doctor accounts keep the existing staff sign-in mode");
   const menu = c.navByRole[c.desktopWorkspaceRole()];
-  assert.deepEqual(Array.from(menu, ([id, , label]) => [id, label]), [["dashboard", "Dashboard"], ["queue", "Queue Monitoring"], ["records", "Patient Records"]]);
-  for (const page of ["dashboard", "queue", "records"]) assert.equal(c.canAccessDesktopPage(page), true);
-  for (const page of ["appointments", "human-chat", "inventory", "reports", "accounts", "patients", "logs", "schedule"]) assert.equal(c.canAccessDesktopPage(page), false, page);
+  assert.deepEqual(Array.from(menu, ([id, , label]) => [id, label]), [["dashboard", "Dashboard"], ["records", "Medical Forms"], ["patient-records", "Patient Records"], ["inventory", "Medicines & Supplies"]]);
+  for (const page of ["dashboard", "patient-records", "records", "inventory"]) assert.equal(c.canAccessDesktopPage(page), true);
+  for (const page of ["appointments", "human-chat", "reports", "accounts", "patients", "queue", "logs", "schedule"]) assert.equal(c.canAccessDesktopPage(page), false, page);
   assert.equal(c.canAccessDesktopPage("access"), true, "Own profile remains in the account menu, not the workspace");
-  assert.deepEqual(Array.from(c.medicalRecordsViewOptions(), ([id]) => id), ["patients"]);
-  assert.doesNotMatch(menu.map(c.sidebarNavItem).join(""), /Medical Records|SMPE Approval|SMPE History|Human Chat|Appointments|Inventory|Reports|Account Access/);
-  workspaceClick(c, "records");
-  assert.equal(c.state.page, "records"); assert.equal(c.state.medicalRecordsView, "patients");
-  assert.match(c.sidebarNavItem(menu[2]), /nav-btn active/);
-  c.openMedicalRecordsView("approval"); assert.equal(c.state.medicalRecordsView, "patients");
-  workspaceClick(c, "inventory"); assert.equal(c.state.page, "records", "A hidden route cannot be opened through a forged workspace click");
+  assert.deepEqual(Array.from(c.medicalRecordsViewOptions(), ([id]) => id), ['approval', 'history']);
+  const sidebar = menu.map(c.sidebarNavItem).join('');
+  assert.match(sidebar, /Patient Approval|Patient History/); assert.match(sidebar, /Medicine Inventory/); assert.match(sidebar, /Supply Inventory/);
+  assert.doesNotMatch(sidebar, /Chat Support|Appointments|Generate Reports|User Accounts|System Logs/);
+  workspaceClick(c, "patient-records");
+  assert.equal(c.state.page, "patient-records");
+  assert.match(c.sidebarNavItem(menu.find(([id]) => id === 'patient-records')), /nav-btn active/);
+  c.openMedicalRecordsView("approval"); assert.equal(c.state.medicalRecordsView, "approval", "Doctors can open Medical Forms"); assert.equal(c.state.page, 'records');
+  workspaceClick(c, "human-chat"); assert.equal(c.state.page, "records", "Unlisted routes remain blocked");
+  c.state.role = 'doctor'; assert.equal(c.canAccessDesktopPage('records'), true); assert.equal(c.canAccessDesktopPage('inventory'), true);
   c.state.role = "admin"; assert.equal(c.desktopWorkspaceRole(), "admin", "Doctor job labels cannot override administrator access");
 });
 
@@ -215,6 +223,7 @@ test("Update Profile is absent from both sidebars while My Profile remains avail
     assert.match(c.profileMenuMarkup(), /data-profile>.*My Profile/);
     c.openAccountAccess("profile");
     assert.equal(c.state.page, "access");
+    assert.equal(c.state.accessMenuOpen, false);
     assert.match(c.renderPage(), /profileForm/);
     if (role === "admin") assert.doesNotMatch(c.sidebarNavItem(["access", "fa-users-gear", "Account Access"]), /access-subnav-btn active/);
   }
@@ -236,7 +245,7 @@ test("Admin and Staff use the Medical Records submenu and no longer have Schedul
     let html = context.navByRole[role].map(context.sidebarNavItem).join("");
     assert.doesNotMatch(html, /Schedule Viewing|Doctor Schedules|Manage Availability|data-nav="schedule"/);
     assert.equal(context.canAccessDesktopPage("schedule", role), false);
-    for (const view of ["patients", "approval", "history", "mape", "mape_history"]) {
+    for (const view of ["approval", "history", "mape", "mape_history"]) {
       context.openMedicalRecordsView(view);
       assert.equal(context.state.page, "records");
       assert.equal(context.state.medicalRecordsView, view);
@@ -244,7 +253,7 @@ test("Admin and Staff use the Medical Records submenu and no longer have Schedul
       assert.match(html, /records-subnav open/);
       const parentClasses = html.match(/class="([^"]*)" data-nav="records"/)[1].split(/\s+/);
       assert.ok(!parentClasses.includes("active"), "Only the selected child is highlighted");
-      const section=view==="history"?"approval":view==="mape_history"?"mape":view;
+      const section=["history", "mape_history"].includes(view)?"history":"approval";
       assert.match(html, new RegExp(`records-subnav-btn active" data-medical-records-view="${section}"`));
     }
   }
@@ -258,29 +267,29 @@ test("sidebar synchronization keeps Medical Records neutral without losing the s
     setAttribute(name, value) { this.attributes[name] = value; },
   });
   const parent = button({ nav: "records" }, ["active"]);
-  const otherPage = button({ nav: "inventory" });
-  const children = ["patients", "approval", "mape"].map(view => button({ medicalRecordsView: view }));
+  const otherPage = button({ nav: "dashboard" });
+  const children = ["approval", "history"].map(view => button({ medicalRecordsView: view }));
   for (const element of [parent, otherPage, ...children]) element.classList.owner = element;
   context.document.querySelectorAll = selector => selector === ".nav-list [data-nav]" ? [parent, otherPage]
-    : selector === "[data-medical-records-view]" ? children : [];
-  for (const role of ["admin", "staff"]) for (const view of ["patients", "approval", "history", "mape", "mape_history"]) {
+    : selector === ".nav-list [data-medical-records-view]" ? children : [];
+  for (const role of ["admin", "staff"]) for (const view of ["approval", "history", "mape", "mape_history"]) {
     for (const expanded of [true, false]) {
       Object.assign(context.state, { role, page: "records", recordsMenuOpen: expanded, medicalRecordsView: view });
       context.syncWorkspaceSidebar();
       assert.equal(parent.classes.has("active"), false);
       assert.equal(parent.classes.has("expanded"), expanded);
       assert.equal(parent.attributes["aria-expanded"], String(expanded));
-      assert.deepEqual(children.filter(child => child.classes.has("active")).map(child => child.dataset.medicalRecordsView), [view==="history"?"approval":view==="mape_history"?"mape":view]);
+      assert.deepEqual(children.filter(child => child.classes.has("active")).map(child => child.dataset.medicalRecordsView), [["history", "mape_history"].includes(view)?"history":"approval"]);
     }
   }
-  context.state.page = "inventory";
+  context.state.page = "dashboard";
   context.syncWorkspaceSidebar();
   assert.equal(parent.classes.has("active"), false);
   assert.equal(otherPage.classes.has("active"), true, "Other workspace destinations keep their existing highlight");
   assert.ok(children.every(child => !child.classes.has("active")));
 });
 
-test("Staff replaces Patient Accounts with Generate Reports without gaining Admin account controls", () => {
+test("Staff can access clinic reports and their own profile", () => {
   const { context } = renderer();
   for (const page of ["accounts", "patients", "access"]) {
     assert.equal(context.canAccessDesktopPage(page, "admin"), true);
@@ -296,7 +305,8 @@ test("Staff replaces Patient Accounts with Generate Reports without gaining Admi
   assert.equal(context.canAccessDesktopPage("accounts", "unknown"), false);
   context.state.role = "staff";
   const html = context.navByRole.staff.map(context.sidebarNavItem).join("");
-  assert.match(html, /data-nav="reports"[^>]*>[\s\S]*Generate Reports/);
+  assert.deepEqual(Array.from(context.navByRole.staff, ([id]) => id), ['dashboard', 'human-chat', 'patient-records', 'records', 'inventory', 'reports']);
+  assert.match(html, /data-nav="reports"/);
   assert.doesNotMatch(html, /data-nav="patients"|Patient Accounts/);
   assert.doesNotMatch(html, /data-nav="access"|data-access-view/);
   context.openAccountAccess("accounts");
@@ -316,7 +326,7 @@ test("submenu destinations use existing pages and normal list filters, not subme
     assert.equal(context.state.selectedId, null);
     assert.equal(context.state.subview, "list");
     assert.equal(context.state.search, "");
-    assert.equal(context.state.accessMenuOpen, true);
+    assert.equal(context.state.accessMenuOpen, view !== "profile");
     assert.equal(context.state.queueMenuOpen || context.state.scheduleMenuOpen || context.state.appointmentsMenuOpen, false);
   }
   assert.equal(calls.render, 3);

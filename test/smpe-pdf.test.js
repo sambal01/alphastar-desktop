@@ -45,28 +45,18 @@ test("duplicate export clicks open one native Save dialog at a time", async () =
   const third = f.invoke(); complete({ canceled: true }); await third; assert.equal(f.calls(), 2);
 });
 
-test("native PDF embeds the bundled form offline and keeps fixed A4 output and sandbox protections", async () => {
-  let html, options, destroyed = false, requestFilter;
-  class PdfWindow {
-    constructor(settings) {
-      assert.equal(settings.show, false);
-      assert.equal(settings.webPreferences.javascript, false);
-      assert.equal(settings.webPreferences.sandbox, true);
-      this.webContents = { setWindowOpenHandler: fn => assert.deepEqual(fn(), { action: 'deny' }),
-        session: { webRequest: { onBeforeRequest: fn => { requestFilter = fn; } } }, on: () => {},
-        printToPDF: async settings => { options = settings; return Buffer.from('%PDF-test'); } };
-    }
-    async loadURL(url) { html = decodeURIComponent(url.split('charset=utf-8,')[1]); }
-    isDestroyed() { return destroyed; }
-    destroy() { destroyed = true; }
+test("native PDF fills the original interactive form offline without creating a renderer", async () => {
+  const {PDFDocument}=require("pdf-lib");
+  for(const examinationType of ["smape","mape"]){
+    const bytes=await createSmpePdf(class{constructor(){throw Error("No PDF renderer may be created.");}}, {record:{
+      id:"test",userId:"test-patient",patientSubmitted:true,recordType:"patient_medical_record",examinationType,
+      personalBackground:{firstName:"Fictional",presentAddress:"Synthetic street",requestedBy:"Synthetic clinic"},
+      medicalHistory:{tuberculosis:"no"},physicalAssessment:{bloodPressure:"120/80"}
+    }});
+    assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
+    const document=await PDFDocument.load(bytes),form=document.getForm();
+    assert.equal(document.getPageCount(),1);assert.ok(Math.abs(document.getPages()[0].getWidth()-595.2756)<.01);
+    assert.equal(form.getTextField("first_name").getText(),"Fictional");
+    assert.equal(form.getTextField("systolic").getText(),"120");assert.equal(form.getRadioGroup("history_06").getSelected(),"No");
   }
-  const bytes = await createSmpePdf(PdfWindow, { record: { id: 'test', userId: 'test-patient', patientSubmitted: true, recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional' } } });
-  assert.equal(bytes.toString(), '%PDF-test'); assert.equal(destroyed, true);
-  assert.match(html, /src="data:image\/jpeg;base64,\/9j\//);
-  assert.doesNotMatch(html, /src="(?:file:|https?:|\.\/)/);
-  assert.match(html, /aria-label="SMAPE form"/);assert.equal(options.displayHeaderFooter,false);assert.equal(options.footerTemplate,undefined); assert.doesNotMatch(html, /SMPE Record Details|class="smpe-continuation"/);
-  assert.equal(options.pageSize, 'A4'); assert.equal(options.preferCSSPageSize, true);
-  requestFilter({ url: 'https://example.test/' }, result => assert.equal(result.cancel, true));
-  requestFilter({ url: 'file:///private' }, result => assert.equal(result.cancel, true));
-  requestFilter({ url: 'data:image/jpeg;base64,/9j/' }, result => assert.equal(result.cancel, false));
 });

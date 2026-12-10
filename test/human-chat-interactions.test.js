@@ -210,11 +210,12 @@ test("unopened patients keep red dots; viewing one thread reads only that patien
   h.chat.reset();
 });
 
-test("Older chats keeps historical patients available during automatic inbox refresh", async () => {
+test("Only Chats history offers continued paging and keeps older conversations during refresh", async () => {
   const cursor = "2026-11-01T00:00:00Z|" + b;
   const h = harness({ inbox: before => before ? { conversations: [{ ...summary(b, "Older patient"), status: "ended" }], before: "" } : { conversations: [summary(a, "Current patient")], before: cursor } });
-  h.mount(); await tick(); assert.match(h.chat.markup(), /Older chats/);
-  h.action("data-human-older"); await tick(); h.action("data-human-previous");
+  h.mount(); await tick(); assert.doesNotMatch(h.chat.markup(), /data-human-older/);
+  h.action("data-human-previous"); assert.match(h.chat.markup(), /Load more/);
+  h.action("data-human-older"); await tick();
   assert.match(h.chat.markup(), /<strong>Older<\/strong>/);
   h.refresh(); await tick(); assert.match(h.chat.markup(), /<strong>Older<\/strong>/);
   h.chat.reset();
@@ -332,13 +333,21 @@ test("an explicit conversation click saves the read even when Electron reports n
 
 const historyDotVisible = h => /data-human-history-new(?! hidden)/.test(h.chat.markup());
 
+test("Current chats and Chats history keep matching button styling and distinct local icons",async()=>{
+ const h=harness(),toggle=()=>h.chat.markup().match(/<button[^>]*data-human-previous[^>]*>[\s\S]*?<\/button>/)[0];
+ h.mount();await tick();
+ const history=toggle();assert.match(history,/class="btn human-chat-view-toggle"/);assert.match(history,/data-human-view-icon="history"/);assert.match(history,/<span>Chats history<\/span>/);assert.match(history,/aria-hidden="true" focusable="false"/);assert.doesNotMatch(history,/<i\b|<img\b/);
+ h.action("data-human-previous");const current=toggle();assert.match(current,/class="btn human-chat-view-toggle"/);assert.match(current,/data-human-view-icon="current"/);assert.match(current,/<span>Current chats<\/span>/);assert.doesNotMatch(current,/human-chat-nav-dot/);
+ h.action("data-human-previous");assert.match(toggle(),/data-human-view-icon="history"/);h.chat.reset();
+});
+
 test("Chats history has a new-history dot, cleared by opening history without reading every message",async()=>{
  const h=harness({unread:()=>({unread:[{id:a,sequence:1,history:true},{id:b,sequence:1,history:false}]}),inbox:()=>({conversations:[{...summary(a,"History Patient"),status:"ended",visitorSequence:1,unread:true},{...summary(b,"Current Patient"),visitorSequence:1,unread:true}]})});
  const toggle=()=>h.chat.markup().match(/<button[^>]*data-human-previous[^>]*>([\s\S]*?)<\/button>/)[1];
  h.mount();await tick();assert.match(toggle(),/Chats history/);assert.equal(historyDotVisible(h),true);
  h.refresh();await tick();assert.equal(historyDotVisible(h),true);
  assert.doesNotMatch(h.chat.unreadDot(),/hidden/);assert.match(h.chat.markup(),/data-unread="true"/);
- h.action("data-human-previous");assert.match(toggle(),/Current chats/);assert.match(toggle(),/data-human-nav-unread="current"/);assert.equal(h.calls.read.length,0);
+ h.action("data-human-previous");assert.match(toggle(),/Current chats/);assert.doesNotMatch(toggle(),/data-human-nav-unread|human-chat-nav-dot/);assert.equal(h.calls.read.length,0);
  h.action("data-human-previous");h.refresh();await tick();assert.match(toggle(),/Chats history/);assert.equal(historyDotVisible(h),false);assert.doesNotMatch(h.chat.unreadDot(),/hidden/);h.chat.reset();
 });
 
@@ -408,6 +417,7 @@ test("blocked or corrupt history preferences cannot break chat or keep a seen do
 
 test("current/history titles are handed to the top heading with no duplicate inside the workspace",async()=>{
  const h=harness();h.mount();await tick();assert.equal(h.chat.pageTitle(),"Current chats");assert.deepEqual(h.state.headings,["Current chats"]);
+ assert.match(h.chat.markup(),/aria-label="Chat Support"/);assert.doesNotMatch(h.chat.markup(),/aria-label="Human Chat"/);
  assert.doesNotMatch(h.chat.markup(),/data-human-view-title|<header class="human-chat-toolbar"><h2/);
  h.refresh();await tick();assert.deepEqual(h.state.headings,["Current chats"]);
  h.action("data-human-previous");assert.equal(h.chat.pageTitle(),"Chats history");assert.deepEqual(h.state.headings,["Current chats","Chats history"]);

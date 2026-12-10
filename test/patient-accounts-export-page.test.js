@@ -22,7 +22,7 @@ function fixture() {
 }
 test("Patient Accounts exports the same sorted/filtered rows and six columns only, never Action or clinic-only records", () => {
   const { c } = fixture(), html = c.renderPatients();
-  assert.match(html, /data-patient-accounts-export="xlsx"/); assert.match(html, /data-patient-accounts-export="pdf"/); assert.match(html, /<th>Action<\/th>/);
+  assert.match(html, /data-patient-accounts-export="xlsx"/); assert.match(html, /data-patient-accounts-export="pdf"/); assert.doesNotMatch(html, /<th>Action<\/th>|data-patient-access/);
   const payload = c.patientAccountsExportPayload("xlsx");
   assert.deepEqual(Array.from(payload.rows, row => row.patientId), ["PAT-01", "PAT-03", "PAT-02"]);
   assert.deepEqual(Object.keys(payload.rows[0]), ["patientId", "fullName", "email", "contact", "lastActivityAt", "status"]);

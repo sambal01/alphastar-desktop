@@ -136,4 +136,4 @@ function registerAppointmentHistoryExports({ ipcMain, BrowserWindow, dialog }, m
     finally { busy = false; }
   });
 }
-module.exports = { validatePayload, filterSummary, exportFilename, buildAppointmentHistoryWorkbook, createAppointmentHistoryPdf, registerAppointmentHistoryExports, MAX_ROWS };
+module.exports = { validatePayload, filterSummary, exportFilename, buildAppointmentHistoryWorkbook, buildPdfHtml, createAppointmentHistoryPdf, registerAppointmentHistoryExports, MAX_ROWS };

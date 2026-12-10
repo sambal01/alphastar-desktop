@@ -28,6 +28,13 @@ test("mobile-style recovery has three labeled numbers and the correct completed/
     assert.doesNotMatch(html, /PIN Code|one-time PIN|clinic-login/);
   }
 });
+test("a delivered Firebase reset link shows an inbox confirmation without an OTP field", () => {
+  const html = renderer({ linkSent: true }).app.innerHTML;
+  assert.match(html, /Check your email/);
+  assert.match(html, /We sent a password reset link/);
+  assert.match(html, /data-return-login/);
+  assert.doesNotMatch(html, /id="resetOtp"|id="passwordResetForm"/);
+});
 test("each phase displays only its required fields; tokens and emails stay escaped", () => {
   const email = 'test+<script>"@example.invalid';
   const first = renderer({ email }).app.innerHTML;
@@ -42,7 +49,8 @@ test("each phase displays only its required fields; tokens and emails stay escap
   const third = renderer({ email, resetToken: "private-token" }).app.innerHTML;
   assert.match(third, /name="password" type="password"/); assert.match(third, /name="confirmPassword" type="password"/);
   assert.match(third, /maxlength="128"/); assert.match(third, /Start over with another code/);
-  assert.equal((third.match(/data-reset-password-rule=/g) || []).length, 4);
+  assert.equal((third.match(/data-reset-password-rule=/g) || []).length, 5);
+  assert.match(third, /data-reset-password-rule="match"[^>]*>.*Passwords match/);
   for (const html of [first, second, third]) assert.doesNotMatch(html, /<script>|private-token|private-challenge/);
 });
 test("the password checklist matches all four mobile requirements", () => {

@@ -3,6 +3,7 @@
 
   let owner = "", generation = 0, selected = "", previous = false;
   let options, timer, sessionFlight, inboxLoading = false, inboxError = "", lastInboxLoad = 0;
+  let workspaceOpen = false, finishInboxProgress;
   let conversations = [], olderCursor = "", olderLoading = false, pageInitialized = false;
   let searches = { history: "" }, unreadPending = false, renderedTitle = "";
   const pageTitle = () => previous ? "Chats history" : "Current chats";
@@ -13,7 +14,7 @@
   const historySeenKey = () => `alphastar.human-chat.history-seen.v1:${owner}`;
   const hasNewHistory = () => [...historyKnown].some(([id, row]) => row.version && historySeen.get(id) !== row.version);
   const historyDot = () => `<span class="human-chat-nav-dot" data-human-history-new ${hasNewHistory() ? "" : "hidden"} role="img" aria-label="New chats in history"></span>`;
-  const historyToggle = () => `<span>${previous ? "Current chats" : "Chats history"}</span>${previous ? unreadDot("current") : historyDot()}`;
+  const historyToggle = () => `<svg class="human-chat-view-icon" data-human-view-icon="${previous ? "current" : "history"}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${previous ? '<path d="M21 11a8 8 0 0 1-8 8H7l-4 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/><path d="M7 9h10M7 13h6"/>' : '<path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2"/>'}</svg><span>${previous ? "Current chats" : "Chats history"}</span>${previous ? "" : historyDot()}`;
   function restoreHistorySeen() {
     try {
       const saved = localStorage.getItem(historySeenKey()) || "[]";
@@ -89,7 +90,7 @@
     unreadPending = true;
     if (document.hidden) return;
     void loadUnread(true);
-    if (active()) refresh(true);
+    if (active()) refresh({ force: true });
   }
   function acknowledge(chat, sequence) {
     readShadow.set(chat.data.id, Math.max(observedSequence(chat.data.id), sequence || 0));
@@ -137,8 +138,8 @@
   function listMarkup() {
     const query = previous ? searches.history.trim().toLocaleLowerCase() : "";
     const visible = conversations.filter(row => previous ? row.provider !== "alphastar" || row.status === "ended" : row.provider === "alphastar" && ["waiting", "connected"].includes(row.status)).filter(row => !query || [row.visitorName, row.visitorEmail, row.source].join(" ").toLocaleLowerCase().includes(query));
-    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : "Website")} · ${esc(row.status === "waiting" ? "Waiting" : row.status === "connected" ? "Connected" : "Ended")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="human-chat-empty-state" role="status" ${previous && !inboxLoading && !query ? "hidden" : ""}>${inboxLoading ? "Connecting…" : query ? "No matching chats" : previous ? "No chats in history" : "No current chats"}</div>`;
-    return list + (olderCursor ? `<button class="btn btn-secondary" data-human-older ${olderLoading ? "disabled" : ""}>${olderLoading ? "Loading…" : "Older chats"}</button>` : "");
+    const list = visible.map(row => `<button class="human-chat-item ${selected === row.id ? "is-selected" : ""}" data-human-open="${esc(row.id)}" aria-pressed="${selected === row.id}">${avatar("initials", row.visitorInitials || initials(row.visitorName))}<strong>${esc(firstName(row.visitorName))}</strong><i class="human-chat-unread" data-unread="${Boolean(row.unread && (row.visitorSequence || 1) > (readShadow.get(row.id) || 0))}" aria-hidden="true"></i><span class="human-chat-item-email">${esc(row.visitorEmail || "Email not provided")}</span><small title="${esc(time(row.updatedAt))}">${esc(row.source === "mobile" ? "Mobile" : "Website")} · ${esc(row.status === "waiting" ? "Waiting" : row.status === "connected" ? "Connected" : "Ended")} · ${esc(relative(row.updatedAt))}</small></button>`).join("") || `<div class="human-chat-empty-state" role="status" ${inboxLoading ? "data-desktop-spinner" : ""} ${previous && !inboxLoading && !query ? "hidden" : ""}>${inboxLoading ? "Connecting…" : query ? "No matching chats" : previous ? "No chats in history" : "No current chats"}</div>`;
+    return list + (previous && olderCursor ? `<button class="btn btn-secondary" data-human-older aria-busy="${olderLoading}" ${olderLoading ? "disabled" : ""}>${olderLoading ? "Loading…" : "Load more"}</button>` : "");
   }
 
   function headerMarkup(chat) {
@@ -149,19 +150,19 @@
   }
 
   function messagesMarkup(chat) {
-    const earlier = chat.data.before ? `<button class="btn btn-secondary" data-human-earlier ${chat.paging ? "disabled" : ""}>${chat.paging ? "Connecting…" : "Earlier messages"}</button>` : "";
+    const earlier = chat.data.before ? `<button class="btn btn-secondary" data-human-earlier aria-busy="${chat.paging}" ${chat.paging ? "disabled" : ""}>${chat.paging ? "Connecting…" : "Earlier messages"}</button>` : "";
     const messages = chat.data.messages.map(row => `<div class="human-chat-message ${row.sender === "staff" ? "is-staff" : row.sender === "system" ? "is-system" : ""}" data-human-message="${esc(row.id)}">${row.sender === "system" ? avatar("initials", "S") : avatar(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff", "Clinic staff"].includes(row.name || "Clinic staff") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || chat.data.visitorName : row.name))}<div class="human-chat-message-body"><strong>${esc(row.sender === "staff" ? staffLabel(row) : row.sender === "system" ? systemLabel : firstName(row.name || chat.data.visitorName))}</strong><div class="human-chat-message-bubble"><p>${esc(row.text)}</p><time data-human-time="${esc(row.time)}" datetime="${esc(row.time)}" title="${esc(time(row.time))}" aria-label="${esc(time(row.time))}">${esc(relative(row.time))}</time></div></div></div>`).join("");
-    return earlier + (messages || `<div class="empty" role="status">${chat.loaded ? "No messages yet" : chat.error ? "Messages unavailable" : "Connecting…"}</div>`);
+    return earlier + (messages || `<div class="empty" role="status" ${chat.loading && !chat.loaded ? "data-desktop-spinner" : ""}>${chat.loaded ? "No messages yet" : chat.error ? "Messages unavailable" : "Connecting…"}</div>`);
   }
 
   function composerMarkup(chat) {
     if (chat.data.provider !== "alphastar" || chat.data.status === "ended") return "";
     if (!chat.loaded && !chat.data.canReply && !chat.data.canConnect) return '<div class="empty" role="status">Connecting…</div>';
     if (chat.data.supportHours?.open === false) return `<div class="empty" role="status">${esc(chat.data.supportHours.message)}</div>`;
-    if (chat.data.canConnect) return `<div class="human-chat-connect"><div class="human-chat-identity">${identityMarkup(chat)}</div><button class="btn" data-human-connect ${!chat.identity || chat.action ? "disabled" : ""}>${chat.action ? "Connecting…" : "Connect to me"}</button></div>`;
+    if (chat.data.canConnect) return `<div class="human-chat-connect"><div class="human-chat-identity">${identityMarkup(chat)}</div><button class="btn" data-human-connect ${!chat.identity || chat.action ? "disabled" : ""} aria-busy="${chat.action}">${chat.action ? "Connecting…" : "Connect to me"}</button></div>`;
     if (!chat.data.canReply) return `<div class="empty">Connected to ${esc(chat.data.connectedName || "another assistant")}</div>`;
     const suggestion = suggestionMarkup(chat);
-    return `<div class="human-chat-identity">${identityMarkup(chat)}</div><div class="human-chat-suggestion" ${suggestion ? "" : "hidden"}>${suggestion}</div><form class="human-chat-composer" data-human-chat-id="${esc(chat.data.id)}"><textarea aria-label="${chat.data.source === "mobile" ? "Message to patient" : "Message to visitor"}" placeholder="Type a message…" maxlength="2000" rows="2">${esc(chat.draft)}</textarea><button type="submit" class="btn" ${chat.sending || !chat.draft.trim() ? "disabled" : ""}>${chat.sending ? "Sending…" : "Send"}</button></form>`;
+    return `<div class="human-chat-identity">${identityMarkup(chat)}</div><div class="human-chat-suggestion" ${suggestion ? "" : "hidden"}>${suggestion}</div><form class="human-chat-composer" data-human-chat-id="${esc(chat.data.id)}"><textarea aria-label="${chat.data.source === "mobile" ? "Message to patient" : "Message to visitor"}" placeholder="Type a message…" maxlength="2000" rows="2">${esc(chat.draft)}</textarea><button type="submit" class="btn" aria-busy="${chat.sending}" ${chat.sending || !chat.draft.trim() ? "disabled" : ""}>${chat.sending ? "Sending…" : "Send"}</button></form>`;
   }
   function identityMarkup(chat) {
     if (chat.data.canReply) return `<div class="human-chat-connection">${avatar(chat.data.connectedAvatar || "clinic", chat.data.connectedInitials)}<span>Connected as <strong>${esc(firstName(chat.data.connectedName || "Support assistant"))}</strong></span></div>`;
@@ -169,7 +170,7 @@
   }
   function endMarkup(chat) {
     if (!chat.data.canEnd) return "";
-    return `<button class="btn btn-secondary btn-sm" data-human-end aria-expanded="${Boolean(chat.endConfirm)}" ${chat.action ? "disabled" : ""}>End conversation</button>${chat.endConfirm ? `<div class="human-chat-end-confirmation" role="alertdialog" aria-label="End this conversation?"><strong>End this conversation?</strong><div><button class="btn btn-secondary" data-human-end-back ${chat.action ? "disabled" : ""}>Keep chatting</button><button class="btn" data-human-end-confirm ${chat.action ? "disabled" : ""}>${chat.action ? "Ending…" : "End conversation"}</button></div></div>` : ""}`;
+    return `<button class="btn btn-secondary btn-sm" data-human-end aria-expanded="${Boolean(chat.endConfirm)}" ${chat.action ? "disabled" : ""}>End conversation</button>${chat.endConfirm ? `<div class="human-chat-end-confirmation" role="alertdialog" aria-label="End this conversation?"><strong>End this conversation?</strong><div><button class="btn btn-secondary" data-human-end-back ${chat.action ? "disabled" : ""}>Keep chatting</button><button class="btn" data-human-end-confirm aria-busy="${chat.action}" ${chat.action ? "disabled" : ""}>${chat.action ? "Ending…" : "End conversation"}</button></div></div>` : ""}`;
   }
 
   function suggestedReply(chat) {
@@ -192,7 +193,7 @@
 
   function markup() {
     const chat = selected ? entry(selected) : null, error = chat?.sendError || chat?.error || inboxError;
-    return `<section class="human-chat-workspace" aria-label="Human Chat"><header class="human-chat-toolbar"><button class="btn btn-secondary" data-human-previous>${historyToggle()}</button></header><p class="human-chat-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p><div class="human-chat-columns"><aside class="human-chat-list" aria-label="Conversations"><div class="human-chat-list-search" ${previous ? "" : "hidden"}>${previous ? historySearchMarkup() : ""}</div><div class="human-chat-list-items">${listMarkup()}</div></aside><article class="human-chat-detail" data-human-detail="${esc(selected)}" aria-label="Conversation details">${detailMarkup(chat)}</article></div></section>`;
+    return `<section class="human-chat-workspace" aria-label="Chat Support"><header class="human-chat-toolbar"><button type="button" class="btn human-chat-view-toggle" data-human-previous>${historyToggle()}</button></header><p class="human-chat-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p><div class="human-chat-columns"><aside class="human-chat-list" aria-label="Conversations"><div class="human-chat-list-search" ${previous ? "" : "hidden"}>${previous ? historySearchMarkup() : ""}</div><div class="human-chat-list-items">${listMarkup()}</div></aside><article class="human-chat-detail" data-human-detail="${esc(selected)}" aria-label="Conversation details">${detailMarkup(chat)}</article></div></section>`;
   }
 
   function reconcile(container, html) {
@@ -231,7 +232,7 @@
     const identity = wrapper.querySelector("select[data-human-identity]");
     if (identity) { if (identity.value !== chat.identity) identity.value = chat.identity; identity.disabled = chat.action; }
     const connect = wrapper.querySelector("[data-human-connect]");
-    if (connect) { connect.disabled = !chat.identity || chat.action; connect.textContent = chat.action ? "Connecting…" : "Connect to me"; }
+    if (connect) { connect.disabled = !chat.identity || chat.action; connect.setAttribute("aria-busy", String(chat.action)); connect.textContent = chat.action ? "Connecting…" : "Connect to me"; }
     if (!chat.data.canReply || chat.data.status !== "connected") return;
     const suggestion = wrapper.querySelector(".human-chat-suggestion"), html = suggestionMarkup(chat);
     suggestion.hidden = !html;
@@ -239,6 +240,7 @@
     const input = wrapper.querySelector("textarea"), button = wrapper.querySelector('button[type="submit"]');
     if (input.value !== chat.draft) input.value = chat.draft;
     button.disabled = chat.sending || !chat.draft.trim();
+    button.setAttribute("aria-busy", String(chat.sending));
     const label = chat.sending ? "Sending…" : "Send";
     if (button.textContent !== label) button.textContent = label;
   }
@@ -302,12 +304,21 @@
     return value;
   }
 
-  async function loadInbox(force = false) {
-    if (!active() || inboxLoading || !force && Date.now() - lastInboxLoad < 1500) return;
+  function clearInboxProgress() {
+    finishInboxProgress?.();
+    finishInboxProgress = null;
+  }
+
+  async function loadInbox({ force = false, showProgress = false } = {}) {
+    if (!active() || !force && Date.now() - lastInboxLoad < 1500) return;
+    if (showProgress && !finishInboxProgress) {
+      finishInboxProgress = window.AlphaDesktopLoading?.beginWorkspaceLoad(options.workspaceGeneration);
+    }
+    if (inboxLoading) return;
     const account = owner, epoch = generation;
     inboxLoading = true;
-    paint();
     try {
+      paint();
       const auth = await token(epoch, account);
       const result = await AlphaFirebase.humanChats(auth);
       if (!sameSession(epoch, account) || !active()) return;
@@ -335,7 +346,11 @@
     } catch {
       if (sameSession(epoch, account) && active()) inboxError = "Unable to connect. Reconnecting…";
     } finally {
-      if (sameSession(epoch, account)) { inboxLoading = false; paint(); }
+      if (sameSession(epoch, account)) {
+        clearInboxProgress();
+        inboxLoading = false;
+        paint();
+      }
     }
   }
 
@@ -343,6 +358,7 @@
     if (!active() || olderLoading || !olderCursor) return;
     const epoch = generation, account = owner, cursor = olderCursor;
     olderLoading = true; paint();
+    const finishLoading = window.AlphaDesktopLoading?.beginWorkspaceLoad(options.workspaceGeneration);
     try {
       const auth = await token(epoch, account), result = await AlphaFirebase.humanChats(auth, cursor);
       if (!sameSession(epoch, account)) return;
@@ -352,7 +368,10 @@
       for (const row of conversations) rememberHistory(row);
       olderCursor = result.before || ""; inboxError = "";
     } catch { if (sameSession(epoch, account)) inboxError = "Unable to load older chats. Please retry."; }
-    finally { if (sameSession(epoch, account)) { olderLoading = false; paint(); } }
+    finally {
+      finishLoading?.();
+      if (sameSession(epoch, account)) { olderLoading = false; paint(); }
+    }
   }
 
   async function loadConversation(id, { force = false, before = "" } = {}) {
@@ -362,6 +381,7 @@
     const account = owner, epoch = generation;
     chat[paging ? "paging" : "loading"] = true;
     paint();
+    const finishLoading = paging || !chat.loaded ? window.AlphaDesktopLoading?.beginWorkspaceLoad(options.workspaceGeneration) : null;
     try {
       const auth = await token(epoch, account);
       const result = await AlphaFirebase.humanChat(auth, id, before);
@@ -400,6 +420,7 @@
         if (!paging) { readShadow.set(id, chat.readSequence); syncUnread(); }
       }
     } finally {
+      finishLoading?.();
       if (sameSession(epoch, account)) {
         chat[paging ? "paging" : "loading"] = false;
         paint({ prepend: paging && id === selected });
@@ -407,8 +428,8 @@
     }
   }
 
-  function refresh(force = false) {
-    void loadInbox(force);
+  function refresh({ force = false, showProgress = false } = {}) {
+    void loadInbox({ force, showProgress });
     void loadConversation(selected, { force });
   }
 
@@ -425,6 +446,7 @@
     chat.sendError = "";
     paint();
     let confirmed = false;
+    const finishLoading = window.AlphaDesktopLoading?.beginWorkspaceLoad(options.workspaceGeneration);
     try {
       const auth = await token(epoch, account);
       const result = await AlphaFirebase.humanChatSend(auth, id, text, attempt.id, chat.data.cycle);
@@ -437,6 +459,7 @@
     } catch {
       if (sameSession(epoch, account) && active()) chat.sendError = "Message not confirmed. Click Send to retry.";
     } finally {
+      finishLoading?.();
       if (sameSession(epoch, account)) { chat.sending = false; paint({ bottom: confirmed && id === selected }); }
     }
   }
@@ -447,6 +470,7 @@
     if (chat.action || kind === "connect" && (!chat.identity || !chat.data.canConnect)) return;
     if (kind === "end") stopTyping();
     chat.action = true; chat.sendError = ""; paint();
+    const finishLoading = window.AlphaDesktopLoading?.beginWorkspaceLoad(options.workspaceGeneration);
     try {
       const auth = await token(epoch, account);
       const result = kind === "connect" ? await AlphaFirebase.humanChatConnect(auth, id, chat.data.cycle, chat.identity) : await AlphaFirebase.humanChatEnd(auth, id, chat.data.cycle);
@@ -455,9 +479,12 @@
       rememberHistory(chat.data);
       chat.loaded = true; chat.endConfirm = false;
       if (id === selected) previous = chat.data.status === "ended";
-      void loadInbox(true);
+      void loadInbox({ force: true });
     } catch { if (sameSession(epoch, account)) { chat.sendError = "This chat changed or could not connect. Reconnecting…"; void loadConversation(id, { force: true }); } }
-    finally { if (sameSession(epoch, account)) { chat.action = false; paint({ focus: kind === "connect" && id === selected && chat.data.canReply }); } }
+    finally {
+      finishLoading?.();
+      if (sameSession(epoch, account)) { chat.action = false; paint({ focus: kind === "connect" && id === selected && chat.data.canReply }); }
+    }
   }
 
   function select(id, focus = false) {
@@ -477,6 +504,8 @@
 
   function reset() {
     stopTyping();
+    clearInboxProgress();
+    workspaceOpen = false;
     generation++;
     clearInterval(timer);
     timer = null;
@@ -490,7 +519,11 @@
   function mount(next) {
     if (owner !== next.owner) { reset(); owner = next.owner; restoreHistorySeen(); }
     options = next;
-    if (active() && next.selected && next.selected !== selected) select(next.selected);
+    const inWorkspace = active();
+    const opening = inWorkspace && !workspaceOpen;
+    workspaceOpen = inWorkspace;
+    if (!inWorkspace) clearInboxProgress();
+    if (inWorkspace && next.selected && next.selected !== selected) select(next.selected);
     paint();
     if (!timer) timer = setInterval(() => {
       if (!authorized()) { stopTyping(); if (!options?.currentOwner()) reset(); return; }
@@ -498,7 +531,7 @@
       else stopTyping();
     }, 2000);
     void loadUnread();
-    if (active()) refresh();
+    if (inWorkspace) refresh({ force: opening, showProgress: opening });
   }
 
   document.addEventListener("input", event => {
@@ -557,7 +590,7 @@
     } else if (button.dataset.humanOpen) select(button.dataset.humanOpen, true);
     else if (button.hasAttribute("data-human-earlier")) void loadConversation(selected, { before: entry(selected).data.before });
   });
-  const reconnect = () => { if (document.hidden) stopTyping(); else if (active()) { refreshTyping(); refresh(true); } else void loadUnread(true); };
+  const reconnect = () => { if (document.hidden) stopTyping(); else if (active()) { refreshTyping(); refresh({ force: true }); } else void loadUnread(true); };
   document.addEventListener("visibilitychange", reconnect);
   window.addEventListener?.("online", reconnect);
   window.addEventListener?.("focus", reconnect);

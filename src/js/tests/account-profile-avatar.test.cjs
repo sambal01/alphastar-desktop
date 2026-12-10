@@ -22,7 +22,7 @@ function renderer() {
     clinicAccountTypeLabel: () => "Staff",
     clinicJobTitleForAccountType: () => "Staff",
   });
-  for (const name of ["profileInitials", "currentUser", "desktopResetIcon", "desktopResetPasswordRules", "profileView"]) vm.runInContext(functionSource(name), context);
+  for (const name of ["profilePhotoSource", "profileInitials", "currentUser", "desktopResetIcon", "desktopResetPasswordRules", "desktopAccountPasswordRules", "profileView"]) vm.runInContext(functionSource(name), context);
   return { context, profile };
 }
 
@@ -33,12 +33,12 @@ test("profile initials use the first and last name, or one letter for a single n
   }
 });
 
-test("Account Access displays initials even with a saved photo, without photo controls", () => {
+test("My Profile provides photo controls and safely falls back to initials for an invalid legacy photo", () => {
   const { context, profile } = renderer();
   const savedPhoto = profile.photo;
   const html = context.profileView();
   assert.match(html, /class="avatar"[^>]*>FS<\/div>/);
-  assert.doesNotMatch(html, /Change Photo|data-change-photo|data-remove-photo|profilePhotoInput|profile-photo-image|<img/);
+  assert.match(html, /data-change-photo/); assert.match(html, /id="profilePhotoInput" type="file"/); assert.doesNotMatch(html, /<img/);
   assert.equal(profile.photo, savedPhoto, "Changing the display must not delete stored photos");
 });
 

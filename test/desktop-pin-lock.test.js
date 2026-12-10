@@ -73,3 +73,47 @@ test("each saved account requires its own activity timestamp, and PIN verificati
   context.state.firebase.uid = "second"; context.startDesktopIdleTimer();
   assert.deepEqual(c.locks, ["first", "second"]);
 });
+
+function unlockFixture(role = "admin", reason = "inactivity") {
+  const source = fs.readFileSync(path.join(__dirname, "../src/app.js"), "utf8");
+  const start = source.indexOf("function finishDesktopPinUnlock("), end = source.indexOf("\nfunction ", start + 1);
+  const calls = { dashboard: 0, restored: 0, welcome: [], sync: 0, timer: 0 };
+  const root = () => ({ innerHTML: "old content", classList: { remove() {} }, removeAttribute() {}, querySelector: () => ({ scrollTo() {} }) });
+  const context = vm.createContext({
+    state: { role, screen: "pin-lock", firebase: { uid: "synthetic-account" } },
+    desktopPinLockContext: { owner: "synthetic-account", reason, hadWorkspace: true, view: { page: "inventory", subview: "form", formDirty: true }, scroll: 0, mainScroll: 0, navScroll: 0 },
+    app: root(), modalRoot: root(), toastRegion: root(), document: { body: root(), querySelector: () => ({ remove() {} }) },
+    window: { scrollTo() {} }, startDesktopIdleTimer: () => calls.timer++, startRealtimeSync: () => calls.sync++,
+    resetWorkspaceNavigation: () => Object.assign(context.state, { page: "dashboard", subview: "list", formDirty: false }),
+    renderAtWorkspaceTop: () => calls.dashboard++, render: () => calls.restored++,
+    toast: text => calls.welcome.push(text), welcomeUserName: () => "Synthetic",
+  });
+  vm.runInContext(source.slice(start, end), context);
+  return { context, calls };
+}
+
+test("Admin and Staff inactivity unlocks open Dashboard with one Success welcome instead of the old form", () => {
+  for (const role of ["admin", "staff"]) {
+    const { context: c, calls } = unlockFixture(role);
+    c.finishDesktopPinUnlock(); c.finishDesktopPinUnlock();
+    assert.equal(c.state.screen, "app"); assert.equal(c.state.page, "dashboard");
+    assert.equal(c.state.subview, "list"); assert.equal(c.state.formDirty, false); assert.equal(c.state.inventoryMenuOpen, false);
+    assert.equal(c.modalRoot.innerHTML, ""); assert.equal(c.toastRegion.innerHTML, "");
+    assert.equal(calls.dashboard, 1); assert.equal(calls.sync, 1); assert.equal(calls.timer, 1);
+    assert.deepEqual(calls.welcome, ["Welcome to Alpha Star Clinic, Synthetic!"]);
+  }
+});
+
+test("a TV-return unlock keeps its original destination and never creates the idle welcome", () => {
+  const { context: c, calls } = unlockFixture("staff", "tv-exit");
+  c.finishDesktopPinUnlock();
+  assert.equal(c.state.page, "inventory"); assert.equal(c.state.subview, "form");
+  assert.equal(calls.dashboard, 0); assert.equal(calls.sync, 1); assert.equal(calls.welcome.length, 0);
+});
+
+test("a late unlock from another owner or a non-locked screen cannot open Dashboard or welcome the user", () => {
+  for (const change of [c => { c.state.firebase.uid = "another-account"; }, c => { c.state.screen = "login"; }]) {
+    const { context: c, calls } = unlockFixture(); change(c); c.finishDesktopPinUnlock();
+    assert.equal(calls.dashboard, 0); assert.equal(calls.sync, 0); assert.equal(calls.timer, 0); assert.equal(calls.welcome.length, 0);
+  }
+});

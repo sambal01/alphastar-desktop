@@ -3,368 +3,86 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null;
-    }
-
-    function userProfile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    function hasRole(role) {
-      return signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && userProfile().data.role == role
-        && userProfile().data.get('active', true) != false
-        && !(userProfile().data.get('accountStatus', 'active') in ['inactive', 'disabled', 'suspended']);
-    }
-
-    function isAdmin() {
-      return hasRole("admin");
-    }
-
-    function isStaff() {
-      return hasRole("staff") || isAdmin();
-    }
-
-    function isClinicUser() {
-      return isStaff() || hasRole("patient");
-    }
-
-    function ownsCurrentPatientDocument() {
-      return signedIn() && resource.data.userId == request.auth.uid;
-    }
-
-    function ownsPatientRecord(patientId) {
-      return signedIn()
-        && get(/databases/$(database)/documents/patients/$(patientId)).data.userId == request.auth.uid;
-    }
-
-    function validPublicAppointmentCreate() {
-      return request.resource.data.keys().hasOnly([
-        "patientId",
-        "patientUserId",
-        "patientName",
-        "contact",
-        "email",
-        "doctor",
-        "date",
-        "time",
-        "reason",
-        "status",
-        "source",
-        "createdAt",
-        "updatedAt"
-      ])
-      && request.resource.data.patientName is string
-      && request.resource.data.doctor is string
-      && request.resource.data.date is string
-      && request.resource.data.time is string
-      && request.resource.data.reason is string
-      && request.resource.data.status == "pending"
-      && request.resource.data.source in ["web", "mobile"]
-      && (
-        !request.resource.data.keys().hasAny(["patientUserId", "userId"])
-        || (
-          signedIn()
-          && (
-            request.resource.data.patientUserId == request.auth.uid
-            || request.resource.data.userId == request.auth.uid
-          )
-        )
+      return request.auth != null && (
+        !exists(/databases/$(database)/documents/patientSecurity/$(request.auth.uid)) ||
+        (get(/databases/$(database)/documents/patientSecurity/$(request.auth.uid)).data.blocked == false &&
+          (get(/databases/$(database)/documents/patientSecurity/$(request.auth.uid)).data.enabled == false ||
+            (request.auth.token.firebase.sign_in_provider == 'custom' &&
+              request.auth.token.alphastarMfaRevision == get(/databases/$(database)/documents/patientSecurity/$(request.auth.uid)).data.revision &&
+              request.auth.token.alphastarMfaProvider == get(/databases/$(database)/documents/patientSecurity/$(request.auth.uid)).data.provider)))
       );
     }
 
-    function validDate(value) {
-      return value is string && value.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    function isStaff() {
+      return signedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role in ["admin", "staff", "doctor", "nurse", "receptionist"]
+      );
     }
 
-    function validTime(value) {
-      return value is string && value.matches('^\\d{2}:\\d{2}$');
+    function ownsExistingAppointment() {
+      return signedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.patientUserId == request.auth.uid ||
+        resource.data.patientId == request.auth.uid
+      );
     }
 
-    function validBookingSource(value) {
-      return value in ["website", "mobile", "desktop", "walk_in", "web"];
-    }
-
-    function validSlotWrite() {
-      let data = request.resource.data;
-      return validDate(data.date)
-        && validTime(data.startTime)
-        && validTime(data.endTime)
-        && data.bookedCount is int
-        && data.maxBookingsPerSlot is int
-        && data.bookedCount >= 0
-        && data.maxBookingsPerSlot >= 1
-        && data.maxBookingsPerSlot <= 50
-        && data.bookedCount <= data.maxBookingsPerSlot
-        && data.appointmentIds is list
-        && data.appointmentIds.size() <= data.maxBookingsPerSlot;
-    }
-
-    function validSharedAppointmentCreate() {
-      let data = request.resource.data;
-      return validBookingSource(data.bookingSource)
-        && data.bookingSource == data.booking_source
-        && data.source == data.bookingSource
-        && data.status in ["pending", "scheduled"]
-        && data.appointmentStatus == data.status
-        && validDate(data.appointmentDate)
-        && validTime(data.startTime)
-        && validTime(data.endTime)
-        && data.timeSlotId is string
-        && data.serviceName is string
-        && data.patientName is string
-        && (
-          (data.bookingSource == "website" && (!data.keys().hasAny(["userId"]) || data.userId == null || data.userId == ""))
-          || (data.bookingSource == "mobile" && signedIn() && data.userId == request.auth.uid)
-          || (data.bookingSource in ["desktop", "walk_in"] && isStaff())
-        );
-    }
-
-    function validPublicPatientSignupAuditLog() {
-      return request.resource.data.keys().hasOnly([
-        "action",
-        "actorEmail",
-        "actorId",
-        "actorName",
-        "actorRole",
-        "createdAt",
-        "details",
-        "source",
-        "summary",
-        "targetCollection",
-        "targetId",
-        "type"
-      ])
-      && request.resource.data.action == "create"
-      && request.resource.data.actorEmail is string
-      && request.resource.data.actorId is string
-      && request.resource.data.actorName is string
-      && request.resource.data.actorRole == "patient"
-      && request.resource.data.createdAt is timestamp
-      && request.resource.data.details is map
-      && request.resource.data.details.keys().hasOnly([
-        "email",
-        "fullName",
-        "patientId",
-        "role",
-        "sourceApp"
-      ])
-      && request.resource.data.source == "mobile"
-      && request.resource.data.summary is string
-      && request.resource.data.targetCollection == "patients"
-      && request.resource.data.targetId is string
-      && request.resource.data.type == "patient_account_created";
-    }
-
-    function patientAuditAction(value) {
-      return value in [
-        "patient_login",
-        "patient_logout",
-        "appointment_created",
-        "appointment_rescheduled",
-        "appointment_cancelled"
-      ];
-    }
-
-    function loggedAppointmentBelongsToUser() {
-      let data = request.resource.data;
-      return data.appointmentId is string
-        && exists(/databases/$(database)/documents/appointments/$(data.appointmentId))
-        && get(/databases/$(database)/documents/appointments/$(data.appointmentId)).data.userId == request.auth.uid;
-    }
-
-    function validPatientAuditTarget() {
-      let data = request.resource.data;
-      return (
-          data.action in ["patient_login", "patient_logout"]
-          && data.targetCollection == "users"
-          && data.targetId == request.auth.uid
-        )
-        || (
-          data.action in [
-            "appointment_created",
-            "appointment_rescheduled",
-            "appointment_cancelled"
-          ]
-          && data.targetCollection == "appointments"
-          && loggedAppointmentBelongsToUser()
-        );
-    }
-
-    function validPatientAuditLogCreate() {
-      let data = request.resource.data;
-      return signedIn()
-        && data.keys().hasOnly([
-          "action",
-          "actionLabel",
-          "actorEmail",
-          "actorId",
-          "actorName",
-          "actorRole",
-          "appointmentId",
-          "appointmentReference",
-          "createdAt",
-          "details",
-          "role",
-          "source",
-          "status",
-          "summary",
-          "targetCollection",
-          "targetId",
-          "type",
-          "userEmail",
-          "userId",
-          "userName"
-        ])
-        && patientAuditAction(data.action)
-        && data.type == data.action
-        && data.actionLabel is string
-        && data.actorId == request.auth.uid
-        && data.userId == request.auth.uid
-        && data.actorRole == "patient"
-        && data.role == "patient"
-        && data.source == "mobile"
-        && data.status in ["success", "failed"]
-        && data.createdAt is timestamp
-        && data.details is map
-        && data.summary is string
-        && data.targetId is string
-        && validPatientAuditTarget();
-    }
-
-    match /users/{userId} {
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || (signedIn()
-          && request.auth.uid == userId
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "displayName",
-            "email",
-            "updatedAt"
-          ]));
-    }
-
-    match /staff/{staffId} {
-      allow read: if isStaff();
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || (signedIn()
-          && resource.data.userId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "name",
-            "email",
-            "contact",
-            "address",
-            "photoURL",
-            "updatedAt"
-          ]));
-    }
-
-    match /patients/{patientId} {
-      allow read: if isStaff() || ownsCurrentPatientDocument();
-      allow create, update: if isStaff();
-      allow delete: if isAdmin();
-
-      match /consultations/{consultationId} {
-        allow read: if isStaff() || ownsPatientRecord(patientId);
-        allow create, update: if isStaff();
-        allow delete: if isAdmin();
-      }
-
-      match /prescriptions/{prescriptionId} {
-        allow read: if isStaff() || ownsPatientRecord(patientId);
-        allow create, update: if isStaff();
-        allow delete: if isAdmin();
-      }
-
-      match /labResults/{labResultId} {
-        allow read: if isStaff() || ownsPatientRecord(patientId);
-        allow create, update: if isStaff();
-        allow delete: if isAdmin();
-      }
+    function ownsIncomingAppointment() {
+      return signedIn() && (
+        request.resource.data.userId == request.auth.uid ||
+        request.resource.data.patientUserId == request.auth.uid ||
+        request.resource.data.patientId == request.auth.uid
+      );
     }
 
     match /appointments/{appointmentId} {
-      allow create: if isStaff() || validPublicAppointmentCreate() || validSharedAppointmentCreate();
-      allow read: if isStaff()
-        || (signedIn() && (
-          resource.data.patientUserId == request.auth.uid
-          || resource.data.userId == request.auth.uid
-        ));
-      allow update: if isStaff()
-        || (signedIn()
-          && resource.data.patientUserId == request.auth.uid
-          && request.resource.data.status == "cancelled"
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "status",
-            "decisionReason",
-            "updatedAt"
-          ]));
-      allow delete: if isAdmin();
-    }
-
-    match /appointmentSettings/{settingId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow get, list: if isStaff() || ownsExistingAppointment();
+      allow create, update, delete: if false;
     }
 
     match /appointmentSlots/{slotId} {
-      allow read: if true;
-      allow create, update: if isStaff() || validSlotWrite();
-      allow delete: if isAdmin();
+      allow get, list: if signedIn();
+      allow create, update, delete: if false;
+    }
+
+    match /appointmentSettings/{settingsId} {
+      allow get, list: if signedIn();
+      allow write: if false;
+    }
+
+    // Shared public queue is masked by the backend. Raw rows are private.
+    match /queueEntries/{queueId} {
+      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isStaff();
     }
 
     match /queue/{queueId} {
-      allow read, create, update: if isStaff();
-      allow delete: if isAdmin();
+      allow read, create, update, delete: if isStaff();
     }
 
-    // Mobile receives only masked public rows from the read-only queue API.
-    match /queueEntries/{queueId} {
-      allow read: if isStaff() || ownsCurrentPatientDocument();
-      allow create, update: if isStaff();
-      allow delete: if isAdmin();
+    match /patientProfiles/{userId} {
+      allow get, list: if isStaff() || (signedIn() && userId == request.auth.uid);
+      allow create, update: if signedIn()
+        && userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if false;
     }
 
-    match /schedules/{scheduleId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
-    }
-
-    match /inventory/{medicineId} {
-      allow read: if isStaff();
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || (isStaff()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "stock",
-            "status",
-            "updatedAt"
-          ]));
-    }
-
-    match /stockTransactions/{transactionId} {
-      allow read, create: if isStaff();
-      allow update, delete: if false;
-    }
-
-    match /settings/{settingId} {
-      allow read: if true;
-      allow create, update, delete: if isAdmin();
-    }
-
-    match /notifications/{notificationId} {
-      allow read, create, update: if isStaff();
-      allow delete: if isAdmin();
-    }
-
-    match /auditLogs/{auditId} {
-      allow read: if isAdmin();
-      // New patient events are written by the verified patient backend.
+    match /auditLogs/{logId} {
+      // Patient activity is written by verified backend routes (Admin SDK).
+      // Keep existing clinic-client audit creation, but never patient forgery.
       allow create: if isStaff();
+      allow get, list: if signedIn() && (request.auth.token.admin == true || request.auth.token.role == 'admin');
       allow update, delete: if false;
+    }
+
+    // Result bytes are served only by the authenticated clinical API after review.
+    match /clinicalResultBlobs/{blobId} {
+      allow read, write: if false;
+      match /clinicalResultChunks/{chunkId} {
+        allow read, write: if false;
+      }
     }
 
     match /{document=**} {

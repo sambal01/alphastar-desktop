@@ -57,8 +57,8 @@ test("verified Admin and Staff entry renders an opaque workspace without changin
     assert.equal(context.state.screen, "app");
     assert.equal(context.state.page, "dashboard");
     assert.equal(context.state.filter, "all");
-    for (const key of ["recordsMenuOpen", "queueMenuOpen", "appointmentsMenuOpen", "accessMenuOpen", "scheduleMenuOpen", "sidebarOpen", "profileOpen", "tvDisplayOpen", "formDirty"]) assert.equal(context.state[key], false, key);
-    for (const [key,value] of Object.entries({ search: "", subview: "list", selectedId: null, medicalRecordsView: "patients", smpeSelection: null, pendingNav: null })) assert.equal(context.state[key], value, key);
+    for (const key of ["recordsMenuOpen", "inventoryMenuOpen", "queueMenuOpen", "appointmentsMenuOpen", "accessMenuOpen", "scheduleMenuOpen", "sidebarOpen", "profileOpen", "tvDisplayOpen", "formDirty"]) assert.equal(context.state[key], false, key);
+    for (const [key,value] of Object.entries({ search: "", subview: "list", selectedId: null, medicalRecordsView: "approval", smpeSelection: null, pendingNav: null })) assert.equal(context.state[key], value, key);
     assert.equal(context.state.screenTransition, "workspace-enter");
     assert.equal(calls.render, 1);
     assert.deepEqual(calls.persisted, [role]);

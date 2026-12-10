@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' data: cid:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com https://*.googleapis.com https://alpha-star-clinic-mobile-default-rtdb.firebaseio.com https://alphastar-clinic-desktop-default-rtdb.firebaseio.com http://127.0.0.1:4100 http://localhost:4100;"
+      content="default-src 'self'; img-src 'self' data: cid: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' blob: https://fonts.gstatic.com https://cdnjs.cloudflare.com; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com; worker-src 'self' blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com https://*.googleapis.com https://alpha-star-clinic-mobile-default-rtdb.firebaseio.com https://alphastar-clinic-desktop-default-rtdb.firebaseio.com https://alphastar-staff-api.onrender.com http://127.0.0.1:4100 http://localhost:4100;"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Alpha Star Clinic</title>
+    <title>Alpha Star</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -39,21 +39,26 @@
 
     <script src="./js/firebase-config.js"></script>
     <script src="./js/live-sync.js"></script>
+    <script src="./js/desktop-loading.js"></script>
     <script src="./js/firebase-service.js"></script>
     <script src="./js/examination-forms.js"></script>
     <script src="./js/examination-export.js"></script>
     <script src="./js/smpe.js"></script>
+    <script src="./js/clinical-records.js"></script>
+    <script src="./js/clinical-workspace.js"></script>
     <script src="./js/history-activity.js"></script>
     <script src="./js/dashboard-overview.js"></script>
+    <script src="./js/dashboard-monthly.js"></script>
     <script src="./js/clinic-reports.js"></script>
+    <script src="./js/workspace-reports.js"></script>
     <script src="./js/clinic-reports-page.js"></script>
     <script src="./js/desktop-pin-lock.js"></script>
     <script src="./js/desktop-code-entry.js"></script>
     <script src="./js/desktop-pin-recovery.js"></script>
-    <script src="./js/inventory-calculator.js"></script>
     <script src="./js/tv-queue-display.js"></script>
     <script src="./js/human-chat-smart-replies.js"></script>
     <script src="./js/human-chat.js"></script>
+    <script src="./js/profile-photo-crop.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

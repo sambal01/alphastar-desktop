@@ -32,7 +32,7 @@ function renderer(overrides = {}) {
     console,
     ...overrides,
   });
-  for (const name of ["desktopResetIcon", "desktopResetPasswordRules", "clinicAccountPasswordError", "clinicAccountCreationSectionError", "clinicAccountTypeLabel", "clinicJobTitleForAccountType", "rememberCreatedClinicAccount", "cleanStaffFormData", "createClinicAccount", "currentUser", "statusBadge", "queueMetric", "openClinicAccountCreation", "renderAccounts", "renderStaffForm"]) {
+  for (const name of ["desktopResetIcon", "desktopResetPasswordRules", "desktopAccountPasswordRules", "clinicAccountPasswordError", "clinicAccountCreationSectionError", "clinicAccountTypeLabel", "clinicJobTitleForAccountType", "rememberCreatedClinicAccount", "cleanStaffFormData", "createClinicAccount", "currentUser", "statusBadge", "queueMetric", "openClinicAccountCreation", "profilePhotoSource", "canDeleteDesktopAccount", "desktopAccountPhoto", "desktopAdministratorNumbers", "desktopAccountRows", "renderAccounts", "renderStaffForm"]) {
     vm.runInContext(appFunction(name), context);
   }
   vm.runInContext(appFunction("profileInitials"), context);
@@ -143,6 +143,24 @@ test("the status dropdown, account type and search narrow the same account list"
   assert.match(context.renderAccounts(), /No accounts match these filters/);
 });
 
+test("Edit Account shows the directory row label and targets the saved account", () => {
+  const context = renderer();
+  context.data.staff.push(
+    { id: "STF-009", userId: "staff-uid", accountRole: "staff", name: "Test Staff", email: "staff@example.test", status: "active" },
+    { id: "STF-004", userId: "other-uid", accountRole: "staff", name: "Earlier Staff", email: "other@example.test", status: "active" },
+  );
+  context.state.accountTypeFilter = "Staff";
+  context.state.search = "staff@example.test";
+  const list = context.renderAccounts();
+  assert.match(list, /<strong title="STF-009">STF-001<\/strong>/);
+  const [, savedId] = list.match(/data-staff-edit="([^"]+)"/);
+  assert.equal(savedId, "STF-009");
+  Object.assign(context.state, { subview: "form", selectedId: savedId });
+  const form = context.renderAccounts();
+  assert.match(form, /Staff &middot; STF-001<\/p>/);
+  assert.match(form, /data-staff-delete="STF-009"/);
+});
+
 test("Admin creation starts a fresh form at the top and focuses Full Name without changing filters", () => {
   let renders = 0, focused = false;
   const context = renderer({
@@ -233,7 +251,7 @@ test("Add and Edit Account share Update Profile's three clearly labelled section
   assert.match(creating, /id="clinicAccountDetailsTitle">Personal Information/);
   assert.match(creating, /id="clinicAccountPasswordTitle"[^>]*>Create Password/);
   assert.match(creating, /id="clinicAccountPinTitle"[^>]*>Account PIN/);
-  for (const requirement of ["8 characters minimum", "At least one number", "Upper &amp; lowercase letters", "At least one special character"]) {
+  for (const requirement of ["8 characters minimum", "At least one number", "Upper &amp; lowercase letters", "At least one special character", "Passwords match"]) {
     assert.ok(creating.includes(requirement), `${requirement} is shown`);
   }
   for (const removedText of ["Choose an account type", "Register a clinic team member", "This password is never included in the email", "Use a saved 6-digit PIN", "No email code is sent"]) {
@@ -251,7 +269,9 @@ test("Add and Edit Account share Update Profile's three clearly labelled section
   assert.match(editing, /class="profile-layout profile-update-layout account-edit-layout"/);
   assert.match(editing, /class="profile-inline-identity account-edit-summary"/);
   assert.doesNotMatch(editing, /class="card profile-photo account-edit-summary"/);
-  assert.match(editing, /class="avatar"[^>]*>TA<\/div>/);
+  assert.match(editing, /class="avatar"><i class="fa-solid fa-user"/);
+  context.data.adminProfile = { photo: "data:image/png;base64,YWJj" };
+  assert.match(context.renderStaffForm(), /class="avatar"><img[^>]+src="data:image\/png;base64,YWJj"/);
   assert.match(editing, /class="card account-edit-form"/);
   for (const html of [creating, editing]) assert.match(html, /class="account-security-title">Security Settings<\/h2>/);
   assert.equal((editing.match(/data-account-section=/g) || []).length, 3);
@@ -295,7 +315,7 @@ test("Edit Account preserves an inactive staff status and escapes the identity s
   for (const name of ["password", "confirmPassword", "currentPin", "pin", "confirmPin"]) assert.doesNotMatch(editing, new RegExp(`name="${name}"[^>]*required`));
 });
 
-test("the delete action appears only inside a non-administrator edit form", () => {
+test("delete is available in the edit form, including for admins when another active admin remains", () => {
   const context = renderer();
   context.data.staff.push({ id: "STF-0002", userId: "staff-uid", accountRole: "staff", accountType: "staff", name: "Test Staff", email: "staff@example.test", status: "active" });
   const directory = context.renderAccounts();
@@ -303,7 +323,10 @@ test("the delete action appears only inside a non-administrator edit form", () =
   context.state.selectedId = "STF-0002";
   assert.match(context.renderStaffForm(), /data-staff-delete="STF-0002"/);
   context.state.selectedId = "ADM-0001";
-  assert.doesNotMatch(context.renderStaffForm(), /data-staff-delete/);
+  assert.match(context.renderStaffForm(), /data-staff-delete="ADM-0001" disabled/);
+  assert.match(context.renderStaffForm(), /At least one active administrator must remain/);
+  context.data.staff.push({ id: "ADM-0002", userId: "second-admin", accountRole: "admin", accountType: "admin", status: "active", name: "Second Admin" });
+  assert.match(context.renderStaffForm(), /data-staff-delete="ADM-0001"/);
 });
 
 test("authoritative staff role cannot be displayed as Admin because of a job title", () => {
@@ -337,4 +360,45 @@ test("Firebase mapping supports both saved status fields and preserves public ad
   assert.equal(appointments[0].id, "appointment-rtdb-key");
   const own = api.mapOwnProfile(users[0], { id: "admin-uid", accountId: "admin-uid", adminId: "ADM-0001" }, "admin-uid", "admin");
   assert.equal(own.accountId, "ADM-0001");
+});
+
+
+test("deletion OTP waits for delivery and keeps a failed request visible for retry", async () => {
+  const button = { textContent: "Send OTP", isConnected: true, disabled: false };
+  const error = { textContent: "" };
+  const dialogs = [];
+  let sent = 0;
+  const api = {
+    startStaffAccountDeletion: async () => {
+      sent++;
+      if (sent === 1) throw new Error("Email verification is temporarily unavailable.");
+      return { challengeToken: "synthetic-proof", maskedEmail: "a***@example.test" };
+    },
+    friendlyError: error => error.message,
+  };
+  const context = renderer({
+    modalRoot: { querySelector: selector => selector === "#accountDeleteRequestError" ? error : button },
+    window: { AlphaFirebase: api },
+    AlphaFirebase: api,
+    ensureFirebaseSession: async () => {},
+    showModal: dialog => dialogs.push(dialog),
+    toast: () => {},
+    console: { warn() {} },
+  });
+  context.data.staff.push({ id: "STF-0001", userId: "staff-uid", name: "Test Staff", role: "staff" });
+  vm.runInContext(appFunction("beginStaffAccountDeletion"), context);
+  const request = context.beginStaffAccountDeletion("STF-0001");
+  assert.equal(button.textContent, "Sending OTP...");
+  await context.beginStaffAccountDeletion("STF-0001");
+  await request;
+  assert.equal(sent, 1);
+  assert.equal(dialogs.length, 0);
+  assert.equal(error.textContent, "Email verification is temporarily unavailable.");
+  assert.equal(button.disabled, false);
+
+  await context.beginStaffAccountDeletion("STF-0001");
+  assert.equal(sent, 2);
+  assert.equal(error.textContent, "");
+  assert.equal(context.state.pendingAccountDeletion.userId, "staff-uid");
+  assert.match(dialogs[0].body, /a\*\*\*@example\.test/);
 });

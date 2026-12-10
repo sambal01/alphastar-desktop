@@ -61,9 +61,13 @@ app.whenReady().then(async () => {
       networkFailure = true; type("012346"); await pause();
       check(state.screen === "pin-lock" && document.querySelector("#otpError").textContent.includes("Network"), "A network failure cannot unlock");
       networkFailure = false; type("012346"); await pause();
-      check(state.screen === "app" && state.page === "inventory" && state.subview === "form" && liveStarts === 1, "Unlock restores the exact view and live sync");
-      check(document.querySelector("#medicineName") === medicine && medicine.value === "Unfinished synthetic medicine", "Unlock does not rebuild or lose the draft");
-      check(document.querySelector("#draftNote") === note && document.activeElement === note && !app.inert && !modalRoot.inert, "Modal draft/focus are restored");
+      check(state.screen === "app" && state.page === "dashboard" && state.subview === "list" && liveStarts === 1, "Verified inactivity unlock opens Dashboard and resumes live sync");
+      check(!document.querySelector("#medicineName") && !document.querySelector("#draftNote") && !modalRoot.innerHTML && !app.inert && !modalRoot.inert, "Old forms and modals are not reopened over Dashboard");
+      const welcome = [...toastRegion.querySelectorAll('.toast')].filter(node => node.textContent.includes('Welcome to Alpha Star Clinic, Synthetic!'));
+      check(welcome.length === 1 && welcome[0].querySelector('strong').textContent === 'Success' && welcome[0].querySelector('.fa-circle-check'), "Unlock shows one matching Success welcome notification");
+      check(Object.values(readFormDraftStore()).some(draft => draft.values.name === 'Unfinished synthetic medicine') && Object.values(readFormDraftStore()).some(draft => draft.values.notes === 'Keep this draft'), "Returning to Dashboard retains ordinary form drafts without saving patient or inventory records");
+      state.page = 'inventory'; state.subview = 'form'; state.selectedId = null; render(); await pause();
+      check(document.querySelector('#medicineName').value === 'Unfinished synthetic medicine', "The unfinished medicine is restored when its Add form is reopened");
       const stored = JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } });
       check(!stored.includes("012345") && !stored.includes("012346") && !stored.includes("not-a-real-secret"), "Credentials never enter activity/draft storage");
       closeModal(); state.formDirty = false; state.page = "records"; state.subview = "list"; state.medicalRecordsView = "history"; render();
@@ -85,7 +89,8 @@ app.whenReady().then(async () => {
       const input = document.querySelector("#staffLoginPin"); input.value = "012346";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await new Promise(resolve => setTimeout(resolve, 40));
-      check(state.screen === "app" && state.page === "records" && state.medicalRecordsView === "history", "F5 unlock returns to saved records/history instead of Dashboard");
+      check(state.screen === "app" && state.page === "dashboard" && state.subview === "list", "Expired F5 unlock also returns to Dashboard");
+      check([...toastRegion.querySelectorAll('.toast')].some(node => node.textContent.includes('Welcome to Alpha Star Clinic, Synthetic!')), "Expired F5 unlock shows the welcome notification");
       lockDesktopWorkspace();
       let finishWhileDialogOpen;
       AlphaFirebase.verifyStaffTwoFactor = () => new Promise(resolve => { finishWhileDialogOpen = resolve; });
@@ -152,6 +157,6 @@ app.whenReady().then(async () => {
       fs.writeFileSync(path.join(output, "logout-popup-" + size[0] + ".png"), (await win.webContents.capturePage()).toPNG());
       await win.webContents.executeJavaScript("document.querySelector('[data-pin-logout-cancel]').click();");
     }
-    console.log("PASS: Exact expiry, short resume, auto-submit, wrong-PIN focus, offline lock, retained drafts/modals, expired F5, same-page unlock, logout race and responsive PIN UI. No live network/data.");
+    console.log("PASS: Exact ten-minute expiry, short resume, wrong-PIN/offline lock, Dashboard unlock with Success welcome, retained ordinary drafts, expired F5, logout races and responsive PIN UI. No live network/data.");
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });

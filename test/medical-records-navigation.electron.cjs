@@ -32,6 +32,11 @@ app.whenReady().then(async () => {
       render();
       const checkRecordSelection = view => {
         const parent = document.querySelector('.nav-list [data-nav="records"]');
+        if (view === 'patients') {
+          const patientRecords = document.querySelector('.nav-list [data-nav="patient-records"]');
+          check(patientRecords?.classList.contains('active') && !document.querySelector('#medicalRecordsMenu .active'), 'Patient Records is a standalone workspace item, outside Medical Records');
+          return;
+        }
         const style = getComputedStyle(parent);
         check(!parent.classList.contains('active') && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.boxShadow === 'none', 'Medical Records parent stays neutral, expanded or collapsed');
         const selected = document.querySelectorAll('.records-subnav .active');
@@ -46,26 +51,30 @@ app.whenReady().then(async () => {
       const clickRecords = () => {
         const button = document.querySelector('.nav-list [data-nav="records"]');
         check(button && !button.disabled, "Medical Records menu button must be enabled");
+        check(button.textContent.trim() === 'Medical Forms', 'The Medical Records workspace is labeled Medical Forms');
         const previousPage = state.page, content = document.querySelector('#pageContent'), previousView = state.medicalRecordsView;
         if (button.getAttribute('aria-expanded') !== 'true') button.click();
         check(state.page === previousPage && document.querySelector('#pageContent') === content && state.medicalRecordsView === previousView, 'Opening Medical Records only expands options without navigating or resetting the current section');
         check(button.getAttribute('aria-expanded') === 'true' && getComputedStyle(document.querySelector('.records-subnav')).display !== 'none', 'Medical Records can expand from any workspace page');
-        if (previousPage !== 'records') check(!document.querySelector('.records-subnav .active'), 'Opening the menu does not select any child before a destination is chosen');
-        document.querySelector('.records-subnav [data-medical-records-view="patients"]').click();
-        check(state.page === "records" && document.querySelector(".page-heading h1").textContent === "Patient Records", "Selecting Patient Records opens the page");
-        check(document.querySelector("#pageContent .patient-records-table"), "Patient directory must finish rendering");
-        check(!document.querySelector("#pageContent").textContent.includes("Patient Medical Records"), "Duplicate Patient Medical Records heading is removed");
-        check(document.querySelectorAll(".nav-list .records-subnav button").length === 3 && !document.querySelector('#pageContent .smpe-tabs'), "The three sections are in the workspace sidebar, without duplicate page tabs");
+        if (previousPage !== 'records') check(!document.querySelector('#medicalRecordsMenu .active'), 'Opening the menu does not select any child before a destination is chosen');
+        check(document.querySelectorAll("#medicalRecordsMenu button").length === 2 && [...document.querySelectorAll("#medicalRecordsMenu button")].map(button => button.textContent.trim()).join("|") === "Patient Approval|Patient History", "Medical Forms contains submissions and history");
         check(!document.querySelector('.nav-list [data-nav="schedule"]') && !canAccessDesktopPage('schedule'), "Schedule Viewing and its child pages are removed for this role");
-        checkRecordSelection('patients');
         checkMenuParents();
+      };
+      const clickPatientRecords = () => {
+        const button = document.querySelector('.nav-list [data-nav="patient-records"]');
+        check(button && [...document.querySelectorAll('.nav-list [data-nav]')].indexOf(button) === 2, "Patient Records is the third workspace item");
+        button.click();
+        check(state.page === "patient-records" && document.querySelector(".page-heading h1").textContent === "Patient Records", "Patient Records opens as its own workspace page");
+        check(document.querySelector("#pageContent .patient-records-table"), "Patient directory must finish rendering");
+        checkRecordSelection('patients'); checkMenuParents();
       };
       for (const role of ["staff", "admin"]) {
         Object.assign(state, { role, page: "inventory", recordsMenuOpen: false, subview: "list", medicalRecordsView: "approval", smpeSelection: { key: "synthetic-smpe" } });
-        render(); clickRecords();
+        render(); clickPatientRecords(); clickRecords();
         check(state.medicalRecordsView === 'patients' && state.smpeSelection === null, "Selecting Patient Records resets a previously selected SMPE tab and record");
         // Menu-only clicks keep the current page but must close Medical Records.
-        for (const menu of ['appointments', 'queue', ...(role === 'admin' ? ['access'] : [])]) {
+        for (const menu of ['inventory', ...(role === 'admin' ? ['access'] : [])]) {
           const content = document.querySelector('#pageContent');
           const recordButton = document.querySelector('[data-nav="records"]');
           check(recordButton.getAttribute('aria-expanded') === 'true', 'Medical Records starts expanded before opening ' + menu);
@@ -79,22 +88,29 @@ app.whenReady().then(async () => {
           // Closing the other menu does not unexpectedly reopen Medical Records.
           document.querySelector('.nav-list [data-nav="' + menu + '"]').click();
           check(recordButton.getAttribute('aria-expanded') === 'false', 'Medical Records stays closed when the other menu closes');
-          clickRecords();
+          clickPatientRecords(); clickRecords();
         }
         // Selecting an actual destination also clears the old submenu state.
-        document.querySelector('.nav-list [data-nav="appointments"]').click();
-        document.querySelector('[data-appointment-section="mobile"]').click();
-        check(state.page === 'appointments' && state.recordsMenuOpen === false && !document.querySelector('.records-subnav.open'), 'Mobile Appointments keeps Medical Records closed');
-        clickRecords();
+        document.querySelector('.nav-list [data-nav="inventory"]').click();
+        document.querySelector('[data-inventory-section="medicine"]').click();
+        check(state.page === 'inventory' && state.recordsMenuOpen === false && !document.querySelector('#medicalRecordsMenu.open'), 'Inventory keeps Medical Records closed');
+        clickPatientRecords();
         if (role === 'admin') {
+          check(document.querySelector('.nav-list [data-nav="access"]').textContent.includes('User Accounts'), 'User Accounts labels the account workspace menu');
           document.querySelector('.nav-list [data-nav="access"]').click();
+          check(document.querySelector('[data-access-view="accounts"]').textContent.trim() === 'Desktop Accounts', 'Desktop Accounts labels the desktop account destination');
+          check(document.querySelector('[data-access-view="patients"]').textContent.trim() === 'Mobile Accounts', 'Mobile Accounts labels the mobile account destination');
           document.querySelector('[data-access-view="accounts"]').click();
-          check(state.page === 'accounts' && state.recordsMenuOpen === false && !document.querySelector('.records-subnav.open'), 'Account Management keeps Medical Records closed');
-          clickRecords();
+          check(state.page === 'accounts' && state.recordsMenuOpen === false && !document.querySelector('#medicalRecordsMenu.open'), 'Desktop Accounts keeps Medical Records closed');
+          check(document.querySelector('.page-heading h1').textContent === 'Desktop Accounts', 'Desktop Accounts matches the page heading');
+          document.querySelector('[data-access-view="patients"]').click();
+          check(state.page === 'patients' && document.querySelector('.page-heading h1').textContent === 'Mobile Accounts', 'Mobile Accounts matches its destination and page heading');
+          clickPatientRecords();
         }
         document.querySelector('.nav-list [data-nav="inventory"]').click();
-        check(state.page === 'inventory' && state.recordsMenuOpen === false && !document.querySelector('.records-subnav.open'), 'Regular workspace links also close Medical Records');
-        clickRecords();
+        document.querySelector('[data-inventory-section="medicine"]').click();
+        check(state.page === 'inventory' && state.recordsMenuOpen === false && !document.querySelector('#medicalRecordsMenu.open'), 'Regular workspace links also close Medical Records');
+        clickPatientRecords();
         const recordsToolbar = document.querySelector('.patient-records-toolbar');
         check(recordsToolbar && recordsToolbar.querySelector('[data-search]'), "Patient search is organized in the records toolbar");
         check(role !== "admin" || recordsToolbar.querySelector('[data-patient-add]'), "Admin Add Patient stays beside the search field");
@@ -115,22 +131,44 @@ app.whenReady().then(async () => {
         document.querySelector('[data-patient-view="PAT-TEST-001"]').click();
         check(document.querySelector("#pageContent").textContent.includes("Synthetic Patient One"), "Patient detail must open without a visit date");
         check(!/Blood Type|Consultation History|Prescriptions|Lab Results/.test(document.querySelector('#pageContent').textContent), "Legacy clinical panels are hidden, not deleted");
+        const patientInfo = document.querySelector('#pageContent .patient-record-detail');
+        check(patientInfo.textContent.includes('Patient Information') && !patientInfo.querySelector('.summary-split').textContent.includes('Medical Form'), 'Patient Info shows patient information only, without an embedded medical-form summary');
+        check(!patientInfo.querySelector('.summary-split').textContent.includes('Student Medical & Physical Examination'), 'The medical form title stays outside Patient Info');
+        const patientInfoBlock = patientInfo.querySelector('.patient-information-card');
+        const patientInfoStyle = getComputedStyle(patientInfoBlock);
+        check(patientInfoBlock && patientInfoStyle.borderStyle !== 'none' && patientInfoStyle.boxShadow !== 'none' && patientInfoStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', 'The right-side Patient Information panel has a mint fill, border, and soft shadow');
+        check(getComputedStyle(patientInfo.querySelector('.patient-information-card > .card-body')).paddingRight === '0px', 'The mint panel fills the right side without an inner white gutter');
+        document.querySelector('[data-detail-filter="medical_forms"]').click();
+        check(document.querySelector('#pageContent .patient-detail-tabs [data-detail-filter="medical_forms"]').textContent === 'Medical Form', 'The Patient Records form tab is labeled Medical Form');
+        check(document.querySelector('#pageContent .patient-background-records .smpe-patient-cards h3')?.textContent === 'STUDENT MEDICAL & PHYSICAL EXAMINATION', 'The submitted-form card uses its full uppercase examination name');
+        check(!document.querySelector('.patient-form-type') && document.querySelector('.patient-background-records [data-smpe-open]').textContent === 'View Form', 'Form cards replace acronym badges and actions with the full heading and View Form');
+        const medicalFormCard = document.querySelector('#pageContent .patient-background-records .smpe-patient-cards .card');
+        const medicalFormStyle = getComputedStyle(medicalFormCard);
+        const whiteProbe = document.createElement('div'); whiteProbe.style.backgroundColor = 'var(--white)'; document.body.append(whiteProbe);
+        const expectedFormBackground = getComputedStyle(whiteProbe).backgroundColor; whiteProbe.remove();
+        check(medicalFormCard && medicalFormStyle.borderStyle !== 'none' && medicalFormStyle.boxShadow !== 'none' && medicalFormStyle.backgroundColor === expectedFormBackground, 'Medical-form cards use a white background with a subtle border and shadow');
+        document.querySelector('[data-detail-filter="info"]').click();
         document.querySelector('[data-back-list]').click();
+        clickRecords();
         document.querySelector('[data-medical-records-view="approval"]').click();
         check(document.querySelector("#pageContent .smpe-directory"), "SMPE Approval directory must open from the sidebar");
-        check(document.querySelector('.page-heading h1').textContent === 'SMPE Approval' && document.querySelector('.records-subnav [data-medical-records-view="approval"].active'), "Approval sets its heading and sidebar selection");
+        check(document.querySelector('.page-heading h1').textContent === 'Patient Approval' && document.querySelector('.records-subnav [data-medical-records-view="approval"].active'), "Patient Approval sets its heading and sidebar selection");
         checkRecordSelection('approval');
         check(!/Showing \d+ form versions?/.test(document.querySelector('#pageContent').textContent), "Approval has no redundant form-version text");
         document.querySelector('[data-smpe-open="synthetic-smpe"]').click();
         check(document.querySelectorAll(".smpe-accessible-history li").length === 25 && document.querySelectorAll('.smpe-paper').length === 1, "Real integrated form must open with all 25 answers");
+        check(document.querySelector('[data-smpe-back]')?.textContent.trim() === 'Back', 'The form return action is labeled Back');
         check(!document.querySelector('.smpe-history-table, .smpe-form-preview'), 'Old duplicate record layout is removed');
         document.querySelector('[data-smpe-back]').click();
-        document.querySelector('[data-medical-records-view="history"]').click();
-        check(document.querySelector("#pageContent").textContent.includes("No completed SMPE reviews yet."), "History empty state must open");
-        check(document.querySelector('.page-heading h1').textContent === 'SMPE History' && document.querySelector('.records-subnav [data-medical-records-view="history"].active'), "History sets its heading and sidebar selection");
+        await new Promise(resolve => setTimeout(resolve, 40));
+        const historyToggle = document.querySelector('#medicalRecordsMenu [data-medical-records-view="history"]');
+        check(historyToggle, 'Patient History is available in the sidebar');
+        historyToggle.click();
+        check(document.querySelector("#pageContent").textContent.includes("No matching SMAPE forms."), "History empty state must open");
+        check(document.querySelector('.page-heading h1').textContent === 'Patient History' && document.querySelector('.records-subnav [data-medical-records-view="history"].active'), "History selects its own workspace section");
         checkRecordSelection('history');
         check(!/Showing \d+ form versions?/.test(document.querySelector('#pageContent').textContent), "History has no redundant form-version text");
-        clickRecords();
+        clickPatientRecords();
       }
       data.appointments = [
         { id:'home-test',userId:patient.userId,visitType:'home_service',serviceName:'Fictional home service',date:'2026-10-20',time:'09:00',status:'pending' },
@@ -138,10 +176,8 @@ app.whenReady().then(async () => {
         { id:'other-test',userId:'another-patient',visitType:'home_service',serviceName:'Other private booking',status:'pending' },
       ];
       document.querySelector('[data-patient-view="PAT-TEST-001"]').click();
-      check(document.querySelector('.patient-background-list').textContent.includes('1 home-service booking'), 'Medical Background counts only own home service');
-      document.querySelector('[data-detail-filter="home_service"]').click();
-      check(document.querySelectorAll('.patient-home-services-table tbody tr').length === 1, 'Home-service tab excludes clinic visits and other patients');
-      check(!/Clinic-only booking|Other private booking/.test(document.querySelector('#pageContent').textContent), 'Private or non-home bookings are absent');
+      check(!document.querySelector('[data-detail-filter="home_service"]') && document.querySelector('#pageContent').textContent.includes('Patient Information') && !document.querySelector('#pageContent .summary-split').textContent.includes('Medical Form'), 'Patient Info contains only patient information without appointment, queue, or medical-form summary');
+      check(data.appointments.length === 3 && !/Home-service Appointments|Queue Visits|Fictional home service|Clinic-only booking|Other private booking/.test(document.querySelector('#pageContent').textContent), 'Existing appointment data stays stored but is not exposed in Patient Records');
       document.querySelector('[data-back-list]').click();
       const savedPatients = data.patients;
       data.patients = Array.from({length:36},(_,i)=>({...patient,id:'PAT-SCROLL-'+i,email:'synthetic.'+i+'@example.test',name:'Synthetic patient '+i}));
@@ -152,7 +188,7 @@ app.whenReady().then(async () => {
       check(getComputedStyle(document.querySelector('.patient-records-table th')).position === 'sticky','Directory headings remain visible');
       check(document.querySelector('.patient-record-view').getBoundingClientRect().height === 32,'View button has the System Logs size');
       data.patients = savedPatients;
-      data.patients = []; data.medicalRecords = []; state.page = "inventory"; render(); clickRecords();
+      data.patients = []; data.medicalRecords = []; state.page = "inventory"; render(); clickPatientRecords();
       check(document.querySelector("#pageContent").textContent.includes("No matching patient records."), "Empty directory must open");
       data.patients = [{ ...patient, last: "2026-10-13" }]; render();
       check(document.querySelector('.patient-records-table').textContent.includes('synthetic@example.test'), "Patient email remains visible instead of a visit date");
@@ -192,7 +228,7 @@ app.whenReady().then(async () => {
       check(await loadFirebaseData({ renderAfter: true }), "Automatic refresh data path must apply");
       check(!state.remoteLoading && data.medicalRecords[0].revision === 2, "Background refresh receives latest revision");
       check(document.querySelector('[data-smpe-open="canonical_smpe"]'), "Form stays clickable after refresh");
-      document.querySelector('[data-medical-records-view="patients"]').click();
+      document.querySelector('[data-nav="patient-records"]').click();
       document.querySelector('[data-patient-view="PAT-TEST-001"]').click();
       root.users = { synthetic_admin: root.users.synthetic_admin }; root.patientProfiles = {}; root.medicalRecords = {};
       check(await loadFirebaseData({ renderAfter: true }), "Patient removal refresh must apply safely");
@@ -205,7 +241,7 @@ app.whenReady().then(async () => {
         medicalRecordId: "SMPE-REFRESH-TEST", status: "Pending Review", revision: 2, submittedAt: "2026-10-13T04:00:00Z", recordedAt: "2026-10-13T04:00:00Z",
         personalBackground: { firstName: "Updated", lastName: "Patient" }, medicalHistory: {}, medicalHistoryDetails: {}, physicalAssessment: {} };
       check(await loadFirebaseData({ renderAfter: true }), "A recovered patient/form becomes available again");
-      state.medicalRecordsView = "approval"; render();
+      state.page = "records"; state.medicalRecordsView = "approval"; render();
       persistFirebaseSession(state.firebase); persistAppSession("admin"); startDesktopIdleTimer({ verified: true }); persistViewState(); saveLocalData();
       state.firebase = null; clearTimeout(realtimeRefreshTimer); realtimeRefreshTimer = null;
       check(fetched.includes("medicalRecords"), "Refresh actually reads medical records");
@@ -226,7 +262,7 @@ app.whenReady().then(async () => {
       const check = (condition, message) => { if (!condition) throw new Error(message); };
       document.querySelector("#introSplash")?.remove();
       check(state.screen === "app" && state.page === "records", "Reload must restore the Medical Records workspace");
-      check(document.querySelector(".page-heading h1")?.textContent === "SMPE Approval", "Reload restores the selected section heading");
+      check(document.querySelector(".page-heading h1")?.textContent === "Patient Approval", "Reload restores the selected section heading");
       check(data.medicalRecords[0]?.recordKey === "canonical_smpe", "Reload keeps cached canonical record keys");
       check(state.medicalRecordsView === "approval" && document.querySelector('[data-medical-records-view="approval"]').classList.contains("active"), "F5 restores the selected SMPE section");
       const parent = document.querySelector('[data-nav="records"]');
@@ -237,13 +273,16 @@ app.whenReady().then(async () => {
       check(document.querySelectorAll(".smpe-accessible-history li").length === 25 && document.querySelector('.smpe-paper'), "Cached integrated SMPE view opens after reload");
       check(document.querySelector("#pageContent").textContent.includes("Updated"), "Reload uses the latest cached answers");
       document.querySelector("[data-smpe-back]").click();
-      document.querySelector('[data-medical-records-view="history"]').click();
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const cachedHistoryToggle = document.querySelector('#medicalRecordsMenu [data-medical-records-view="history"]');
+      check(cachedHistoryToggle, 'Cached Patient History remains available in the sidebar');
+      cachedHistoryToggle.click();
       state.firebase = null; stopRealtimeSync();
       return { page: state.page, cachedRecord: data.medicalRecords[0].recordKey };
     }).toString() + ")()");
     assert.deepEqual(reloaded, { page: "records", cachedRecord: "canonical_smpe" });
     await new Promise(resolve => { win.webContents.once("did-finish-load", resolve); win.webContents.reload(); });
-    assert.equal(await win.webContents.executeJavaScript("state.screen === 'app' && state.page === 'records' && state.medicalRecordsView === 'history' && Boolean(document.querySelector('[data-medical-records-view=\"history\"].active'))"), true, "A second F5 restores SMPE History too");
+    assert.equal(await win.webContents.executeJavaScript("state.screen === 'app' && state.page === 'records' && state.medicalRecordsView === 'history' && Boolean(document.querySelector('#medicalRecordsMenu [data-medical-records-view=\"history\"].active'))"), true, "A second F5 restores Patient History");
     await win.webContents.executeJavaScript("document.querySelector('#introSplash')?.remove(); state.firebase=null; stopRealtimeSync();");
     const output = path.join(__dirname, "../out/records-navigation-qa");
     fs.mkdirSync(output, { recursive: true });
@@ -270,15 +309,15 @@ app.whenReady().then(async () => {
         await win.webContents.executeJavaScript('new Promise(resolve=>setTimeout(resolve,80))');
         fs.writeFileSync(path.join(output, 'patient-'+subview+'-'+width+'-'+theme+'.png'),(await win.webContents.capturePage()).toPNG());
       }
-      for (const view of ['patients', 'approval', 'history']) {
-        const toolbarFits = await win.webContents.executeJavaScript('(() => { state.subview="list";state.medicalRecordsView='+JSON.stringify(view)+';renderAtWorkspaceTop();const toolbar=document.querySelector("#pageContent .toolbar"),search=toolbar.querySelector(".search-box"),action=toolbar.querySelector("[data-patient-add], [data-smpe-date-filter]");const frame=toolbar.getBoundingClientRect(),input=search.getBoundingClientRect(),style=getComputedStyle(toolbar),rightPadding=parseFloat(style.paddingRight);const edge=action?Math.max(input.right,action.getBoundingClientRect().right):input.right;return input.width>0 && frame.width<=document.querySelector("#pageContent").clientWidth && frame.right-edge<=rightPadding+2 && input.left>=frame.left && input.right<=frame.right;})()');
+      for (const view of ['approval', 'history', 'mape', 'mape_history']) {
+        const toolbarFits = await win.webContents.executeJavaScript('(() => { state.page="records";state.subview="list";state.medicalRecordsView='+JSON.stringify(view)+';renderAtWorkspaceTop();const toolbar=document.querySelector("#pageContent .toolbar"),search=toolbar.querySelector(".search-box"),action=toolbar.querySelector("[data-patient-add], [data-smpe-date-filter]");const frame=toolbar.getBoundingClientRect(),input=search.getBoundingClientRect(),style=getComputedStyle(toolbar),rightPadding=parseFloat(style.paddingRight);const edge=action?Math.max(input.right,action.getBoundingClientRect().right):input.right;return input.width>0 && frame.width<=document.querySelector("#pageContent").clientWidth && frame.right-edge<=rightPadding+2 && input.left>=frame.left && input.right<=frame.right;})()');
         assert.equal(toolbarFits,true,view+' search toolbar fits its controls without excess right space at '+width+' '+theme);
-        const selectedSectionOnly = await win.webContents.executeJavaScript('(() => { syncWorkspaceSidebar(); const parent=document.querySelector("[data-nav=records]"),style=getComputedStyle(parent),children=document.querySelectorAll(".records-subnav .active"); return !parent.classList.contains("active") && style.backgroundColor==="rgba(0, 0, 0, 0)" && style.boxShadow==="none" && children.length===1 && children[0].dataset.medicalRecordsView===state.medicalRecordsView && getComputedStyle(children[0]).backgroundColor!==style.backgroundColor; })()');
+        const selectedSectionOnly = await win.webContents.executeJavaScript('(() => { syncWorkspaceSidebar(); const parent=document.querySelector("[data-nav=records]"),style=getComputedStyle(parent),children=document.querySelectorAll(".records-subnav .active"),selected=state.medicalRecordsView==="history"?"approval":state.medicalRecordsView==="mape_history"?"mape":state.medicalRecordsView; return !parent.classList.contains("active") && style.backgroundColor==="rgba(0, 0, 0, 0)" && style.boxShadow==="none" && children.length===1 && children[0].dataset.medicalRecordsView===selected && getComputedStyle(children[0]).backgroundColor!==style.backgroundColor; })()');
         assert.equal(selectedSectionOnly,true,'Only '+view+' is highlighted, with a neutral parent, at '+width+' '+theme);
       }
       for (const mode of ['add', 'edit']) {
         const layout = await win.webContents.executeJavaScript('(' + (async function (mode) {
-          Object.assign(state, { medicalRecordsView: 'patients', subview: mode, selectedId: mode === 'edit' ? 'PAT-QA-0' : null, formDirty: false });
+          Object.assign(state, { page: 'patient-records', medicalRecordsView: 'patients', subview: mode, selectedId: mode === 'edit' ? 'PAT-QA-0' : null, formDirty: false });
           renderAtWorkspaceTop();
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const form = document.querySelector('#patientForm'), name = form.elements.name;
@@ -319,7 +358,7 @@ app.whenReady().then(async () => {
         for (const [check, okay] of Object.entries(layout)) assert.equal(okay, true, 'Patient ' + mode + ' ' + check + ' at ' + width + ' ' + theme);
         fs.writeFileSync(path.join(output, 'patient-form-' + mode + '-' + width + '-' + theme + '.png'), (await win.webContents.capturePage()).toPNG());
       }
-      for (const [menu, section, page] of [['records', '[data-medical-records-view="history"]', 'records'], ['appointments', '[data-appointment-section="history"]', 'appointments'], ['queue', '[data-queue-view="history"]', 'queue'], ['access', '[data-access-view="accounts"]', 'accounts']]) {
+      for (const [menu, section, page] of [['records', '[data-medical-records-view="approval"]', 'records'], ['access', '[data-access-view="accounts"]', 'accounts']]) {
         const selectedChildOnly = await win.webContents.executeJavaScript('(' + (function ({ menu, section, page }) {
           Object.assign(state, { page: 'inventory', subview: 'list', formDirty: false, recordsMenuOpen: false, appointmentsMenuOpen: false, queueMenuOpen: false, accessMenuOpen: false });
           renderAtWorkspaceTop();
@@ -343,14 +382,32 @@ app.whenReady().then(async () => {
         assert.equal(selectedChildOnly, true, menu + ' opens options first and highlights only the selected child at ' + width + ' ' + theme);
         if (width === 1280 && theme === 'light') fs.writeFileSync(path.join(output, 'menu-' + menu + '.png'), (await win.webContents.capturePage()).toPNG());
       }
-      await win.webContents.executeJavaScript('Object.assign(state,{page:"records",medicalRecordsView:"patients",subview:"list",filter:"info",selectedId:"PAT-QA-0",formDirty:false,recordsMenuOpen:true,appointmentsMenuOpen:false,queueMenuOpen:false,accessMenuOpen:false});');
+      await win.webContents.executeJavaScript('Object.assign(state,{page:"patient-records",medicalRecordsView:"patients",subview:"list",filter:"info",selectedId:"PAT-QA-0",formDirty:false,recordsMenuOpen:false,appointmentsMenuOpen:false,queueMenuOpen:false,accessMenuOpen:false});');
     }
+    await win.webContents.executeJavaScript('(' + (function () {
+      const checkClosed = () => {
+        const menu = document.querySelector('.nav-list [data-nav="access"]');
+        if (state.page !== 'access' || !document.querySelector('#profileForm') || state.accessMenuOpen || menu.getAttribute('aria-expanded') !== 'false' || getComputedStyle(document.querySelector('.access-subnav')).display !== 'none' || document.querySelector('.access-subnav .active')) throw Error('My Profile must keep User Accounts closed and unselected');
+      };
+      Object.assign(state, { role: 'admin', page: 'accounts', filter: 'all', subview: 'list', formDirty: false, accessMenuOpen: true, profileOpen: false });
+      renderAtWorkspaceTop();
+      document.querySelector('[data-profile-toggle]').click();
+      document.querySelector('[data-profile]').click();
+      checkClosed();
+      renderShell(); checkClosed();
+      state.accessMenuOpen = true; syncWorkspaceSidebar();
+      openAccountAccess('profile'); checkClosed();
+      persistViewState();
+    }).toString() + ')()');
+    await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload(); });
+    assert.equal(await win.webContents.executeJavaScript("state.screen === 'app' && state.page === 'access' && !state.accessMenuOpen && Boolean(document.querySelector('#profileForm')) && document.querySelector('.nav-list [data-nav=\"access\"]').getAttribute('aria-expanded') === 'false' && !document.querySelector('.access-subnav.open')"), true, 'Reloading My Profile keeps User Accounts closed');
     await win.webContents.executeJavaScript('state.firebase=null;stopRealtimeSync();clearTimeout(formDraftSaveTimer);formDraftSaveTimer=null;state.formDirty=false;clearVisibleFormDrafts();');
     safeWrite(1, [
-      'PASS: Medical Records, Appointments, Queue Monitoring and Account Access toggle options without navigating; only selected children are highlighted, including sync, reload, both roles, and light/dark layouts.',
+      'PASS: Medical Records, Medicines & Supplies and Account Access toggle options without navigating; only selected children are highlighted, including sync, reload, both roles, and light/dark layouts.',
       'PASS: Patient Add/Update fields match Update Profile, labels stay inside their boxes, saved values remain accurate, and Cancel/validation work in light/dark responsive layouts.',
       'PASS: Patient directory scroll, sticky headers, single 32px View actions, own home-service history, and six light/dark responsive layouts.',
       'PASS: Real Medical Records navigation, automatic refresh reads/latest revisions, missing-patient recovery, and full window reload with cached clickable SMPE forms. No live data/network used.',
+      'PASS: My Profile keeps User Accounts closed after the topbar click, direct navigation, rerender and window reload.',
     ].join('\n') + '\n');
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }).then(() => app.quit()).catch(error => { console.error(error); app.exit(1); });

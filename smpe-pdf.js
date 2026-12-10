@@ -5,10 +5,11 @@ const { pathToFileURL } = require("node:url");
 const smpe = require("./src/js/smpe");
 
 function validatePayload(input) {
-  if (!input || typeof input !== "object" || JSON.stringify(input).length > 256000 || !smpe.isSmpe(input.record)) {
+  if (!input || typeof input !== "object" || JSON.stringify(input).length > 440000 || !smpe.isSmpe(input.record)) {
     throw new Error("Open a patient medical examination form before downloading.");
   }
   const record = input.record;
+  require("./backend/src/examination-photo").examinationPhoto(record.patientPhoto);
   for (const section of ["personalBackground", "medicalHistory", "medicalHistoryDetails", "physicalAssessment"]) {
     const values = record[section] || {};
     if (typeof values !== "object" || Array.isArray(values)) throw new Error("Invalid form section.");
@@ -31,25 +32,11 @@ function filename(input) {
 }
 async function createSmpePdf(BrowserWindow, payload) {
   const input = validatePayload(payload);
-  // Bundle the original mobile form; never fetch images or send patient data
-  // to a remote PDF service. A missing template must fail, not print blank.
-  const template = await fs.readFile(path.join(__dirname, 'src/assets', smpe.formMeta(input.record).image));
-  if (!template.length || template[0] !== 0xff || template[1] !== 0xd8) throw new Error('The medical form image is unavailable.');
-  const templateDataUrl = 'data:image/jpeg;base64,' + template.toString('base64');
-  const pdfWindow = new BrowserWindow({ show: false, webPreferences: {
-    sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false,
-    backgroundThrottling: false, partition: "smpe-pdf-export",
-  } });
-  pdfWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  pdfWindow.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith("data:") }));
-  pdfWindow.webContents.on("will-navigate", event => event.preventDefault());
-  try {
-    await pdfWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(smpe.buildPdfHtml({ ...input, templateDataUrl })));
-    return await pdfWindow.webContents.printToPDF({
-      pageSize: "A4", preferCSSPageSize: true, printBackground: true, displayHeaderFooter: false,
-      generateTaggedPDF: true,
-    });
-  } finally { if (!pdfWindow.isDestroyed()) pdfWindow.destroy(); }
+  // Local, interactive source PDF. No renderer window or remote conversion.
+  const template = await fs.readFile(path.join(__dirname, 'src/assets', smpe.formMeta(input.record).pdf));
+  if (template.subarray(0,5).toString() !== '%PDF-') throw new Error('The medical form PDF is unavailable.');
+  const base64 = await require('./src/js/examination-pdf').fillExaminationPdf(template, input.record, smpe.historyFields);
+  return Buffer.from(base64, 'base64');
 }
 function registerSmpePdf({ ipcMain, BrowserWindow, dialog }, mainWindow) {
   let busy = false;

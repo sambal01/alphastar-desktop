@@ -10,15 +10,24 @@ test('Human Chat uses its active view as the top workspace title without changin
   assert.equal(context.workspacePageMeta('profile')[0],'Profile');context.window.AlphaHumanChat={};assert.equal(context.workspacePageMeta()[0],'Current chats');
 });
 
-test('Human Chat workspace navigation never renders a red dot for staff or admin',()=>{
+test('Chat Support workspace navigation keeps its route and never renders a red dot for staff or admin',()=>{
   const source=fs.readFileSync(path.join(__dirname,'../src/app.js'),'utf8'),start=source.indexOf('function sidebarNavItem('),end=source.indexOf('\nfunction ',start+1);
   assert.ok(start>=0&&end>start);
   const context=vm.createContext({state:{page:'dashboard',role:'staff'},window:{AlphaHumanChat:{unreadDot(){throw Error('Workspace must not request an unread badge');}}}});
   vm.runInContext(source.slice(start,end),context);
   for(const role of ['staff','admin'])for(const page of ['dashboard','human-chat']){
     context.state.role=role;context.state.page=page;
-    const html=context.sidebarNavItem(['human-chat','fa-comments','Human Chat']);
-    assert.match(html,/data-nav="human-chat"/);assert.match(html,/Human Chat/);assert.doesNotMatch(html,/human-chat-nav-dot|data-human-nav-unread/);
+    const html=context.sidebarNavItem(['human-chat','fa-comments','Chat Support']);
+    assert.match(html,/data-nav="human-chat"/);assert.match(html,/Chat Support/);assert.doesNotMatch(html,/Human Chat|human-chat-nav-dot|data-human-nav-unread/);
+  }
+});
+
+test('chat notifications use Chat Support without changing their routing or action',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../src/app.js'),'utf8'),start=source.indexOf('function notificationTypeMeta('),end=source.indexOf('\nfunction ',start+1),context=vm.createContext({});
+  vm.runInContext(source.slice(start,end),context);
+  for(const notice of [{type:'human_chat'},{referenceType:'humanChats'}]){
+    const result=context.notificationTypeMeta(notice);
+    assert.equal(result.label,'Chat Support');assert.equal(result.className,'human-chat');assert.equal(result.action,'Open this Chat');
   }
 });
 test('Human Chat summaries have the query index while summaries and messages remain server-only',()=>{

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/app.js"), "utf8");
+const reportsSource = fs.readFileSync(path.join(__dirname, "../src/js/clinic-reports-page.js"), "utf8");
 const workspaceFont = fs.readFileSync(path.join(__dirname, "../src/assets/fonts/Poppins-Medium.ttf")).toString("base64");
 const css = fs.readFileSync(path.join(__dirname, "../src/styles.css"), "utf8").replace("./assets/fonts/Poppins-Medium.ttf", `data:font/ttf;base64,${workspaceFont}`);
 const logo = `data:image/png;base64,${fs.readFileSync(path.join(__dirname, "../src/assets/alphastar picture.png")).toString("base64")}`;
@@ -22,7 +23,7 @@ function clickBlock(startText, endText) {
   assert.ok(start >= 0 && end > start, `Click handler ${startText} exists`);
   return source.slice(start, end);
 }
-const functions = ["defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "sidebarNavItem", "scheduleViewOptions", "queueViewOptions", "appointmentViewOptions", "renderShell", "syncWorkspaceHeading", "syncWorkspaceSidebar", "renderWorkspacePageInPlace", "renderPage", "renderAccess", "renderAccounts", "renderStaffForm", "renderPatients", "profileView", "desktopResetIcon", "clinicAccountTypeLabel", "clinicJobTitleForAccountType", "statusBadge", "queueMetric", "confirmAction", "handleConfirm", "clinicAccountPasswordError", "updateClinicAccountPasswordRules", "clinicAccountCreationSectionError", "syncClinicAccountCreationControls", "resetClinicAccountCreationConfirmation", "confirmClinicAccountCreationSection"];
+const functions = ["defaultFilterForPage", "isAccountAccessPage", "canAccessDesktopPage", "currentAccountAccessView", "accessViewOptions", "openAccountAccess", "sidebarNavItem", "scheduleViewOptions", "queueViewOptions", "appointmentViewOptions", "renderShell", "syncWorkspaceHeading", "syncWorkspaceSidebar", "updateRenderedWorkspacePage", "renderWorkspacePageInPlace", "renderPage", "renderAccess", "renderAccounts", "renderStaffForm", "renderPatients", "profileView", "profilePhotoSource", "desktopResetIcon", "clinicAccountTypeLabel", "clinicJobTitleForAccountType", "statusBadge", "queueMetric", "confirmAction", "handleConfirm", "clinicAccountPasswordError", "updateClinicAccountPasswordRules", "clinicAccountCreationSectionError", "syncClinicAccountCreationControls", "resetClinicAccountCreationConfirmation", "confirmClinicAccountCreationSection"];
 
 functions.push("notificationBadgeMarkup", "notificationButtonMarkup", "profileInitials");
 functions.push("desktopResetPasswordRules");
@@ -31,9 +32,10 @@ functions.push("openClinicAccountCreation");
 functions.push("medicalRecordsViewOptions", "workspacePageMeta", "openMedicalRecordsView");
 functions.push("submitClinicAccountEditSection", "cleanStaffFormData", "validEmail", "didEmailChange");
 functions.push("clinicAccountEditSecurityNames", "resetClinicAccountEditConfirmation", "confirmClinicAccountEditSection", "syncClinicAccountEditSaveState");
-functions.push("renderInventory", "renderInventoryForm", "inventoryActions", "inventoryCalculatorButton", "inventoryDetailDialog", "infoBlock", "infoRow");
+functions.push("renderInventory", "renderInventoryForm", "inventoryActions", "inventoryStockExportRows", "inventoryDetailDialog", "infoBlock", "infoRow");
 functions.push("filteredPatientAccounts");
 functions.push("desktopWorkspaceRole");
+functions.push("desktopAdministratorNumbers", "desktopAccountRows", "desktopAccountPhoto", "canDeleteDesktopAccount");
 
 app.whenReady().then(async () => {
   const testWindow = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, partition: "account-access-regression" } });
@@ -48,6 +50,7 @@ app.whenReady().then(async () => {
       const state = { screen: 'app', role: 'admin', page: 'dashboard', filter: 'all', search: '', accountTypeFilter: 'all', subview: 'list', selectedId: null, formDirty: false, firebase: { uid: 'synthetic-admin' } };
       Object.assign(data, { inventory: [], appointments: [], queue: [], schedules: [] });
       const todayISO = '2026-10-12', queueCount = () => 0, stockStatus = () => 'in_stock';
+      const AlphaClinical = { month: () => todayISO.slice(0, 7) };
       let lastRenderedPage = state.page, clearedDrafts = 0;
       const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
       const initials = value => value.split(' ').map(part => part[0]).join('');
@@ -84,6 +87,7 @@ app.whenReady().then(async () => {
       const showModal = ({ title, body, footer }) => { modalRoot.innerHTML = '<div class="modal-backdrop"><article class="modal"><header class="modal-header"><h2>' + title + '</h2></header><div class="modal-body">' + body + '</div><footer class="modal-footer">' + footer + '</footer></article></div>'; };
       ${source.match(/const navByRole = \{[\s\S]*?\n\};/)[0]}
       ${source.match(/const pageMeta = \{[\s\S]*?\n\};/)[0]}
+      ${reportsSource}
       ${functions.map(functionSource).join("\n")}
       document.addEventListener('input', e => {
         if (e.target.closest('form')) state.formDirty = true;
@@ -131,7 +135,7 @@ app.whenReady().then(async () => {
       await click('[data-nav="access"]');
       check(!document.querySelector('[data-access-view="attendance"], [data-access-view="dtr"], .nav-list [data-nav="accounts"], .nav-list [data-nav="patients"]'), 'Removed entries remain absent');
       await click('[data-access-view="accounts"]');
-      check(document.querySelector('.accounts-table') && document.querySelector('.page-heading h1').textContent === 'Account Management', 'Accounts route and heading work');
+      check(document.querySelector('.accounts-table') && document.querySelector('.page-heading h1').textContent === 'Desktop Accounts', 'Accounts route and heading work');
       await click('[data-staff-create]');
       check(document.querySelector('#staffForm') && state.selectedId === null && document.activeElement.id === 'clinicAccountName', 'Admin Add Account opens a fresh form and focuses Full Name');
       check(document.querySelector('#clinicAccountType').value === 'Staff' && document.querySelector('#clinicAccountEmail').required, 'Create form defaults to Staff with required email');
@@ -164,13 +168,13 @@ app.whenReady().then(async () => {
       check(document.querySelector('#clinicAccountName').value === 'Unsaved Name' && state.formDirty, 'Cancel retains edits');
       await click('[data-access-view="patients"]'); await click('[data-confirm="accessViewDiscard"]');
       check(state.page === 'patients' && clearedDrafts === 1 && !modalRoot.innerHTML, 'Confirm opens requested destination');
-      check(document.querySelector('[data-patient-access="synthetic-patient"]') && document.querySelector('[data-access-view="patients"].active'), 'Patient directory remains usable');
+      check(document.querySelector('[data-patient-account="synthetic-patient"]') && document.querySelector('[data-access-view="patients"].active'), 'Mobile account directory remains usable');
       admin.name = 'Fredilito Reyes Sambal'; admin.photo = 'data:image/png;base64,stored-photo';
       check(!document.querySelector('[data-access-view="profile"]'), 'Update Profile is hidden from Account Access');
       openAccountAccess('profile');
       check(!document.querySelector('.access-subnav-btn.active'), 'My Profile does not highlight a different account section');
       check(document.querySelector('#profileForm') && !document.querySelector('[data-attendance], [data-dtr-apply]'), 'Update Profile replaces attendance screens');
-      check(!document.querySelector('[data-change-photo], [data-remove-photo], #profilePhotoInput, .profile-photo-image, .topbar-profile img'), 'Photo controls and photos are not displayed');
+      check(document.querySelector('[data-change-photo]') && document.querySelector('#profilePhotoInput') && !document.querySelector('.profile-inline-identity img'), 'Photo upload controls are available with a safe initials fallback for invalid legacy photos');
       check(document.querySelector('[data-profile-section="details"] > .profile-inline-identity .avatar').textContent === 'FS', 'Profile identity is inside Personal Information');
       const profileAvatar = document.querySelector('.profile-inline-identity .avatar'), avatarStyle = getComputedStyle(profileAvatar);
       check(avatarStyle.boxShadow === 'none' && avatarStyle.filter === 'none' && avatarStyle.borderTopWidth === '0px', 'Initials circle has no shadow, ring or filter');
@@ -461,7 +465,7 @@ app.whenReady().then(async () => {
         return {
           scrollsVertically: directory.scrollHeight > directory.clientHeight && directory.scrollTop > 0,
           scrollsHorizontally: directory.scrollWidth > directory.clientWidth && directory.scrollLeft > 0,
-          allPatientsPresent: directory.querySelectorAll('[data-patient-access]').length === 40,
+          allPatientsPresent: directory.querySelectorAll('[data-patient-account]').length === 40,
           lastPatientReachable: last.bottom <= frame.top + directory.clientTop + directory.clientHeight + 1 && last.bottom > frame.top,
           stickyHeader: Math.abs(heading.getBoundingClientRect().top - initialHeaderTop) <= 1 && getComputedStyle(heading).position === 'sticky',
           keyboardAccessible: document.activeElement === directory && directory.tabIndex === 0 && directory.getAttribute('role') === 'region',
@@ -587,15 +591,15 @@ app.whenReady().then(async () => {
         return { emptyTextInside, zeroAndSelectedLabelsRaised, dateLabelClear, smoothFocus, textFieldsFloat, numericLimitsIntact, allFilledRaised, requiredInputsIntact, fits, labelsFit, saveContract, editingValuesRetained, editSaveContract };
       };
       window.openLastPatientFromDirectory = async () => {
-        const action = document.querySelector('[data-patient-access="patient-40"]');
-        return Boolean(action && action.textContent.trim() === 'Disable' && action.dataset.patientAccessMode === 'disable');
+        const row = document.querySelector('[data-patient-account="patient-40"]');
+        return Boolean(row && row.children.length === 6 && !document.querySelector('[data-patient-access]'));
       };
       return { clicksPassed: true, clearedDrafts, childLabels: [...document.querySelectorAll('.access-subnav-btn')].map(button => button.textContent.trim()), layoutFits: window.checkAccountAccessLayout() };
     })().catch(error => ({ qaError: error.stack || error.message }))`);
     assert.equal(result.qaError, undefined, result.qaError);
     assert.equal(result.clicksPassed, true);
     assert.equal(result.layoutFits, true, "Account Access labels fit at 1280px");
-    assert.deepEqual(result.childLabels, ["Account Management", "Patient Accounts"]);
+    assert.deepEqual(result.childLabels, ["Desktop Accounts", "Mobile Accounts"]);
     assert.equal(await testWindow.webContents.executeJavaScript('window.checkAccountSectionSaves()'), true, 'Staged password/PIN checks, Save-only updates, validation, duplicate prevention, failure recovery and account-switch isolation');
     const output = path.join(__dirname, "../out/account-access-qa");
     fs.mkdirSync(output, { recursive: true });

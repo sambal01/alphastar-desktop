@@ -26,25 +26,26 @@ function fixture() {
     querySelectorAll: () => [submit, input], querySelector: () => submit };
   return { context, calls, form, legacy, account, other, submit };
 }
-test('local patient requires an explicit account selection and same-patient confirmation, never a name/email guess', async () => {
+test('desktop-only patient saves cannot select or implicitly link any mobile account', async () => {
   for (const change of [{ userId: '' }, { userId: 'unknown' }, { confirmPatientLink: '' }]) {
     const f = fixture(), before = structuredClone(f.context.data); Object.assign(f.form.values, change);
     await f.context.savePatientRecordForm(f.form);
-    assert.equal(f.calls.requests.length, 0); assert.equal(f.calls.saves, 0); assert.equal(f.calls.commits, 0); assert.deepEqual(f.context.data, before);
+    assert.equal(f.calls.requests.length, 1); assert.equal(f.calls.requests[0].uid, undefined); assert.match(f.calls.requests[0].id, /^clinic_/);
+    assert.deepEqual(f.account, before.patients[1]); assert.deepEqual(f.other, before.patients[2]);
   }
 });
-test('successful explicit linking preserves the original in the local archive, updates only the chosen account, and avoids duplicates', async () => {
+test('saving a legacy local patient preserves its backup and creates a clinic-only record without linking accounts', async () => {
   const f = fixture(), original = structuredClone(f.legacy), other = structuredClone(f.other);
   await f.context.savePatientRecordForm(f.form);
-  assert.equal(f.calls.requests.length, 1); assert.equal(f.calls.requests[0].uid, 'patient_one');
-  assert.equal(f.context.data.patients.length, 2); assert.equal(f.account.name, 'Updated Patient'); assert.deepEqual(f.other, other);
-  assert.deepEqual(f.context.data.patientLinkArchive[0].original, original); assert.equal(f.context.data.patientLinkArchive[0].linkedUserId, 'patient_one');
-  assert.equal(f.calls.commits, 1); assert.equal(f.context.state.subview, 'list'); assert.equal(f.context.state.selectedId, 'PAT-ONE');
+  assert.equal(f.calls.requests.length, 1); assert.equal(f.calls.requests[0].uid, undefined);
+  assert.equal(f.context.data.patients.length, 3); assert.equal(f.account.name, 'Same name'); assert.deepEqual(f.other, other);
+  assert.deepEqual(f.context.data.patientLinkArchive[0].original, original); assert.equal(f.context.data.patientLinkArchive[0].clinicRecordId, f.calls.requests[0].id);
+  assert.equal(f.calls.commits, 1); assert.equal(f.context.state.subview, 'list'); assert.equal(f.context.state.selectedId, 'PAT-C-QA');
   assert.equal(f.context.state.patientRecordSaving, false); assert.equal(f.submit.disabled, false);
 });
 test('failed/offline saves retain the form, local record, typed fields and retry ability without success messages', async () => {
   const f = fixture(), original = structuredClone(f.context.data);
-  f.context.AlphaFirebase.updatePatientProfile = async () => { throw new Error('Temporary save failure'); };
+  f.context.AlphaFirebase.saveClinicPatientRecord = async () => { throw new Error('Temporary save failure'); };
   await f.context.savePatientRecordForm(f.form);
   assert.deepEqual(f.context.data, original); assert.equal(f.calls.commits, 0); assert.equal(f.calls.saves, 0); assert.equal(f.calls.renders, 0);
   assert.equal(f.form.values.contact, '09999999999'); assert.equal(f.submit.disabled, false); assert.equal(f.context.state.patientRecordSaving, false);
@@ -52,6 +53,7 @@ test('failed/offline saves retain the form, local record, typed fields and retry
 });
 test('duplicate submissions run once and a late response after account switch cannot alter the new account', async () => {
   const f = fixture(), original = structuredClone(f.context.data); let finish, attempts = 0;
+  f.context.state.selectedId = 'PAT-ONE';
   f.context.AlphaFirebase.updatePatientProfile = () => { attempts++; return new Promise(resolve => { finish = resolve; }); };
   const pending = f.context.savePatientRecordForm(f.form); await new Promise(resolve => setImmediate(resolve));
   await f.context.savePatientRecordForm(f.form); assert.equal(attempts, 1);

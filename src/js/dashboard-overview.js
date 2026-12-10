@@ -37,7 +37,7 @@
     return value;
   }
   const number = value => value === null ? "—" : new Intl.NumberFormat("en-PH", { maximumFractionDigits: 2 }).format(value);
-  const labels = { waiting: "Waiting", called: "Called", serving: "Serving", completed: "Completed", cancelled: "Cancelled", canceled: "Cancelled", pending: "Pending", scheduled: "Approved", checked_in: "Approved", in_progress: "In progress", in_service: "In progress", in_consultation: "In progress", expired: "Expired", no_show: "No show", approved: "Approved", reviewed: "Reviewed", rejected: "Rejected", in_stock: "In Stock", low_stock: "Low Stock", out_of_stock: "Out of Stock", unknown: "Unknown", expiring: "Expiring Soon" };
+  const labels = { waiting: "Waiting", called: "Called", serving: "Serving", completed: "Completed", cancelled: "Cancelled", canceled: "Cancelled", pending: "Pending Review", scheduled: "Approved", checked_in: "Approved", in_progress: "In progress", in_service: "In progress", in_consultation: "In progress", expired: "Expired", no_show: "No show", approved: "Approved", reviewed: "Reviewed", rejected: "Rejected", in_stock: "In Stock", low_stock: "Low Stock", out_of_stock: "Out of Stock", unknown: "Unknown", expiring: "Expiring Soon" };
   const tones = { waiting: "amber", called: "blue", serving: "teal", completed: "teal", approved: "teal", reviewed: "teal", scheduled: "teal", checked_in: "teal", in_stock: "teal", low_stock: "amber", out_of_stock: "red", cancelled: "gray", canceled: "gray", expired: "red", no_show: "gray", pending: "amber", rejected: "red", unknown: "gray", expiring: "amber" };
   function badge(status) {
     return `<span class="dashboard-overview-badge tone-${tones[status] || "gray"}">${escape(labels[status] || "Other")}</span>`;
@@ -48,7 +48,11 @@
     const warning = status === "unknown" ? "unknown" : stock > 0 && expiry && expiry < today ? "expired" : status === "out_of_stock" || status === "low_stock" ? status : stock > 0 && expiry && expiry <= history.shiftDay(today, 30) ? "expiring" : "";
     return { ...row, stock, reorder, expiry, stockStatus: status, warning };
   }
-  function build({ queue = [], appointments = [], homeAppointments = [], inventory = [], reviews = [], today = history.today() } = {}) {
+  function formStatus(record) {
+    const status = normalize(record.status);
+    return ["approved", "reviewed", "completed"].includes(status) ? "approved" : status === "rejected" ? "rejected" : "pending";
+  }
+  function build({ queue = [], appointments = [], homeAppointments = [], inventory = [], supplies = [], forms = [], reviews = [], today = history.today() } = {}) {
     if (!history.validDay(today) || !history.shiftDay(today, -6)) today = history.today();
     const tickets = unique(queue), allAppointments = unique(appointments), byAppointment = new Map();
     for (const row of allAppointments) for (const id of [row.id, row.recordKey, row.ref, row.appointmentNumber]) if (id) byAppointment.set(String(id), row);
@@ -65,15 +69,24 @@
     const priority = { expired: 0, out_of_stock: 1, low_stock: 2, unknown: 3, expiring: 4 };
     const stockOrder = (a, b) => (priority[a.warning] ?? 5) - (priority[b.warning] ?? 5) || (a.expiry || "9999").localeCompare(b.expiry || "9999") || String(a.name || "").localeCompare(String(b.name || ""));
     const stock = items.slice().sort(stockOrder), alerts = stock.filter(row => row.warning);
+    const supplyStock = unique(supplies).map(row => stockRecord({ ...row, expiry: "" }, today)).sort(stockOrder);
+    const supplyAlerts = supplyStock.filter(row => row.warning);
+    const currentForms = unique(forms);
+    const formGroups = ["smape", "mape"].map(type => {
+      const records = currentForms.filter(record => (record.examinationType === "mape" ? "mape" : "smape") === type);
+      return { type, records, counts: ["pending", "approved", "rejected"].map(status => ({ status, count: records.filter(record => formStatus(record) === status).length })) };
+    });
     const allHomes = unique(homeAppointments);
     const homes = allHomes.filter(row => row.date === today).sort((a, b) => String(a.startTime || a.time || "99:99").localeCompare(String(b.startTime || b.time || "99:99")) || String(a.patientName || "").localeCompare(String(b.patientName || "")));
     const reviewed = reviews.filter(item => !removed(item.record) && ["approved", "reviewed", "completed", "rejected"].includes(normalize(item.record?.status)) && dateKey(item.record?.reviewedAt) === today).slice().sort((a, b) => Date.parse(b.record.reviewedAt) - Date.parse(a.record.reviewedAt));
-    return { today, active, consultations, stock, alerts, homes, reviewed, pending: allHomes.filter(row => normalize(row.status) === "pending").length,
+    return { today, active, consultations, stock, alerts, supplyStock, supplyAlerts, currentForms, formGroups, pendingForms: currentForms.filter(record => formStatus(record) === "pending").length, homes, reviewed, pending: allHomes.filter(row => normalize(row.status) === "pending").length,
       queueCounts: ["waiting", "called", "serving"].map(status => ({ status, count: active.filter(row => queueStatus(row) === status).length })),
       stockCounts: ["in_stock", "low_stock", "out_of_stock", "unknown"].map(status => ({ status, count: stock.filter(row => row.stockStatus === status).length })),
+      supplyCounts: ["in_stock", "low_stock", "out_of_stock", "unknown"].map(status => ({ status, count: supplyStock.filter(row => row.stockStatus === status).length })),
     };
   }
-  const chartColors = { waiting: "#e0a21b", called: "#3b8bd4", serving: "#0f9f8f", in_stock: "#18aa86", low_stock: "#e0a21b", out_of_stock: "#e66b72", unknown: "#8a9c9f" };
+  const chartColors = { waiting: "#e0a21b", called: "#3b8bd4", serving: "#0f9f8f", pending: "#e0a21b", approved: "#18aa86", rejected: "#e66b72", in_stock: "#18aa86", low_stock: "#e0a21b", out_of_stock: "#e66b72", unknown: "#8a9c9f" };
+  const formNames = { smape: "STUDENT MEDICAL & PHYSICAL EXAMINATION", mape: "MEDICAL & PHYSICAL EXAMINATION" };
   function chartPointAttributes(key, label, value, unit, total = null) {
     const percent = total === null ? "" : total > 0 ? String(Math.round(value / total * 1000) / 10) : "0";
     const description = `${label}: ${number(value)} ${unit}${percent ? ` (${percent}%)` : ""}`;
@@ -89,14 +102,15 @@
     return `<div id="dashboard-${key}-chart-tooltip" class="dashboard-chart-tooltip" role="tooltip" hidden></div>`;
   }
   function donut(rows, total, unit, key) {
+    const title = { queue: "Queue distribution", stock: "MEDICINE STOCK", supplies: "SUPPLY STOCK", ...formNames }[key] || unit;
     let angle = 0;
     const segments = rows.filter(row => row.count > 0).map(row => {
       const start = angle;
       angle += row.count / total * Math.PI * 2;
       return `<path class="dashboard-donut-segment" d="${donutPath(start, angle)}" fill="${chartColors[row.status]}" tabindex="0" role="img" data-chart-mid-angle="${(start + angle) / 2}" ${chartPointAttributes(row.status, labels[row.status], row.count, unit.toLowerCase(), total)}></path>`;
     }).join("");
-    const legend = rows.map(row => `<button type="button" class="dashboard-donut-legend-item" data-overview-status="${row.status}" data-count="${row.count}" ${chartPointAttributes(row.status, labels[row.status], row.count, unit.toLowerCase(), total)}><span class="dashboard-donut-dot" style="background:${chartColors[row.status]}" aria-hidden="true"></span><span>${labels[row.status]}</span><strong>${number(row.count)}</strong></button>`).join("");
-    return `<div class="dashboard-donut" data-dashboard-chart="${key}"><div class="dashboard-donut-graphic"><svg viewBox="0 0 200 200" role="group" aria-label="${key === "queue" ? "Queue distribution" : "Medicine stock"} doughnut chart"><circle cx="100" cy="100" r="64" fill="none" class="dashboard-donut-track" stroke-width="24"></circle>${segments}</svg><div class="dashboard-overview-total dashboard-donut-total" aria-hidden="true"><strong>${number(total)}</strong><span>${unit}</span></div></div><div class="dashboard-donut-legend">${legend}</div>${chartTooltip(key)}</div>`;
+    const legend = rows.map(row => `<button type="button" class="dashboard-donut-legend-item" data-overview-status="${row.status}" data-count="${row.count}" ${chartPointAttributes(row.status, labels[row.status], row.count, unit.toLowerCase(), total)}><span class="dashboard-donut-dot" style="background:${chartColors[row.status]}" aria-hidden="true"></span><span>${labels[row.status]}</span><strong>${number(row.count)}</strong><span class="dashboard-donut-percent">${total ? Math.round(row.count / total * 1000) / 10 : 0}%</span></button>`).join("");
+    return `<div class="dashboard-donut" data-dashboard-chart="${key}"><div class="dashboard-donut-graphic"><svg viewBox="18 18 164 164" role="group" aria-label="${escape(title)} doughnut chart"><circle cx="100" cy="100" r="64" fill="none" class="dashboard-donut-track" stroke-width="24"></circle>${segments}</svg><div class="dashboard-overview-total dashboard-donut-total" aria-hidden="true"><strong>${number(total)}</strong><span>${unit}</span></div></div><div class="dashboard-donut-legend">${legend}</div>${chartTooltip(key)}</div>`;
   }
   const chartRoots = new WeakSet();
   function installChartInteractions(root) {
@@ -168,27 +182,45 @@
     return true;
   }
   function renderPerformance(model) {
-    return `<section class="dashboard-performance" data-dashboard-performance><div class="section-head"><h2>Clinic performance</h2><time datetime="${model.today}">${history.dayLabel(model.today)}</time></div><div class="dashboard-performance-grid">
-      <article class="dashboard-overview-card" data-overview-card="queue"><header><h3>Queue Distribution</h3><button type="button" class="dashboard-overview-link" data-queue-view="ongoing">View queue</button></header>${donut(model.queueCounts, model.active.length, "Active tickets", "queue")}</article>
-      <article class="dashboard-overview-card" data-overview-card="stock"><header><h3>Medicine Stock</h3><button type="button" class="dashboard-overview-link" data-nav="inventory">View inventory</button></header>${donut(model.stockCounts.filter(row => row.status !== "unknown" || row.count), model.stock.length, "Medicine items", "stock")}</article>
-    </div></section>`;
-  }
-
-  function renderQueuePerformance(model) {
-    return `<section class="dashboard-performance" data-dashboard-performance><div class="section-head"><h2>Queue analytics</h2><time datetime="${model.today}">${history.dayLabel(model.today)}</time></div><div class="dashboard-performance-grid"><article class="dashboard-overview-card" data-overview-card="queue"><header><h3>Queue Distribution</h3><button type="button" class="dashboard-overview-link" data-queue-view="ongoing">View queue</button></header>${donut(model.queueCounts, model.active.length, "Active tickets", "queue")}</article></div></section>`;
+    const formCards = model.formGroups.map(group => '<article class="dashboard-overview-card" data-overview-card="' + group.type + '"><header><h3>' +
+      escape(formNames[group.type]) + '</h3></header>' + donut(group.counts, group.records.length, "Forms", group.type) + '<footer class="dashboard-performance-footer"><span>' + (group.records.length ? 'Current form status' : 'No forms submitted yet') + '</span><button type="button" class="dashboard-overview-link" data-medical-records-view="' + (group.type === "mape" ? "mape" : "approval") +
+      '">View forms &rarr;</button></footer></article>').join("");
+    const stockCards = [
+      ["stock", "MEDICINE STOCK", "medicine", model.stockCounts, model.stock.length, "Medicine items"],
+      ["supplies", "SUPPLY STOCK", "supplies", model.supplyCounts, model.supplyStock.length, "Supply items"],
+    ].map(([key, title, section, counts, total, unit]) => '<article class="dashboard-overview-card" data-overview-card="' + key + '"><header><h3>' +
+      title + '</h3></header>' + donut(counts.filter(row => row.status !== "unknown" || row.count), total, unit, key) + '<footer class="dashboard-performance-footer"><span>' + (total ? 'Current stock availability' : 'No inventory items yet') + '</span><button type="button" class="dashboard-overview-link" data-inventory-section="' + section + '">View inventory &rarr;</button></footer></article>').join("");
+    return '<section class="dashboard-performance" data-dashboard-performance><div class="section-head"><div><h2>Clinic performance</h2><p class="dashboard-section-description">Current form status and inventory availability across all records.</p></div><time datetime="' +
+      model.today + '">' + history.dayLabel(model.today) + '</time></div><div class="dashboard-performance-grid">' + formCards + stockCards + '</div></section>';
   }
 
   function renderInventory(model) {
-    const rows = model.stock.map(row => `<div class="dashboard-stock-row" data-overview-medicine="${escape(row.recordKey || row.id || "")}"><div><strong>${escape(row.name || "—")}</strong>${row.sampleData === true ? '<span class="dashboard-overview-badge tone-gray">Sample</span>' : ""}${["expired", "expiring"].includes(row.warning) ? badge(row.warning) : ""}<small>${escape(row.generic || "")}</small></div><div><strong>${number(row.stock)} <small>${escape(row.unit || "")}</small></strong><small>Reorder ${number(row.reorder)}</small></div>${badge(row.stockStatus)}</div>`).join("");
-    const alerts = model.alerts.map(row => `<div class="dashboard-alert-row"><div><strong>${escape(row.name || "—")}</strong>${row.sampleData === true ? '<span class="dashboard-overview-badge tone-gray">Sample</span>' : ""}<small>${number(row.stock)} ${escape(row.unit || "")}${row.expiry && ["expired", "expiring"].includes(row.warning) ? " · " + history.dayLabel(row.expiry) : ""}</small></div>${badge(row.warning)}</div>`).join("");
-    return `<section class="dashboard-inventory-overview" data-dashboard-inventory><div class="section-head"><h2>Inventory overview</h2><button type="button" class="btn btn-secondary dashboard-inventory-button" data-nav="inventory">View Inventory</button></div><div class="dashboard-inventory-grid"><article class="dashboard-overview-card"><header><h3>Stock Levels</h3><span class="dashboard-overview-count">${model.stock.length}</span></header><div class="dashboard-overview-list" tabindex="0" role="region" aria-label="Medicine stock levels">${rows || '<div class="dashboard-overview-empty" aria-label="No medicine records">—</div>'}</div></article><article class="dashboard-overview-card"><header><h3>Stock Alerts</h3><span class="dashboard-overview-count">${model.alerts.length}</span></header><div class="dashboard-overview-list" tabindex="0" role="region" aria-label="Stock alerts">${alerts || '<div class="dashboard-overview-empty" aria-label="No stock alerts">—</div>'}</div></article></div></section>`;
+    const cards = [["Medicine Inventory", "medicine", model.stock], ["Supply Inventory", "supplies", model.supplyStock]].map(([title, section, stock]) => {
+      const rows = stock.map(row => '<div class="dashboard-stock-row" data-overview-' + (section === "medicine" ? "medicine" : "supply") + '="' + escape(row.recordKey || row.id || "") +
+        '"><div><strong>' + escape(row.name || "—") + '</strong>' + (["expired", "expiring"].includes(row.warning) ? badge(row.warning) : "") +
+        (section === "medicine" && row.generic ? '<small>' + escape(row.generic) + '</small>' : "") +
+        '</div><div><strong>' + number(row.stock) + ' <small>' + escape(row.unit || "") + '</small></strong><small>Reorder ' + number(row.reorder) +
+        '</small></div>' + badge(row.stockStatus) + '</div>').join("");
+      return '<article class="dashboard-overview-card"><header><h3>' + title + '</h3><button type="button" class="dashboard-overview-link" data-inventory-section="' +
+        section + '">View inventory</button></header><div class="dashboard-overview-list" tabindex="0" role="region" aria-label="' + title + ' stock levels">' +
+        (rows || '<div class="dashboard-overview-empty" aria-label="No ' + (section === "medicine" ? "medicine" : "supply") + ' records">No items</div>') + '</div></article>';
+    }).join("");
+    return '<section class="dashboard-inventory-overview" data-dashboard-inventory><div class="section-head"><h2>Inventory overview</h2><span class="dashboard-overview-count">' +
+      number(model.alerts.length + model.supplyAlerts.length) + ' alerts</span></div><div class="dashboard-inventory-grid">' + cards + '</div></section>';
   }
-  function renderToday(model, { queueOnly = false } = {}) {
-    const queue = model.active.slice(0, 5).map(row => `<div class="dashboard-today-row"><div><span class="dashboard-overview-reference">${escape(row.queueNo || "—")}</span><strong>${escape(row.patientName || "—")}</strong><small>${escape(row.serviceName || "")}</small></div>${badge(queueStatus(row))}</div>`).join("");
-    const appointments = model.homes.slice(0, 5).map(row => `<div class="dashboard-today-row"><div><span class="dashboard-overview-reference">${escape(row.slot || "—")}</span><strong>${escape(row.patientName || "—")}</strong><small>${escape(row.serviceName || "")}</small></div>${badge(normalize(row.status))}</div>`).join("");
-    const reviews = model.reviewed.slice(0, 5).map(item => `<div class="dashboard-today-row"><div><span class="dashboard-overview-reference">Revision ${escape(item.record.revision || 1)}</span><strong>${escape(item.patientName || "—")}</strong><small>${escape(item.record.medicalRecordId || item.key || "")}</small></div>${badge(normalize(item.record.status))}</div>`).join("");
-    const sections = [["Current Queue", model.active.length, queue], ...queueOnly ? [] : [["Home Service", model.homes.length, appointments], ["SMAPE / MAPE Reviews", model.reviewed.length, reviews]]];
-    return `<section class="dashboard-today-activity" data-dashboard-today><div class="section-head"><h2>Today's activity</h2><time datetime="${model.today}">${history.dayLabel(model.today)}</time></div><div class="dashboard-today-grid">${sections.map(([title, count, rows]) => `<article class="dashboard-overview-card"><header><h3>${title}</h3><span class="dashboard-overview-count">${count}</span></header><div class="dashboard-overview-list" tabindex="0" role="region" aria-label="${title}">${rows || `<div class="dashboard-overview-empty" aria-label="No ${title} records">—</div>`}</div></article>`).join("")}</div></section>`;
+
+  function renderToday(model) {
+    const sections = ["smape", "mape"].map(type => {
+      const records = model.reviewed.filter(item => (item.record.examinationType === "mape" ? "mape" : "smape") === type);
+      const rows = records.map(item => '<div class="dashboard-today-row"><div><strong>' + escape(item.patientName || "—") +
+        '</strong><small>Reviewed ' + escape(new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(item.record.reviewedAt))) +
+        '</small></div>' + badge(normalize(item.record.status)) + '</div>').join("");
+      return '<article class="dashboard-overview-card"><header><h3>' + escape(formNames[type]) + '</h3><span class="dashboard-overview-count">' +
+        records.length + '</span></header><div class="dashboard-overview-list" tabindex="0" role="region" aria-label="' + escape(formNames[type]) + ' reviews today">' +
+        (rows || '<div class="dashboard-overview-empty" aria-label="No ' + escape(formNames[type]) + ' reviews today">No reviews today</div>') + '</div></article>';
+    }).join("");
+    return '<section class="dashboard-today-activity" data-dashboard-today><div class="section-head"><h2>Today\'s form reviews</h2><time datetime="' +
+      model.today + '">' + history.dayLabel(model.today) + '</time></div><div class="dashboard-today-grid">' + sections + '</div></section>';
   }
-  return { build, renderPerformance, renderQueuePerformance, renderInventory, renderToday, dateKey, quantity, queueStatus, installChartInteractions };
+  return { build, renderPerformance, renderInventory, renderToday, dateKey, quantity, queueStatus, installChartInteractions };
 });

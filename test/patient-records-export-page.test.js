@@ -4,8 +4,8 @@ const source=fs.readFileSync(path.join(__dirname,"../src/app.js"),"utf8");
 function appFunction(name){const found=[...source.matchAll(new RegExp("^(?:async )?function "+name+"\\(","gm"))];assert.ok(found.length,name);const rest=source.slice(found.at(-1).index);return rest.slice(0,rest.indexOf("\n}")+2);}
 function fixture(role="admin"){
   const payloads=[],notices=[],buttons=["xlsx","pdf"].map(format=>({dataset:{patientRecordsExport:format},setAttribute(){},querySelector:()=>({textContent:""})}));
-  const c=vm.createContext({state:{screen:"app",page:"records",role,subview:"list",medicalRecordsView:"patients",search:"",syncGeneration:1,firebase:{uid:"synthetic-"+role,idToken:"synthetic"}},data:{patients:[{id:"PAT-02",name:"Zelda Synthetic",age:18,sex:"Female",contact:"09123456789",email:"z@example.test",password:"NEVER-EXPORT"},{id:"PAT-01",name:"Alpha Synthetic",age:0,sex:"Male",contact:"09000000001",email:"a@example.test",medicalHistory:"NEVER-EXPORT"}]},document:{querySelectorAll:()=>buttons},AlphaSmpe:{text:value=>value==null?"Not recorded":String(value)},esc:value=>String(value??""),initials:()=>"SP",toast:(...args)=>notices.push(args),window:{desktopBridge:{exportPatientRecords:async p=>{payloads.push(p);return{canceled:true};}}}});
-  for(const name of ["filteredPatientRecords","patientRecordsExportPayload","syncPatientRecordsExportControls","exportPatientRecords","renderPatientRecordsDirectory"])vm.runInContext(appFunction(name),c);
+  const c=vm.createContext({AlphaClinical:require("../src/js/clinical-records"),state:{screen:"app",patientRecordsMonth:"all",page:"records",role,subview:"list",medicalRecordsView:"patients",search:"",syncGeneration:1,firebase:{uid:"synthetic-"+role,idToken:"synthetic"}},data:{patients:[{id:"PAT-02",name:"Zelda Synthetic",age:18,sex:"Female",contact:"09123456789",email:"z@example.test",password:"NEVER-EXPORT"},{id:"PAT-01",name:"Alpha Synthetic",age:0,sex:"Male",contact:"09000000001",email:"a@example.test",medicalHistory:"NEVER-EXPORT"}]},document:{querySelectorAll:()=>buttons},AlphaSmpe:{text:value=>value==null?"Not recorded":String(value)},esc:value=>String(value??""),initials:()=>"SP",toast:(...args)=>notices.push(args),window:{desktopBridge:{exportPatientRecords:async p=>{payloads.push(p);return{canceled:true};}}}});
+  for(const name of ["monthlyPatientRecords","renderRecordMonthFilter","renderPatientMonthSelector","filteredPatientRecords","patientRecordsExportPayload","syncPatientRecordsExportControls","exportPatientRecords","renderPatientRecordsDirectory"])vm.runInContext(appFunction(name),c);
   return{c,payloads,notices,buttons};
 }
 test("Admin/Staff see both export buttons; rows use the visible alphabetical search results and six fields only",()=>{
@@ -15,6 +15,18 @@ test("Admin/Staff see both export buttons; rows use the visible alphabetical sea
     c.state.search="not found";assert.match(c.renderPatientRecordsDirectory(),/data-patient-records-export="xlsx" disabled/);
   }
 });
+test("Patient Records uses View Records as its column heading and View as each action label",()=>{
+  for(const role of ["admin","staff","doctor"]){
+    const {c}=fixture(role),html=c.renderPatientRecordsDirectory();
+    assert.match(html,/<th scope="col">View Records<\/th>/);
+    assert.doesNotMatch(html,/<th scope="col">Actions<\/th>/);
+    const buttons=[...html.matchAll(/<button class="action-btn patient-record-view"[^>]*>(.*?)<\/button>/g)];
+    assert.equal(buttons.length,2);
+    assert.ok(buttons.every(button=>button[1].replace(/<[^>]*>/g,"").trim()==="View"));
+    assert.match(html,/aria-label="View records for Alpha Synthetic" data-patient-view="PAT-01"/);
+  }
+});
+
 test("a canceled dialog never announces success; successful saves and errors release both controls truthfully",async()=>{
   const {c,notices,buttons}=fixture("staff");assert.equal(await c.exportPatientRecords("xlsx"),false);assert.equal(notices.length,0);assert.ok(buttons.every(b=>!b.disabled));
   c.window.desktopBridge.exportPatientRecords=async()=>({ok:true,filename:"patients.pdf"});assert.equal(await c.exportPatientRecords("pdf"),true);assert.equal(notices.at(-1)[0],"PDF saved: patients.pdf");

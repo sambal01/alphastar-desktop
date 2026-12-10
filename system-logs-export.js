@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { deflateRawSync } = require("node:zlib");
 const { pathToFileURL } = require("node:url");
+const { exportFilename: timestampedFilename } = require("./export-filename");
 const MAX_ROWS = 10000;
 const fields = { id: 500, actorName: 500, actorEmail: 500, actorRole: 80, actionLabel: 200, summary: 5000, source: 80, status: 80, createdAt: 100 };
 const headers = ["Date / Time (Asia/Manila)", "User", "Email", "Role", "Action", "Summary", "Source", "Status", "Log ID"];
@@ -23,12 +24,17 @@ function validatePayload(input) {
   });
   const filters = {};
   for (const key of ["search", "role", "action", "source", "date"]) filters[key] = cleanText(input.filters?.[key], key === "search" ? 1000 : 120);
+  if (input.filters?.section) {
+    if (!['desktop', 'mobile', 'activity'].includes(input.filters.section)) throw inputError('Choose a valid system log section.');
+    filters.section = input.filters.section;
+  }
   return { format: input.format, rows, filters };
 }
 function escape(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]); }
 function label(value) { return String(value || "").replace(/_/g, " ").replace(/\b[a-z]/g, c => c.toUpperCase()); }
 function filterSummary(filters) {
   const parts = [];
+  if (filters.section) parts.push('Section: ' + label(filters.section) + ' Logs');
   if (filters.search) parts.push(`Search: ${filters.search}`);
   for (const key of ["role", "action", "source"]) if (filters[key] && filters[key] !== "all") parts.push(`${label(key)}: ${label(filters[key])}`);
   if (filters.date) parts.push(`Date: ${filters.date}`);
@@ -39,9 +45,9 @@ function displayDate(value) {
   if (!value || !Number.isFinite(date.getTime())) return "Not recorded";
   return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(date);
 }
-function exportFilename(format, now = new Date()) {
-  const stamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(now).replace(/[^0-9]/g, "-");
-  return `alphastar-system-logs-${stamp}.${format}`;
+function exportFilename(format, now = new Date(), section) {
+  const titles = new Map([["desktop", "Desktop Logs"], ["mobile", "Mobile Logs"], ["activity", "Activity Logs"]]);
+  return timestampedFilename("system-logs", titles.get(section) || "Activity Logs", format, now);
 }
 
 // Minimal standard XLSX package: no macros, formulas, hyperlinks, or runtime dependencies.
@@ -112,7 +118,7 @@ function registerSystemLogExports({ ipcMain, BrowserWindow, dialog }, mainWindow
     busy = true;
     try {
       const input = validatePayload(payload), now = new Date(), format = input.format;
-      const choice = await dialog.showSaveDialog(mainWindow, { title: `Export System Logs to ${format === "xlsx" ? "Excel" : "PDF"}`, defaultPath: exportFilename(format, now),
+      const choice = await dialog.showSaveDialog(mainWindow, { title: `Export System Logs to ${format === "xlsx" ? "Excel" : "PDF"}`, defaultPath: exportFilename(format, now, input.filters.section),
         filters: [{ name: format === "xlsx" ? "Excel workbook" : "PDF document", extensions: [format] }], properties: ["showOverwriteConfirmation"] });
       if (choice.canceled || !choice.filePath) return { canceled: true };
       if (path.extname(choice.filePath).toLowerCase() !== "." + format) throw inputError(`Please choose a .${format} filename.`);
@@ -124,5 +130,5 @@ function registerSystemLogExports({ ipcMain, BrowserWindow, dialog }, mainWindow
     } finally { busy = false; }
   });
 }
-module.exports = { validatePayload, buildSystemLogWorkbook, createSystemLogPdf, registerSystemLogExports, exportFilename, filterSummary, MAX_ROWS,
+module.exports = { validatePayload, buildSystemLogWorkbook, buildPdfHtml, createSystemLogPdf, registerSystemLogExports, exportFilename, filterSummary, MAX_ROWS,
   tablePackage: { zip, stringCell, escape, displayDate } };

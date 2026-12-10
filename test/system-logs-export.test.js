@@ -34,7 +34,11 @@ test("invalid, empty, oversized and unexpected export data is rejected instead o
   for (const input of [null, payload({ format: "csv" }), payload({ rows: [] }), payload({ rows: Array(MAX_ROWS + 1).fill(row) }), payload({ rows: [{ ...row, actorName: {} }] }), payload({ rows: [{ ...row, summary: "x".repeat(5001) }] })]) assert.throws(() => validatePayload(input));
   const files = entries(buildSystemLogWorkbook(payload({ rows: [{ ...row, createdAt: "invalid", summary: "Missing date" }] })));
   assert.match(files["xl/worksheets/sheet1.xml"], /Missing date/); assert.doesNotMatch(files["xl/worksheets/sheet1.xml"], /NaN/);
-  assert.match(exportFilename("xlsx", new Date("2026-10-21T01:02:03Z")), /^alphastar-system-logs-2026-10-21-09-02-03.xlsx$/);
+  for (const [section, title] of [["desktop", "Desktop Logs"], ["mobile", "Mobile Logs"], ["activity", "Activity Logs"]]) {
+    for (const format of ["pdf", "xlsx"]) {
+      assert.equal(exportFilename(format, new Date("2026-11-23T22:36:02Z"), section), `alphastar-system-logs-${title}-2026-11-24-06-36-02.${format}`);
+    }
+  }
 });
 function nativeFixture(choice = { canceled: true }) {
   let handler, dialogCalls = 0;

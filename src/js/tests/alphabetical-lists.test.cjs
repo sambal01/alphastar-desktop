@@ -12,8 +12,8 @@ function functionSource(name) {
 }
 function fixture() {
   const data = alphabeticalDirectoryFixture();
-  const c = vm.createContext({ data, AlphaSmpe: smpe, AlphaHistoryActivity: require('../history-activity'),
-    state: { role: 'admin', subview: 'list', filter: 'all', accountTypeFilter: 'all', search: '', firebase: { uid: 'team-z' },
+  const c = vm.createContext({ data, AlphaClinical: require("../clinical-records"), AlphaSmpe: smpe, AlphaHistoryActivity: require('../history-activity'),
+    state: { patientRecordsMonth:"all", patientFormHistoryMonth:"all", role: 'admin', subview: 'list', filter: 'all', accountTypeFilter: 'all', search: '', firebase: { uid: 'team-z' },
       appointmentListView: 'history', appointmentView: 'mobile', appointmentServiceFilter: 'all', appointmentStatusFilter: 'all', appointmentDateMode: 'all',
       queueHistoryStatusFilter: 'all', queueHistoryServiceFilter: 'all', medicalRecordsView: 'approval' },
     esc: smpe.escape, cap: String, initials: () => 'SP', statusBadge: String, fmtDate: String, desktopWorkspaceRole: () => 'admin',
@@ -27,12 +27,12 @@ function fixture() {
     smpeData: () => smpe.collect(data.medicalRecords, data.patients), smpeStatusBadge: row => row.status,
   });
   for (const name of ['isQueueHistoryEntry', 'queueRowsForView', 'queueHistoryEntryStatus', 'queueHistoryServiceName', 'queueHistoryServiceOptions', 'queueHistoryDateKey', 'queueHistoryFilteredRows', 'queueHistoryRows', 'queueActions', 'queueDisplayStatus',
-    'renderAccounts', 'filteredPatientAccounts', 'renderPatients', 'renderAppointments', 'renderQueue', 'filteredPatientRecords', 'renderPatientRecordsDirectory', 'smpeDirectoryDateKey', 'filteredSmpeDirectory', 'renderSmpeDirectory']) vm.runInContext(functionSource(name), c);
+    'monthlyPatientRecords', 'renderRecordMonthFilter', 'renderPatientMonthSelector', 'desktopAdministratorNumbers', 'desktopAccountRows', 'desktopAccountPhoto', 'profilePhotoSource', 'renderAccounts', 'filteredPatientAccounts', 'renderPatients', 'renderAppointments', 'renderQueue', 'filteredPatientRecords', 'renderPatientRecordsDirectory', 'smpeDirectoryDateKey', 'filteredSmpeDirectory', 'renderSmpeDirectory']) vm.runInContext(functionSource(name), c);
   return { c, data };
 }
 const cases = [
   ['Account Management', 'renderAccounts', {}, 'data-staff-edit', 'ACC-'],
-  ['Patient Accounts', 'renderPatients', {}, 'data-patient-access', 'patient-'],
+  ['Mobile Accounts', 'renderPatients', {}, 'data-patient-account', 'patient-'],
   ['Home Service History', 'renderAppointments', {}, 'data-appointment-view', 'APT-'],
   ['Queue History', 'renderQueue', { filter: 'history' }, 'data-queue-manage', 'QUEUE-'],
   ['Patient Records', 'renderPatientRecordsDirectory', {}, 'data-patient-view', 'PAT-'],
@@ -66,5 +66,6 @@ test('history sorting never changes the live serving queue or the active appoint
 test('identical names retain their existing relative order and distinct record identities', () => {
   const { c, data } = fixture();
   data.patients = [data.patients[0], { ...data.patients[0], id: 'PAT-second', userId: 'patient-second' }];
+  data.medicalRecords.push({id:'approved-second',userId:'patient-second',patientSubmitted:true,recordType:'patient_medical_record',status:'Approved',reviewedAt:'2026-11-01T00:00:00Z'});
   assert.deepEqual(ids(c.renderPatientRecordsDirectory(), 'data-patient-view'), ['PAT-z', 'PAT-second']);
 });

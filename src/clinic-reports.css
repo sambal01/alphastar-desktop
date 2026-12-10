@@ -34,6 +34,18 @@
 .clinic-report-state.is-ready { color: var(--report-accent); background: var(--mint-soft); }
 .clinic-reports .system-logs-export-actions { margin: 0; gap: 8px 18px; }
 .clinic-reports .system-log-export-button { color: var(--report-accent); }
+.workspace-report-form-types { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.workspace-report-form-types button { min-height: 36px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; }
+.workspace-report-form-types button[aria-pressed="true"] { border-color: var(--report-accent); background: var(--mint-soft); color: var(--report-accent); }
+.workspace-report-totals { margin: 8px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; }
+.workspace-report-totals:has(> :nth-child(5)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.workspace-report-totals li { display: grid; align-content: start; gap: 4px; padding: 10px; border-radius: 8px; background: var(--mint-soft); font-size: 12px; }
+.workspace-report-result-section { margin-top: 20px; }
+.workspace-report-result-section > h3 { margin-bottom: 10px; }
+.workspace-report-table h4 { margin: 0; color: var(--text); font-size: 13px; }
+.clinic-report-daily.workspace-report-table table { min-width: 0; }
+.clinic-reports .workspace-report-table :is(th, td) { text-align: left; overflow-wrap: anywhere; }
+.workspace-report-table .table-scroll { max-height: 360px; }
 .clinic-report-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 18px 0; margin-bottom: 24px; border: 1px solid var(--report-line); border-radius: 12px; background: var(--mint-soft); }
 .clinic-report-metric { padding: 0 20px; min-width: 0; border-right: 1px solid var(--report-line); }
 .clinic-report-metric:last-child { border-right: 0; }
@@ -51,7 +63,7 @@
 .clinic-report-section dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .clinic-report-stock { padding: 18px 20px; border: 1px solid var(--report-line); border-radius: 12px; margin-bottom: 24px; }
 .clinic-report-stock-heading { margin-bottom: 14px; }
-.clinic-report-stock dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.clinic-report-stock dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin: 0; }
 .clinic-report-stock dt { font-size: 12px; color: var(--muted); }
 .clinic-report-stock dd { margin: 3px 0 0; font-size: 22px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .clinic-report-stock .needs-attention dd { color: #a04c12; }
@@ -62,7 +74,7 @@
 .clinic-report-daily .table-scroll { max-height: 420px; }
 .clinic-reports .clinic-report-daily th, .clinic-reports .clinic-report-daily td { padding: 11px 16px; border-bottom: 1px solid var(--report-line); font-size: 12px; font-variant-numeric: tabular-nums; }
 .clinic-report-daily th:not(:last-child), .clinic-report-daily td:not(:last-child) { border-right: 1px solid var(--report-line); }
-.clinic-report-daily thead th { position: sticky; top: 0; background: var(--mint-soft); z-index: 1; color: var(--muted); font-weight: 600; }
+.clinic-report-daily thead th { position: sticky; top: 0; background: var(--mint-soft); z-index: 1; color: var(--muted); font-weight: 600; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .clinic-report-daily tbody th { font-weight: 500; color: var(--text); white-space: nowrap; text-align: left; }
 .clinic-report-daily th:not(:first-child), .clinic-report-daily td:not(:first-child) { text-align: right; }
 .clinic-report-daily tfoot { background: var(--mint-soft); border-top: 1px solid var(--report-line); }
@@ -98,6 +110,8 @@ html[data-theme="dark"] .clinic-report-date input { color-scheme: dark; }
   .clinic-report-tabs button { gap: 7px; padding: 10px; }
 }
 @media (max-width: 640px) {
+  .workspace-report-totals:has(> :nth-child(5)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clinic-reports .workspace-report-table :is(th, td) { padding: 8px; }
   .clinic-report-builder { padding: 16px; }
   .clinic-report-tabs button { text-align: center; padding: 10px 5px; }
   .clinic-report-tabs button svg { display: none; }
@@ -116,3 +130,64 @@ html[data-theme="dark"] .clinic-report-date input { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   .clinic-reports *, .clinic-reports *::before, .clinic-reports *::after { transition: none; animation: none; }
 }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  .clinic-report-builder,
+  .clinic-report-tools,
+  .clinic-report-empty,
+  .clinic-report-quality {
+    display: none !important;
+  }
+  .clinic-reports {
+    color: #173f3c;
+  }
+  .clinic-report-meta {
+    display: block;
+    padding: 0 0 14px;
+  }
+  .clinic-report-overview,
+  .clinic-report-section,
+  .clinic-report-stock,
+  .clinic-report-daily {
+    break-inside: avoid;
+    border-color: #6e948b;
+  }
+  .clinic-report-daily {
+    overflow: visible;
+  }
+  .clinic-report-daily .table-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+  .clinic-report-daily thead th {
+    position: static;
+  }
+}
+.modal.clinic-print-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 100%);
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.clinic-print-modal :is(.modal-header, .modal-footer) { flex: none; }
+.clinic-print-modal .modal-body { min-height: 0; overflow-y: auto; background: var(--bg); }
+.clinic-print-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.clinic-print-navigation p { margin: 0; color: var(--text); font-size: 13px; text-align: center; }
+.clinic-print-preview canvas:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.clinic-print-error { flex: 1 1 100%; margin: 0; color: var(--danger, #b42318); }
+.clinic-print-modal [data-clinic-preview-print] svg { width: 18px; height: 18px; flex: none; }

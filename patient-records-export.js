@@ -23,9 +23,14 @@ function validatePayload(payload) {
     if (!row || typeof row !== "object" || Array.isArray(row)) throw invalid("A patient record is invalid.");
     return Object.fromEntries(columns.map(([key]) => [key, text(row[key])]));
   });
-  return { format: payload.format, rows, filters: { search: text(payload.filters?.search, 1000) } };
+  const month = text(payload.filters?.month, 16);
+  if (month && !/^(all|undated|[1-9]\d{3}-(0[1-9]|1[0-2]))$/.test(month)) throw invalid("Choose a valid registration month.");
+  return { format: payload.format, rows, filters: { search: text(payload.filters?.search, 1000), ...(month ? { month } : {}) } };
 }
-function filterSummary(filters) { return filters.search ? "Search: " + filters.search : "All loaded patient records"; }
+function filterSummary(filters) {
+  const month = filters.month === "undated" ? "Legacy / undated records" : filters.month && filters.month !== "all" ? "Registration month: " + new Intl.DateTimeFormat("en-PH", { month:"long", year:"numeric", timeZone:"Asia/Manila" }).format(new Date(filters.month + "-01T00:00:00+08:00")) : "All months";
+  return filters.month ? month + (filters.search ? " | Search: " + filters.search : "") : filters.search ? "Search: " + filters.search : "All loaded patient records";
+}
 function exportFilename(format, now = new Date()) {
   const stamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(now).replace(/[^0-9]/g, "-");
   return `alphastar-patient-records-${stamp}.${format}`;

@@ -106,7 +106,7 @@ test("Cancel discards checked passwords, PINs and personal details without savin
   const f = fixture(); f.fill({ ...passwords, ...pins, name: "Uncommitted name" }); await f.confirm("password"); await f.confirm("pin");
   assert.equal(f.cancel(), true); assert.equal(f.fields.name.value, f.profile.name); assert.equal(f.context.state.formDirty, false);
   for (const section of ["password", "pin"]) {
-    assert.equal(f.panels[section].dataset.confirmed, "false"); assert.equal(f.buttons[section].innerHTML, "Confirm");
+    assert.equal(f.panels[section].dataset.confirmed, "false"); assert.match(f.buttons[section].innerHTML, /fa-check.*Confirm/);
     for (const name of f.context.profileSecurityNames(section)) assert.equal(f.fields[name].value, "");
   }
   assert.equal(f.calls.length, 0); assert.equal(f.saved.length, 0);
@@ -174,7 +174,7 @@ test("Save loading blocks duplicates and Cancel while writes are in progress", a
   f.context.syncProfileSaveState(f.form);
   assert.equal(f.context.state.formDirty, true); assert.equal(f.saveButton.disabled, true); assert.equal(f.saveButton.attributes["aria-disabled"], "true");
   finish({ idToken: "synthetic-new-token", expiresIn: 3600 }); assert.equal(await pending, true);
-  assert.equal(f.calls.length, 1); assert.equal(f.saveButton.textContent, "Save Changes"); assert.equal(f.cancelButton.disabled, false); assert.equal(f.form.attributes["aria-busy"], undefined);
+  assert.equal(f.calls.length, 1); assert.match(f.saveButton.innerHTML, /fa-floppy-disk.*Save Changes/); assert.equal(f.cancelButton.disabled, false); assert.equal(f.form.attributes["aria-busy"], undefined);
   assert.equal(f.saveButton.disabled, true);
 });
 

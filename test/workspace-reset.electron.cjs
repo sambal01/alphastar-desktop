@@ -62,10 +62,11 @@ app.whenReady().then(async()=>{
           }else{
             document.querySelector('.nav-list [data-nav="access"]').click();document.querySelector('[data-access-view="accounts"]').click();
           }
-          const page=state.page,section=state.medicalRecordsView,record=state.selectedId;
+          let page=state.page,record=state.selectedId;
           if(view==="smpe-history"){
             const workspace=app.firstElementChild;lockDesktopWorkspace();typePin();await until(()=>state.screen==="app");
-            check(state.page===page&&state.medicalRecordsView===section&&state.recordsMenuOpen&&app.firstElementChild===workspace,"PIN unlock retains the same workspace instead of applying fresh-login reset");
+            check(state.page==="dashboard"&&state.subview==="list"&&!state.recordsMenuOpen&&app.firstElementChild!==workspace,"Inactivity PIN unlock opens a clean Dashboard");
+            page=state.page;record=state.selectedId;
           }
           lastRemoteSignature=dataSignature();
           const cacheKey=accountStorageKey(DATA_KEY_BASE),cache=localStorage.getItem(cacheKey);
@@ -85,6 +86,6 @@ app.whenReady().then(async()=>{
       return{cases,signIns,pinChecks,logouts};
     }).toString()+")()");
     assert.equal(result.cases,9);assert.equal(result.signIns,11);assert.equal(result.pinChecks,13);assert.equal(result.logouts,11);
-    safeWrite(1,"PASS: Admin/Staff password + PIN login, logout/relogin from nine record/menu views, collapsed fresh dashboard, cleared selections, Cancel preservation, same-view PIN unlock, and unchanged saved patient data. Synthetic data only; no network.\n");
+    safeWrite(1,"PASS: Admin/Staff password + PIN login, logout/relogin from nine record/menu views, collapsed fresh dashboard, cleared selections, Cancel preservation, Dashboard inactivity unlock, and unchanged saved patient data. Synthetic data only; no network.\n");
   }finally{if(!win.isDestroyed())win.destroy();}
 }).then(()=>app.quit()).catch(error=>{safeWrite(2,String(error.stack||error)+"\n");app.exit(1);});

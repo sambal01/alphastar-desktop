@@ -13,7 +13,7 @@ function fixture() {
     isQueueDestinationOccupied: () => false, queueDestinationLabel: () => '1st Floor - Room 101', showModal: value => { modal = value; }, toast: (...args) => notices.push(args),
     patientBookingServices: ["ECG"], createLocalDesktopId: () => "desktop-synthetic", window: {}, desktopWorkspaceRole: () => "staff",
   });
-  for (const name of ["queuePatientForSelection", "queuePatientNameKey", "queueAddPatientConflict", "queueAddPatientDialog", "patientQueueVisits", "renderPatientQueueVisits", "queueDisplayStatus", "queueDetailData", "queueActionOptions", "queueManagementDialog", "syncQueueDetailPdfControl", "exportQueueDetailPdf"]) vm.runInContext(fn(name), c);
+  for (const name of ["queuePatientForSelection", "queuePatientNameKey", "queueAddPatientConflict", "queueAddPatientDialog", "patientQueueVisits", "queueDisplayStatus", "queueDetailData", "queueActionOptions", "queueManagementDialog", "syncQueueDetailPdfControl", "exportQueueDetailPdf"]) vm.runInContext(fn(name), c);
   return { c, notices, modal: () => modal };
 }
 test("queue form has five inside labels and no help text, optional marks, required stars or example placeholders", () => {
@@ -49,14 +49,6 @@ test("Patient Records shows only explicitly linked queues, never same-name or co
   assert.deepEqual(Array.from(c.patientQueueVisits(c.data.patients[0]), entry => entry.id), ['latest', 'old', 'public-id']);
   assert.deepEqual(Array.from(c.patientQueueVisits(c.data.patients[1]), entry => entry.id), ['clinic']);
   assert.equal(JSON.stringify(c.data.queue), before);
-});
-test("queue visit table escapes data, shows date/time, status/destination and links to read-only details", () => {
-  const { c, modal } = fixture(); c.data.queue = [{ id: 'queue_one', userId: 'patient_one', queueNo: 'A-001', patientName: '<Patient>', serviceName: '<ECG>', status: 'waiting', floor: '1st Floor', room: '<Room>', checkedInAt: '2026-10-23T17:05:00Z' }];
-  const html = c.renderPatientQueueVisits(c.data.patients[0]);
-  assert.match(html, /Oct 24, 2026/); assert.match(html, /01:05/); assert.match(html, /&lt;ECG&gt;/); assert.match(html, /&lt;Room&gt;/);
-  assert.match(html, /data-patient-queue-view="queue_one"/); assert.doesNotMatch(html, /data-queue-status/);
-  c.queueManagementDialog('queue_one', { readOnly: true }); assert.match(modal().footer, /Export PDF/); assert.doesNotMatch(modal().footer, /data-queue-status|Call Patient|Skip/);
-  assert.match(c.renderPatientQueueVisits(c.data.patients[1]), /No linked queue visits/);
 });
 test("queue details use check-in/creation date, keep date-only missing time honest, and remove Return to Waiting/no-actions text", () => {
   const { c, modal } = fixture();

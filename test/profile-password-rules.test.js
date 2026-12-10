@@ -15,7 +15,7 @@ function fixture() {
   }));
   const form = { querySelector(selector) { return selector === "#profileNewPassword" ? input : rows[selector.match(/data-profile-password-rule="([^"]+)"/)?.[1]] || null; } };
   const context = vm.createContext({ document: { querySelector: () => form } });
-  for (const name of ["desktopResetPasswordRules", "profilePasswordError", "updateProfilePasswordRules"]) vm.runInContext(functionSource(name), context);
+  for (const name of ["desktopResetPasswordRules", "desktopAccountPasswordRules", "profilePasswordError", "updateProfilePasswordRules"]) vm.runInContext(functionSource(name), context);
   return { context, input, rows, update(value) { input.value = value; context.updateProfilePasswordRules(form); } };
 }
 
@@ -49,7 +49,7 @@ test("password confirmation enforces the same four requirements displayed in the
 });
 
 test("the live checklist is wired to the new-password input and refreshed after a successful save", () => {
-  assert.match(source, /if \(e\.target\.id === "profileNewPassword"\) updateProfilePasswordRules\(e\.target\.form\)/);
+  assert.match(source, /if \(\["profileNewPassword", "profileConfirmPassword"\]\.includes\(e\.target\.id\)\) updateProfilePasswordRules\(e\.target\.form\)/);
   assert.match(source, /resetProfileConfirmation\(formElement, "password"\);\s+updateProfilePasswordRules\(formElement\)/);
   assert.match(source, /aria-describedby="profilePasswordRules"/);
 });

@@ -4,6 +4,16 @@ const {validatePayload,buildSmpeHistoryWorkbook,createSmpeHistoryPdf,registerSmp
 const row={patientName:'Synthetic Patient',patientNo:'PAT-QA',recordId:'SMPE-QA',revision:2,submittedAt:'2026-10-20T16:30:00Z',reviewedAt:'2026-10-21T16:30:00Z',reviewer:'Synthetic Reviewer',status:'Approved'};
 const payload=(patch={})=>({format:'xlsx',rows:[row],filters:{search:'Synthetic',date:'2026-10-22'},...patch});
 function entries(buffer){const files={};let offset=0;while(buffer.readUInt32LE(offset)===0x04034b50){const size=buffer.readUInt32LE(offset+18),n=buffer.readUInt16LE(offset+26),extra=buffer.readUInt16LE(offset+28),name=buffer.subarray(offset+30,offset+30+n).toString(),start=offset+30+n+extra;files[name]=inflateRawSync(buffer.subarray(start,start+size)).toString();offset=start+size;}return files;}
+
+test('history exports preserve and validate the selected review month, including all and undated archives',()=>{
+  for(const month of ['2026-11','all','undated']){
+    const p=payload({filters:{month}}),input=validatePayload(p);
+    assert.equal(input.filters.month,month);
+    const sheet=entries(buildSmpeHistoryWorkbook(p))['xl/worksheets/sheet1.xml'];
+    assert.match(sheet,month==='all'?/All review months/:month==='undated'?/Undated reviews/:/Completed review month: 2026-11/);
+  }
+  for(const month of ['2026-00','2026-13','0000-11','2026-1',{},'invalid'])assert.throws(()=>validatePayload(payload({filters:{month}})));
+});
 test('SMAPE export is an actual XLSX with numeric revision/dates, filters, frozen headers and only directory fields',()=>{
   const files=entries(buildSmpeHistoryWorkbook(payload())),sheet=files['xl/worksheets/sheet1.xml'];
   assert.match(files['xl/workbook.xml'],/sheet name="SMAPE History"/);assert.match(sheet,/autoFilter ref="A7:H8"/);assert.match(sheet,/state="frozen"/);
@@ -20,6 +30,26 @@ test('untrusted fields are not exported and spreadsheet formulas/HTML remain lit
 test('invalid, pending, empty and oversized history payloads are rejected rather than silently truncated',()=>{
   for(const p of [null,payload({format:'csv'}),payload({rows:[]}),payload({rows:Array(MAX_ROWS+1).fill(row)}),payload({rows:[{...row,status:'Pending Review'}]}),payload({rows:[{...row,revision:0}]}),payload({rows:[{...row,reviewer:{}}]}),payload({rows:[{...row,patientName:'x'.repeat(501)}]})])assert.throws(()=>validatePayload(p));
   const sheet=entries(buildSmpeHistoryWorkbook(payload({rows:[{...row,reviewedAt:''}]})))['xl/worksheets/sheet1.xml'];assert.match(sheet,/Not recorded/);assert.doesNotMatch(sheet,/NaN/);
+});
+
+test('All forms workbook includes both kinds, explicit form types, generic titles and all nine columns',()=>{
+  const p=payload({examinationType:'all',rows:[{...row,examinationType:'smape'},{...row,recordId:'MAPE-QA',examinationType:'mape'}]});
+  const files=entries(buildSmpeHistoryWorkbook(p)),sheet=files['xl/worksheets/sheet1.xml'];
+  assert.match(files['xl/workbook.xml'],/sheet name="Patient History"/);
+  assert.match(sheet,/autoFilter ref="A7:I9"/);assert.match(sheet,/dimension ref="A1:I9"/);
+  for(const label of ['Form Type','SMAPE','MAPE','SMPE-QA','MAPE-QA'])assert.ok(sheet.includes(label),label);
+  assert.match(sheet,/<c r="E8" s="4"><v>2<\/v>/);
+  assert.match(exportFilename('pdf',new Date(),'all'),/alphastar-patient-forms-history/);
+  for(const type of [undefined,'other'])assert.throws(()=>validatePayload({...p,rows:[{...row,examinationType:type}]}));
+  assert.throws(()=>validatePayload({...p,examinationType:'smape'}));
+});
+
+test('combined PDF includes both form types, labels each row and retains landscape pagination',async()=>{
+  let html,settings;
+  class PdfWindow{constructor(){this.webContents={setWindowOpenHandler(){},session:{webRequest:{onBeforeRequest(){}}},on(){},printToPDF:async options=>{settings=options;return Buffer.from('%PDF-qa');}};}async loadURL(url){html=decodeURIComponent(url.split('charset=utf-8,')[1]);}isDestroyed(){return false;}destroy(){}}
+  await createSmpeHistoryPdf(PdfWindow,payload({format:'pdf',examinationType:'all',rows:[{...row,examinationType:'smape'},{...row,recordId:'MAPE-QA',examinationType:'mape'}]}));
+  for(const text of ['Patient History','Form Type','SMPE-QA','MAPE-QA','<td>SMAPE</td>','<td>MAPE</td>'])assert.ok(html.includes(text),text);
+  assert.equal(settings.landscape,true);assert.match(settings.footerTemplate,/Patient History/);
 });
 function native(choice={canceled:true}){let handler,calls=0;const frame={},contents={mainFrame:frame,getURL:()=>pathToFileURL(path.join(__dirname,'../src/index.html')).href};registerSmpeHistoryExports({ipcMain:{removeHandler(){},handle:(_name,fn)=>{handler=fn;}},BrowserWindow:class{constructor(){throw Error('Unexpected PDF generation');}},dialog:{showSaveDialog:async()=>{calls++;return typeof choice==='function'?choice():choice;}}},{webContents:contents});return{invoke:(p=payload(),event={sender:contents,senderFrame:frame})=>handler(event,p),contents,frame,calls:()=>calls};}
 test('native Save cancellation writes nothing, successful Excel download writes a workbook, and filename extension is checked',async()=>{

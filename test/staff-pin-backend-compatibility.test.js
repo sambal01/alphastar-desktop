@@ -1,11 +1,11 @@
 const test = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../src/js/firebase-service.js"), "utf8");
-function service(health, status = { ok: true, configured: true, delivery: "none" }) {
+function service(health, status = { ok: true, configured: true, delivery: "none" }, authApi) {
   const requests = [];
   const context = vm.createContext({
-    window: { alphaFirebaseConfig: { apiKey: "synthetic", projectId: "alpha-star-clinic-mobile", authDomain: "alpha-star-clinic-mobile.firebaseapp.com", databaseURL: "https://alpha-star-clinic-mobile-default-rtdb.firebaseio.com" }, alphaApiBaseUrl: "http://clinic.test/api" },
-    AbortController, structuredClone, TextDecoder, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval,
+    window: { alphaFirebaseConfig: { apiKey: "synthetic", projectId: "alpha-star-clinic-mobile", authDomain: "alpha-star-clinic-mobile.firebaseapp.com", databaseURL: "https://alpha-star-clinic-mobile-default-rtdb.firebaseio.com" }, alphaApiBaseUrl: "http://clinic.test/api", alphaAuthApiBaseUrl: authApi },
+    AbortController, AbortSignal, structuredClone, TextDecoder, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval,
     fetch: async (url, options = {}) => {
       requests.push({ url, options });
       return { ok: true, json: async () => url.endsWith("/health") ? health : status };
@@ -21,6 +21,34 @@ test("stale backend is detected before calling its old OTP-email sign-in endpoin
   assert.equal(r.requests.length, 1);
   assert.ok(r.requests[0].url.endsWith("/health"));
   assert.equal(r.requests[0].options.cache, "no-store");
+});
+
+test("PIN verification, recovery and all PIN writers stay on the sign-in backend with a separate workspace API", async () => {
+  const cloud = "https://alphastar-staff-api.onrender.com/api";
+  const health = { ok: true, service: "alphastar-desktop-backend", capabilities: { staffAccountPin: 1, staffPinRecovery: 1, staffAccountVerification: 1 } };
+  const { api, requests } = service(health, undefined, cloud);
+  const token = "synthetic-token", pin = "012345", updatedPin = "654321";
+  await api.startStaffTwoFactor(token);
+  await api.createStaffPin(token, pin, pin);
+  await api.verifyStaffTwoFactor(token, "", pin, "device-1");
+  await api.verifyStaffTwoFactor(token, "", pin, "device-2", "unlock");
+  await api.verifyStaffPin(token, pin);
+  await api.changeStaffPin(token, pin, updatedPin, updatedPin);
+  for (const step of ["send", "verify", "confirm"]) await api.recoverStaffPin(token, step);
+  await api.startStaffAccountVerification(token, { email: "new@example.invalid" });
+  await api.verifyStaffAccountVerification(token, { code: "123456" });
+  await api.createStaffAccount(token, { pin, confirmPin: pin });
+  await api.resetStaffAccountPin(token, "staff-2", pin, updatedPin, updatedPin);
+  await api.renewStaffSession(token, { deviceId: "device-1", sessionId: "session-1" });
+  await api.logoutStaffSession(token, { deviceId: "device-1", sessionId: "session-1" });
+  assert.ok(requests.every(({ url, options }) => url.startsWith(cloud + "/") && options.signal));
+  assert.deepEqual(requests.filter(({ url }) => !url.endsWith("/health")).map(({ url, options }) => {
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    return url.slice(cloud.length);
+  }), ["/staff-auth/start", "/staff-auth/pin/create", "/staff-auth/verify", "/staff-auth/verify",
+    "/staff-auth/pin/check", "/staff-auth/pin/change", "/staff-auth/pin/recovery/send", "/staff-auth/pin/recovery/verify",
+    "/staff-auth/pin/recovery/confirm", "/staff-auth/account-verification/start", "/staff-auth/account-verification/verify",
+    "/staff/accounts", "/staff/accounts/staff-2/pin", "/staff-auth/session/renew", "/staff-auth/session/logout"]);
 });
 test("stale backend never receives PIN creation, verification or account-management credentials", async () => {
   const r = service({ ok: true, service: "alphastar-desktop-backend" });

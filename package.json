@@ -1,8 +1,8 @@
 {
   "name": "alphastar-clinic",
-  "productName": "Alpha Star Clinic",
-  "version": "1.0.0",
-  "description": "Clinic scheduling, queuing, records, and inventory management system.",
+  "productName": "Alpha Star",
+  "version": "1.0.18",
+  "description": "Alpha Star",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -54,7 +54,7 @@
     "test:system-log-details-ui": "node test/run-system-log-details-electron.cjs",
     "firebase:deploy": "firebase deploy --only firestore --project alpha-star-clinic-mobile",
     "lint": "npm run verify",
-    "verify": "npm run backend:check && node --check main.js && node --check preload.js && node --check desktop-account-session.js && node --check smpe-pdf.js && node --check system-logs-export.js && node --check smpe-history-export.js && node --check appointment-history-export.js && node --check src/app.js && node --check src/js/smpe.js && node --check src/js/history-activity.js && node --check src/js/dashboard-overview.js && node --check src/js/firebase-config.js && node --check src/js/live-sync.js && node --check src/js/firebase-service.js && node --check src/js/desktop-pin-lock.js && node --check src/js/desktop-code-entry.js && node --check src/js/desktop-pin-recovery.js"
+    "verify": "npm run backend:check && node --check main.js && node --check preload.js && node --check desktop-account-session.js && node --check smpe-pdf.js && node --check system-logs-export.js && node --check smpe-history-export.js && node --check appointment-history-export.js && node --check src/app.js && node --check src/js/smpe.js && node --check src/js/history-activity.js && node --check src/js/dashboard-overview.js && node --check src/js/dashboard-monthly.js && node --check src/js/firebase-config.js && node --check src/js/live-sync.js && node --check src/js/firebase-service.js && node --check src/js/desktop-pin-lock.js && node --check src/js/desktop-code-entry.js && node --check src/js/desktop-pin-recovery.js"
   },
   "keywords": [],
   "author": {
@@ -63,7 +63,9 @@
   },
   "license": "MIT",
   "dependencies": {
-    "electron-squirrel-startup": "^1.0.1"
+    "electron-squirrel-startup": "^1.0.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@electron-forge/cli": "^7.11.1",

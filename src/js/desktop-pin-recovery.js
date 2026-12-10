@@ -108,7 +108,7 @@
             ${stage === "verify" ? '<button class="btn reset-resend full-width" type="button" data-pin-recovery-resend>Resend OTP</button>' : ""}
           </form>`}
       </div>
-      <div class="pin-recovery-actions"><button class="${stage === "success" ? "btn reset-primary full-width" : "reset-back"}" type="button" data-pin-recovery-back>Back to PIN login</button></div>`;
+      <div class="pin-recovery-actions"><button class="clinic-back-button ${stage === "success" ? "btn reset-primary full-width" : "reset-back"}" type="button" data-pin-recovery-back>Back to PIN login</button></div>`;
       if (stage === "verify") timer = setInterval(updateCountdown, 1000);
       updateCountdown();
       query(stage === "verify" ? "#pinRecoveryOtp" : stage === "confirm" ? "#pinRecoveryNewPin" : '[type="submit"]')?.focus({ preventScroll: true });
@@ -202,7 +202,10 @@
     }
     function handleSubmit(event) {
       if (event.target !== query("#pinRecoveryForm")) return;
-      event.preventDefault(); event.stopPropagation(); void submit();
+      event.preventDefault(); event.stopPropagation();
+      const loading = globalThis.AlphaDesktopLoading;
+      const control = event.submitter || query("#pinRecoveryForm button[type=submit]");
+      return loading ? loading.run(control, () => submit(), event.target) : submit();
     }
     function handleClick(event) {
       const button = event.target.closest?.("[data-pin-recovery-back], [data-pin-recovery-resend], [data-pin-recovery-eye], [data-pin-recovery-continue]");
@@ -226,7 +229,8 @@
         codeEntry.sync(input); return;
       }
       if (button.hasAttribute("data-pin-recovery-back")) close();
-      else void submit(true);
+      else if (globalThis.AlphaDesktopLoading) return globalThis.AlphaDesktopLoading.run(button, () => submit(true));
+      else return submit(true);
     }
     function handleKeyDown(event) {
       if (!successPopup) return;

@@ -27,3 +27,4 @@ window.alphaFirebaseConfig = mergeNonEmptyConfig(
 );
 window.alphaApiBaseUrl =
   alphaRuntimeConfig.apiBaseUrl || "http://127.0.0.1:4100/api";
+window.alphaAuthApiBaseUrl = alphaRuntimeConfig.authApiBaseUrl || window.alphaApiBaseUrl;

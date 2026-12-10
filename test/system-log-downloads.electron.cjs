@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(__dirname, "../src/index.html"));
     await evaluate(() => {
       document.querySelector("#introSplash")?.remove(); activeAccountUid = "synthetic-admin";
-      Object.assign(state, { screen: "app", role: "admin", page: "logs", subview: "list", selectedId: null, search: "", formDirty: false, pendingRemoteData: null,
+      Object.assign(state, { screen: "app", role: "admin", page: "logs", systemLogSection: "activity", subview: "list", selectedId: null, search: "", formDirty: false, pendingRemoteData: null,
         firebase: { uid: activeAccountUid, role: "admin", email: "admin@example.invalid", idToken: "synthetic-token", refreshToken: "synthetic-refresh", expiresAt: Date.now() + 3600000, desktopTwoFactor: true } });
       Object.assign(data.adminProfile, { name: "Synthetic Admin", email: state.firebase.email });
       data.auditLogs = Array.from({ length: 28 }, (_, i) => ({ id: "LOG-QA-" + String(i + 1).padStart(3, "0"), actorName: "Synthetic User " + String(i + 1).padStart(3, "0"), actorEmail: "user" + (i + 1) + "@example.invalid", actorRole: i % 3 === 0 ? "admin" : "patient", action: i % 2 ? "patient_login" : "appointment_completed", source: i % 2 ? "desktop" : "mobile", status: "success", summary: "Recorded a synthetic activity for export verification. Keep the complete text readable in the downloaded report.", createdAt: new Date(Date.UTC(2026, 9, 21, i % 20, i)).toISOString(), details: { secret: "MUST-NOT-EXPORT" } }));
@@ -32,11 +32,24 @@ app.whenReady().then(async () => {
     for (const [width, height] of [[1280, 900], [900, 760], [480, 760]]) {
       win.setSize(width, height);
       await evaluate(async () => {
-        await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const q = window.__logQa, group = document.querySelector(".system-logs-export-actions"), frame = group.getBoundingClientRect(), page = document.querySelector("#pageContent").getBoundingClientRect();
+        const q = window.__logQa;
+        for (const section of ["desktop", "mobile", "activity"]) {
+          state.systemLogSection = section;
+          render();
+          await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const header = document.querySelector(".system-log-page-head").getBoundingClientRect();
+          const exports = document.querySelectorAll("[data-system-log-export]");
+          q.check(exports.length === 2 && Math.abs(exports[1].getBoundingClientRect().right - header.right) < 1, `${section} exports align with the right side of the log header`);
+        }
+        const group = document.querySelector(".system-logs-export-actions"), frame = group.getBoundingClientRect(), page = document.querySelector("#pageContent").getBoundingClientRect();
         const buttons = [...group.querySelectorAll("button")].map(button => ({ button, rect: button.getBoundingClientRect(), css: getComputedStyle(button) }));
         q.check(buttons.length === 2 && buttons[1].rect.right <= page.right && Math.abs(buttons[1].rect.right - frame.right) < 1, "Downloads align at the top-right");
         q.check(frame.bottom <= document.querySelector(".metrics-grid").getBoundingClientRect().top, "Downloads sit above the logs content");
+        const metrics = document.querySelector(".system-logs-metrics"), cards = [...metrics.querySelectorAll(".queue-stat")].map(card => card.getBoundingClientRect());
+        q.check(cards.length === 5 && metrics.textContent.includes("Total Logins") && !metrics.textContent.includes("Appointment Activity"), "Activity Logs includes Total Logins alongside its four activity summaries");
+        q.check([...metrics.querySelectorAll('.queue-stat')].every(card => card.scrollWidth <= card.clientWidth + 1), "Summary text fits its card");
+        const columns = innerWidth > 1000 ? 5 : 2, metricFrame = metrics.getBoundingClientRect();
+        q.check(cards.every(card => Math.abs(card.width - cards[0].width) < 1) && Math.abs(cards[columns - 1].right - metricFrame.right) < 1 && Math.abs(cards[columns - 1].top - cards[0].top) < 1, "Remaining summary cards are even and fill each row without an empty column");
         q.check(getComputedStyle(group).borderTopWidth === "0px" && getComputedStyle(group).backgroundColor === "rgba(0, 0, 0, 0)" && buttons.every(({ css, rect }) => css.borderTopWidth === "0px" && css.backgroundColor === "rgba(0, 0, 0, 0)" && rect.left >= page.left && rect.width > 100), "Actions have no rectangle border/background and fit narrow screens");
       });
       fs.writeFileSync(path.join(output, `buttons-${width}.png`), (await win.webContents.capturePage()).toPNG());

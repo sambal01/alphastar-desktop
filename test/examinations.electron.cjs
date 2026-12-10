@@ -16,7 +16,7 @@ for(const type of ["smape","mape"]){
  workflow.submitSmpe(root,{examinationType:type,personalBackground:personal,medicalHistory:Object.fromEntries(smpe.historyFields.map(([key],i)=>[key,i%3?"no":"yes"])),medicalHistoryDetails:{tuberculosis:"Synthetic note for layout verification only."},physicalAssessment:{height:"165",weight:"60",bloodPressure:"120/80",pulseRate:"72",respiratoryRate:"18",temperature:"36.5",remarks:"Synthetic assessment remarks."}},
   {uid:"patient"},{recordKey:type,medicalRecordId:type.toUpperCase()+"-SYNTHETIC"},now);
 }
-const functions=["medicalRecordsViewOptions","workspacePageMeta","openMedicalRecordsView","smpeData","smpeStatusBadge","renderRecords","smpeDirectoryDateKey","filteredSmpeDirectory","renderSmpeDirectory","openSmpeForm","renderSmpeDetail","startSmpeEdit","cancelSmpeEdit","updateSmpeEditDraft","submitSmpeEdit","submitSmpeReview","smpeHistoryExportPayload","downloadSmpeHistory","downloadSelectedSmpePdf"];
+const functions=["medicalRecordsViewOptions","workspacePageMeta","openMedicalRecordsView","smpeData","smpeStatusBadge","renderRecords","smpeDirectoryDateKey","filteredSmpeDirectory","renderSmpeDirectory","openSmpeForm","renderSmpeDetail","startSmpeEdit","cancelSmpeEdit","revealSmpeSaveAfterVitals","updateSmpeEditDraft","submitSmpeEdit","submitSmpeReview","smpeHistoryExportPayload","downloadSmpeHistory","downloadSelectedSmpePdf"];
 function fn(name){const start=source.search(new RegExp("^(?:async )?function "+name+"\\(","m"));assert.ok(start>=0,name);const rest=source.slice(start),end=rest.indexOf("\n}");assert.ok(end>=0);return rest.slice(0,end+2);}
 let win;
 app.disableHardwareAcceleration();

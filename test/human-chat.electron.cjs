@@ -31,7 +31,35 @@ app.whenReady().then(async()=>{
     await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>document.querySelector('[data-nav="human-chat"] [data-human-nav-unread]')),null);
     assert.equal(await evaluate(()=>state.page),'dashboard');
-    await evaluate(()=>document.querySelector('[data-nav="human-chat"]').click());await new Promise(resolve=>setTimeout(resolve,100));
+    await evaluate(async()=>{
+      const check=(condition,message)=>{if(!condition)throw Error(message);};
+      const navigate=page=>document.querySelector(`[data-nav="${page}"]`).click();
+      const progress=()=>document.querySelector('.topbar [data-desktop-workspace-loading]');
+      const originalInbox=AlphaFirebase.humanChats;
+      let requests=0, finish;
+      AlphaFirebase.humanChats=()=>new Promise(resolve=>{requests++;finish=resolve;});
+      const waitForRequest=async()=>{
+        for(let i=0;i<40&&!finish;i++)await new Promise(resolve=>setTimeout(resolve,5));
+        check(finish,'Opening Chat Support refreshes its inbox');
+      };
+      const settle=async()=>{
+        const resolve=finish;finish=null;
+        resolve({conversations:[window.__conversation]});
+        await new Promise(resolve=>setTimeout(resolve,0));
+      };
+      navigate('human-chat');await waitForRequest();
+      check(!progress().hidden&&progress().getBoundingClientRect().height>0,'First inbox load shows the line under the top bar');
+      await settle();check(progress().hidden,'The line clears when the first inbox load ends');
+
+      navigate('dashboard');navigate('human-chat');await waitForRequest();
+      check(!progress().hidden,'Reopening a previously loaded inbox also shows the top line');
+      navigate('dashboard');
+      check(progress().hidden,'Leaving Chat Support clears its line');
+      navigate('human-chat');
+      check(!progress().hidden&&requests===2,'Reentry shows progress for the existing inbox request');
+      await settle();check(progress().hidden,'The line clears after the reopened inbox finishes');
+      AlphaFirebase.humanChats=originalInbox;
+    });
     await evaluate(()=>document.querySelector('[data-human-open]').click());await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(await evaluate(()=>document.querySelector('.page-heading h1').textContent),'Current chats');
     assert.equal(await evaluate(()=>document.querySelector('.human-chat-toolbar h2')),null);
@@ -60,7 +88,7 @@ app.whenReady().then(async()=>{
       const button=modalRoot.querySelector('[data-notification-open-record]');const label=button.textContent;button.click();
       return {label,page:state.page,id:state.humanChatId,closed:!notificationModalIsOpen()};
     });
-    assert.deepEqual(routed,{label:'Open this Chat',page:'human-chat',id:'a'.repeat(64),closed:true});
+    assert.deepEqual(routed,{label:'Open',page:'human-chat',id:'a'.repeat(64),closed:true});
     win.setContentSize(1366,768);
     await evaluate(()=>{
       window.__inboxReads=0;
@@ -163,7 +191,7 @@ app.whenReady().then(async()=>{
       window.__chatTick();
     });
     await new Promise(resolve=>setTimeout(resolve,100));
-    const updatedSuggestion=await evaluate(()=>({newTopic:document.querySelector('.human-chat-suggestion p').textContent.includes('SMPE PDF'),sameField:document.querySelector('.human-chat-composer textarea')===window.__smartField,draft:document.querySelector('.human-chat-composer textarea').value===window.__suggestedDraft,selection:[window.__smartField.selectionStart,window.__smartField.selectionEnd],sends:window.__replyAttempts.length}));
+    const updatedSuggestion=await evaluate(()=>({newTopic:document.querySelector('.human-chat-suggestion p').textContent.includes('SMAPE / MAPE PDF'),sameField:document.querySelector('.human-chat-composer textarea')===window.__smartField,draft:document.querySelector('.human-chat-composer textarea').value===window.__suggestedDraft,selection:[window.__smartField.selectionStart,window.__smartField.selectionEnd],sends:window.__replyAttempts.length}));
     assert.deepEqual(updatedSuggestion,{newTopic:true,sameField:true,draft:true,selection:[3,6],sends:2});
     for(const [width,height] of [[1366,768],[1024,768],[860,620]]){
       win.setContentSize(width,height);
@@ -342,7 +370,25 @@ app.whenReady().then(async()=>{
     await new Promise(resolve=>setTimeout(resolve,3400));
     const automatic=await evaluate(()=>({incoming:document.querySelector('.human-chat-messages').textContent.includes('Synthetic real timer update'),sameField:document.querySelector('.human-chat-composer textarea')===window.__automaticField,draft:document.querySelector('.human-chat-composer textarea').value,noRefresh:!document.querySelector('[data-human-refresh]')}));
     assert.deepEqual(automatic,{incoming:true,sameField:true,draft:'Draft stays during automatic refresh',noRefresh:true});
+    let toggleLayouts=0;
+    for(const [width,height]of [[1280,900],[860,740],[390,844]])for(const theme of ['light','dark']){
+      win.setContentSize(width,height);let colors;
+      for(const view of ['Current chats','Chats history']){
+        const result=await evaluate(async({theme,view})=>{
+          document.documentElement.dataset.theme=theme;
+          if(AlphaHumanChat.pageTitle()!==view)document.querySelector('[data-human-previous] svg').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+          await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          const button=document.querySelector('[data-human-previous]'),icon=button.querySelector('[data-human-view-icon]'),style=getComputedStyle(button),bounds=button.getBoundingClientRect(),i=icon.getBoundingClientRect();
+          return{background:style.backgroundColor,color:style.color,correct:AlphaHumanChat.pageTitle()===view&&icon.dataset.humanViewIcon===(view==='Current chats'?'history':'current'),fits:bounds.left>=0&&bounds.right<=innerWidth+1&&i.width===18&&i.height===18&&i.left>bounds.left&&i.right<bounds.right,visible:icon.getBBox().width>0&&getComputedStyle(icon).stroke===style.color,local:!button.querySelector('i,img')&&icon.getAttribute('aria-hidden')==='true'&&button.type==='button',width:bounds.width};
+        },{theme,view});
+        assert.equal(result.correct&&result.fits&&result.visible&&result.local,true,'Chat toggle '+width+' '+theme+' '+view);
+        assert.equal(result.color,'rgb(255, 255, 255)');assert.notEqual(result.background,'rgba(0, 0, 0, 0)');
+        const appearance={background:result.background,color:result.color,width:result.width};if(colors)assert.deepEqual(appearance,colors);else colors=appearance;
+        fs.writeFileSync(path.join(output,'toggle-'+view.split(' ')[0].toLowerCase()+'-'+width+'-'+theme+'.png'),(await win.webContents.capturePage(undefined,{stayHidden:true})).toPNG());toggleLayouts++;
+      }
+    }
     await evaluate(()=>{AlphaHumanChat.reset();resetWorkspaceNavigation();state.firebase=null;stopRealtimeSync();});
+    safeWrite(1,'PASS: Matching teal Current chats / Chats history buttons, distinct local icons, SVG-click switching, unchanged indicators and '+toggleLayouts+' responsive/theme toggle layouts.\n');
     safeWrite(1,'PASS: Stable native connection select, locked assistant identity, persistent draft typing and immediate clear, header End confirmation, no workspace badge, independent new-history badge and acknowledgement, patient observed-read fade, smart reply drafts, automatic polling, correct-patient retry, notification route and responsive/theme layouts. No external requests.\n');
   }finally{win.destroy();}
 }).then(()=>app.quit()).catch(error=>{safeWrite(2,String(error.stack||error)+'\n');app.exit(1);});

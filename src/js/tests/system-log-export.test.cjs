@@ -5,17 +5,17 @@ function fn(name) { const start = source.search(new RegExp(`^(?:async )?function
 function fixture(download = async () => ({ canceled: true })) {
   const calls = [], messages = [], buttons = ["xlsx", "pdf"].map(format => ({ dataset: { systemLogExport: format }, disabled: false, setAttribute() {}, span: {}, querySelector() { return this.span; } }));
   const context = vm.createContext({
-    state: { role: "admin", page: "logs", search: "", firebase: { uid: "synthetic-admin" } },
+    state: { role: "admin", page: "logs", search: "", systemLogSection: "activity", firebase: { uid: "synthetic-admin" } },
     data: { auditLogs: [
       { id: "older", actorName: "Synthetic Admin", actorEmail: "admin@example.invalid", actorRole: "admin", action: "account_updated", actionLabel: "Account Updated", summary: "Updated clinic address", source: "desktop", status: "success", createdAt: "2026-10-20T01:00:00Z", details: { password: "NO-EXPORT" }, secret: "NO-EXPORT" },
       { id: "newer", actorName: "Synthetic Patient", actorEmail: "patient@example.invalid", actorRole: "patient", action: "patient_login", actionLabel: "Patient Login", summary: "Signed in", source: "mobile", status: "success", createdAt: "2026-10-21T01:00:00Z" },
     ] },
     resolveSystemLogActor: log => log, normalizeSystemLogDate: value => value, cap: value => value,
-    document: { querySelectorAll: () => buttons },
+    document: { querySelectorAll: selector => selector === '[data-system-log-export]' ? buttons : [] },
     window: { desktopBridge: { downloadSystemLogs: async payload => { calls.push(payload); return download(payload); } } },
     toast: (message, kind) => messages.push({ message, kind }),
   });
-  for (const name of ["normalizeSystemLogAction", "systemLogMatchesAction", "systemLogDateKey", "systemLogSummaryText", "filteredSystemLogs", "systemLogExportPayload", "syncSystemLogExportControls", "downloadSystemLogs"]) vm.runInContext(fn(name), context);
+  for (const name of ["systemLogSectionValue", "currentSystemLog", "systemLogLogin", "systemLogActivity", "normalizeSystemLogAction", "systemLogMatchesAction", "systemLogDateKey", "systemLogSummaryText", "filteredSystemLogs", "systemLogExportPayload", "syncSystemLogExportControls", "downloadSystemLogs"]) vm.runInContext(fn(name), context);
   return { context, calls, messages, buttons, download: format => context.downloadSystemLogs(format) };
 }
 test("table and downloads use the same newest-first search, role, action, source and date filters", () => {
@@ -38,20 +38,20 @@ test("export access remains admin-only, requires the logs page, and accepts only
 
 test("daily comparison ignores only the selected date and preserves search/role/action/source scope", () => {
   const { context: c } = fixture();
-  Object.assign(c.state, { systemLogDateFilter: "2026-10-20", systemLogRoleFilter: "patient", systemLogActionFilter: "login", systemLogSourceFilter: "mobile", search: "Synthetic Patient" });
+  Object.assign(c.state, { systemLogSection: "mobile", systemLogDateFilter: "2026-10-20", systemLogRoleFilter: "patient", systemLogActionFilter: "login", systemLogSourceFilter: "mobile", search: "Synthetic Patient" });
   assert.equal(c.filteredSystemLogs().length, 0);
   const rows = c.filteredSystemLogs(undefined, { ignoreDate: true });
   assert.deepEqual(Array.from(rows, row => row.id), ["newer"]); assert.equal(c.systemLogDateKey(rows[0]), "2026-10-21");
   assert.equal(c.state.systemLogDateFilter, "2026-10-20");
 });
 
-test("a stale Website source filter falls back to All in both rows and export metadata without removing events", () => {
+test("a stale Website filter falls back to both current platforms without deleting legacy events", () => {
   const { context: c } = fixture();
   c.data.auditLogs.push({ ...c.data.auditLogs[0], id: "website-audit", source: "website" });
-  const before = JSON.stringify(c.data.auditLogs); c.state.systemLogSourceFilter = "website";
+  const before = JSON.stringify(c.data.auditLogs); c.state.systemLogSection = "activity"; c.state.systemLogSourceFilter = "website";
   const payload = c.systemLogExportPayload("pdf");
-  assert.equal(payload.filters.source, "all"); assert.equal(payload.rows.length, 3);
-  assert.ok(payload.rows.some(row => row.id === "website-audit" && row.source === "website"));
+  assert.equal(payload.filters.source, "all"); assert.equal(payload.filters.section, "activity"); assert.equal(payload.rows.length, 2);
+  assert.deepEqual(Array.from(payload.rows, row => row.id), ["newer", "older"]);
   assert.equal(JSON.stringify(c.data.auditLogs), before);
 });
 test("no matching rows or a missing desktop bridge never starts an export", async () => {

@@ -148,9 +148,8 @@ test("the record is one integrated form with inline vital inputs, not a preview 
   assert.equal((html.match(/class="smpe-paper-input-cell"/g) || []).length, 6);
   assert.equal((html.match(/<input /g) || []).length, 6);
   assert.match(html, /name="physicalAssessment.height"[^>]*value="160"/);
-  assert.match(html, /name="physicalAssessment.remarks"/); assert.match(html, /name="reason"/);
-  assert.match(html, /Reason for update <span class="muted">\(optional\)<\/span>/);
-  assert.doesNotMatch(html, /name="reason"[^>]*(?:required|placeholder)/);
+  assert.match(html, /name="physicalAssessment.remarks"/);
+  assert.doesNotMatch(html, /Reason for update|smpeEditReason|name="reason"/);
   assert.doesNotMatch(html, /Edit below/);
   assert.doesNotMatch(html, /SMAPE form preview|smpe-history-table|smpe-fields|role="img"|name="(?:personalBackground|medicalHistory|medicalHistoryDetails)\./);
   assert.match(html, /aria-label="Alphastar SMAPE form; patient answers are read-only"/);
@@ -158,6 +157,16 @@ test("the record is one integrated form with inline vital inputs, not a preview 
   const view = smpe.recordFormHtml(original);
   assert.doesNotMatch(view, /<input|<textarea/); assert.match(view, /Measured at home/);
   assert.equal(original.physicalAssessment.height, '158', 'Rendering never changes the saved record');
+});
+
+test("full student and non-student form editors omit the update reason while retaining editable clinical information", () => {
+  for (const examinationType of ['smape', 'mape']) {
+    const original = record({ examinationType }), before = JSON.stringify(original);
+    const html = smpe.fullEditorHtml(original, smpe.fullEditDraft(original));
+    assert.doesNotMatch(html, /Reason for update|smpeEditReason|name="reason"/);
+    for (const name of ['personalBackground.firstName', 'medicalHistory.tuberculosis', 'physicalAssessment.weight', 'physicalAssessment.remarks']) assert.ok(html.includes('name="' + name + '"'), name);
+    assert.equal(JSON.stringify(original), before);
+  }
 });
 
 test("the edit action follows the form in a spaced action row only when saved vital signs are editable", () => {
@@ -176,12 +185,12 @@ test("the edit action follows the form in a spaced action row only when saved vi
   assert.doesNotMatch(smpe.recordFormHtml(record(), { draft: smpe.editDraft(record()), showEditAction: true }), /data-smpe-edit/);
 });
 
-test("integrated form keeps full long answers and patient notes readable without the old duplicate tables", () => {
+test("integrated form keeps full long answers in an on-demand template without a visible notes panel", () => {
   const full = 'Fictional long name '.repeat(30) + '<script>not executable</script>';
   const html = smpe.recordFormHtml(record({ personalBackground: { firstName: full } }));
-  assert.match(html, /id="smpeFormNotes"/); assert.match(html, /data-smpe-show-notes/);
+  assert.match(html, /<template id="smpeFormNotes"><dl class="smpe-note-list">/); assert.match(html, /data-smpe-show-notes/);
   assert.ok(html.includes(smpe.escape(full))); assert.match(html, /&lt;script&gt;private detail/);
-  assert.doesNotMatch(html, /<script>|smpe-history-table|SMAPE form preview/);
+  assert.doesNotMatch(html, /<script>|smpe-history-table|SMAPE form preview|<details|<summary|Form notes and full answers|class="smpe-form-notes"/);
 });
 
 test("screen form uses a centered compact natural-height layout without a nested scroll region or colored frame", () => {

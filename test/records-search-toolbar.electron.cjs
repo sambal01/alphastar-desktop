@@ -38,7 +38,7 @@ app.whenReady().then(async () => {
         reference.remove();
         return {
           sameReferenceStyle,
-          correctTitle: document.querySelector('.page-heading h1').textContent === ({ patients: 'Patient Records', approval: 'SMPE Approval', history: 'SMPE History' })[view],
+          correctTitle: document.querySelector('.page-heading h1').textContent === ({ patients: 'Medical Form', approval: 'SMPE Approval', history: 'SMPE History' })[view],
           fillsWidth: Math.abs(frame.width - document.querySelector('#pageContent').clientWidth + parseFloat(getComputedStyle(document.querySelector('#pageContent')).paddingLeft) + parseFloat(getComputedStyle(document.querySelector('#pageContent')).paddingRight)) <= 2,
           fits: input.width > 0 && input.left > frame.left && input.right < frame.right && document.documentElement.scrollWidth <= innerWidth,
           compact: input.height === 38 && style.paddingTop === '10px' && style.columnGap === '8px',

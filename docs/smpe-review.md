@@ -1,7 +1,6 @@
 # SMPE review workflow
 
-Medical Records has three sections: Patient Records, SMPE Approval, and SMPE History.
-The existing patient directory and consultation/prescription/lab records remain available.
+Patient Records is a standalone workspace destination. The separate Medical Records menu contains SMAPE Approval and MAPE Approval; each approval section includes its own history view. The Patient Records directory keeps its patient profile and submitted medical-form details.
 
 F5/Ctrl+R keeps the selected Medical Records section for the signed-in account.
 Cached forms remain viewable while the connection is restored. A patient missing

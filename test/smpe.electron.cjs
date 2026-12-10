@@ -39,7 +39,7 @@ workflow.approveSmpe(root, "test_form", { expectedRevision: 1, expectedSubmitted
 submitSmpe(root, { ...payload, personalBackground: { ...personal, firstName: "Updated Synthetic" } }, { uid: "patient" }, { recordKey: "test_form", editing: true }, NOW + 2000);
 submitSmpe(root, { ...payload, personalBackground: { ...personal, firstName: "Second" } }, { uid: "patient" }, { recordKey: "second_form", medicalRecordId: "SMPE-TEST-002" }, NOW + 3000);
 const records = Object.entries(root.medicalRecords).map(([recordKey, record]) => ({ ...record, recordKey }));
-const functions = ["smpeDirectoryDateKey", "filteredSmpeDirectory", "smpeData", "smpeStatusBadge", "renderRecords", "renderSmpeDirectory", "renderPatientSmpeCards", "openSmpeForm", "renderSmpeDetail", "startSmpeEdit", "cancelSmpeEdit", "updateSmpeEditDraft", "submitSmpeEdit", "submitSmpeReview", "downloadSelectedSmpePdf", "statusBadge",
+const functions = ["smpeDirectoryDateKey", "filteredSmpeDirectory", "smpeData", "smpeStatusBadge", "renderRecords", "renderSmpeDirectory", "renderPatientSmpeCards", "openSmpeForm", "renderSmpeDetail", "startSmpeEdit", "cancelSmpeEdit", "revealSmpeSaveAfterVitals", "updateSmpeEditDraft", "submitSmpeEdit", "submitSmpeReview", "downloadSelectedSmpePdf", "statusBadge",
   "notificationStorageId", "notificationTimestampMs", "notificationTypeMeta", "notificationDestinationPage", "visibleNotifications", "openNotificationRecord", "medicalRecordsViewOptions", "openMedicalRecordsView"];
 function bootstrap() {
   const recordForm = AlphaSmpe.recordFormHtml;
@@ -50,6 +50,7 @@ function bootstrap() {
     state: { page: "records", role: "staff", subview: "list", medicalRecordsView: "approval", search: "", firebase: { idToken: "synthetic-token", uid: "staff" }, smpeSaving: false },
     errors: [], approvals: [], downloads: [], edits: [], readIds: new Set(), failApproval: false, failEdit: false,
     NOTIFICATION_DELETED_KEY_BASE: "deleted", NOTIFICATION_READ_KEY_BASE: "read",
+    desktopNotificationDismissals: () => ({ through: 0, ids: [] }),
     accountStorageKey: key => key, readStoredIdSet: key => key === "read" ? window.readIds : new Set(),
     bookingSourceForAppointment: row => row.bookingSource, notificationIsDesktopRelevant: row => row.userId === "desktop-staff",
     esc: AlphaSmpe.escape, cap: value => value[0].toUpperCase() + value.slice(1).replaceAll("_", " "),
@@ -129,8 +130,10 @@ async function browserTest() {
   check(!editButtonNode.classList.contains('btn-secondary') && !editButtonNode.querySelector('i') && getComputedStyle(editButtonNode).backgroundColor === getComputedStyle(document.querySelector('#smpeReviewForm button[type="submit"]')).backgroundColor, 'Edit Vital Signs has no icon and uses the approval color');
   check(!host.textContent.includes('SMPE form preview'), 'Separate preview heading removed');
   document.querySelector('[data-smpe-show-notes]').click();
-  check(document.querySelector('#smpeFormNotes').open, 'Notes link opens the full patient notes inside the record');
-  check(host.textContent.includes("Female") && host.textContent.includes("TEST ONLY - measurements"), "Personal/physical fields present");
+  check(document.querySelector('#smpeFormNotes').tagName === 'TEMPLATE' && document.querySelector('.modal').textContent.includes('Form Details'), 'Notes link opens full patient notes on demand without a permanent panel');
+  check(document.querySelector('.modal').textContent.includes('TEST ONLY - measurements'), 'Full assessment notes remain available on demand');
+  document.querySelector('[data-close-modal]').click();
+  check(host.textContent.includes("Female"), "Personal fields remain present on the form");
   check(!document.querySelector("script"), "Patient answers cannot execute markup");
   const form = document.querySelector("#smpeReviewForm"); check(!form.checkValidity(), "Approval requires acknowledgment");
   const approveButton = form.querySelector('button[type="submit"]');
